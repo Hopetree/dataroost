@@ -13,6 +13,10 @@
           <el-icon><Refresh /></el-icon>
           <span>刷新</span>
         </el-button>
+        <el-button type="primary" @click="openGenerator">
+          <el-icon><DocumentAdd /></el-icon>
+          <span>生成元数据</span>
+        </el-button>
       </div>
     </div>
 
@@ -172,14 +176,175 @@
         </article>
       </div>
     </div>
+
+    <el-dialog
+      v-model="generatorVisible"
+      title="生成应用元数据 app.json"
+      width="min(920px, 94vw)"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <div class="meta-dialog-intro muted">
+        填写需要的字段，右侧实时预览 JSON。下载后把 <code>app.json</code> 放到对应应用目录
+        （<code>apps/&lt;name&gt;/app.json</code>），刷新本页即可生效。
+      </div>
+      <div class="meta-dialog-body">
+        <div class="meta-form">
+          <div class="meta-field">
+            <label for="meta-title">
+              标题 <span class="field-key">title</span>
+            </label>
+            <el-input
+              id="meta-title"
+              v-model="metaForm.title"
+              maxlength="120"
+              show-word-limit
+              placeholder="例如 江南百景图 · 江南人物志"
+            />
+          </div>
+          <div class="meta-field">
+            <label for="meta-description">
+              描述 <span class="field-key">description</span>
+            </label>
+            <el-input
+              id="meta-description"
+              v-model="metaForm.description"
+              type="textarea"
+              :rows="3"
+              maxlength="400"
+              show-word-limit
+              placeholder="应用描述，建议 1–2 句话"
+            />
+          </div>
+          <div class="meta-grid">
+            <div class="meta-field">
+              <label for="meta-category">
+                分类 <span class="field-key">category</span>
+              </label>
+              <el-input
+                id="meta-category"
+                v-model="metaForm.category"
+                maxlength="32"
+                placeholder="例如 游戏 / 工具 / 数据"
+              />
+            </div>
+            <div class="meta-field">
+              <label for="meta-badge">
+                徽标 <span class="field-key">badge</span>
+              </label>
+              <el-input
+                id="meta-badge"
+                v-model="metaForm.badge"
+                maxlength="16"
+                placeholder="例如 NEW / 示例"
+              />
+            </div>
+          </div>
+          <div class="meta-field">
+            <label for="meta-tags">
+              标签 <span class="field-key">tags</span>
+            </label>
+            <el-input
+              id="meta-tags"
+              v-model="metaForm.tagsText"
+              placeholder="用逗号分隔，例如：待办, 离线同步, 工具"
+            />
+            <div v-if="parsedTags.length > 0" class="tag-preview">
+              <span v-for="tag in parsedTags" :key="tag" class="tag-preview-chip">#{{ tag }}</span>
+            </div>
+            <div v-if="tagError" class="field-error">{{ tagError }}</div>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-field">
+              <label for="meta-icon">
+                图标 <span class="field-key">icon</span>
+              </label>
+              <el-input
+                id="meta-icon"
+                v-model="metaForm.icon"
+                maxlength="16"
+                placeholder="例如 🏯 或单个字符"
+              />
+            </div>
+            <div class="meta-field">
+              <label for="meta-accent">
+                强调色 <span class="field-key">accent</span>
+              </label>
+              <div class="accent-row">
+                <span class="accent-swatch" :style="{ background: accentSwatch }" aria-hidden="true" />
+                <el-input
+                  id="meta-accent"
+                  v-model="metaForm.accent"
+                  maxlength="7"
+                  placeholder="#2f5bea（留空自动配色）"
+                />
+              </div>
+              <div v-if="accentError" class="field-error">{{ accentError }}</div>
+            </div>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-field">
+              <label for="meta-order">
+                排序权重 <span class="field-key">order</span>
+              </label>
+              <el-input-number
+                id="meta-order"
+                v-model="metaForm.order"
+                :min="-100000"
+                :max="100000"
+                :step="10"
+                controls-position="right"
+              />
+              <div class="field-hint muted">数值越小越靠前，默认 1000（默认值不会写入 JSON）</div>
+            </div>
+            <div class="meta-field">
+              <label>
+                精选 <span class="field-key">featured</span>
+              </label>
+              <div class="switch-row">
+                <el-switch v-model="metaForm.featured" aria-label="精选应用" />
+                <span class="muted">开启后列表优先展示并显示 ★</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="meta-preview">
+          <div class="preview-header">
+            <span>JSON 预览</span>
+            <span class="mono muted">app.json</span>
+          </div>
+          <pre class="preview-code">{{ previewJson }}</pre>
+          <p class="muted preview-hint">
+            空字段与默认值不会写入文件；下载后可放到任意应用目录复用或继续修改。
+          </p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="generatorVisible = false">取消</el-button>
+        <el-button @click="resetMetaForm">重置</el-button>
+        <el-button type="primary" @click="downloadMetadata">
+          <el-icon><Download /></el-icon>
+          <span>下载 app.json</span>
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { CopyDocument, Refresh, Search, TopRight, WarningFilled } from '@element-plus/icons-vue'
+import {
+  CopyDocument,
+  DocumentAdd,
+  Download,
+  Refresh,
+  Search,
+  TopRight,
+  WarningFilled,
+} from '@element-plus/icons-vue'
 import { useQuery } from '@tanstack/vue-query'
 import { ElMessage } from 'element-plus'
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { listHostedApps } from '@/api/apps'
 import { errorMessage } from '@/api/http'
 import type { HostedAppInfo } from '@/api/types'
@@ -298,6 +463,127 @@ async function handleCopy(app: HostedAppInfo): Promise<void> {
   } else {
     ElMessage.warning('复制失败，请手动复制地址')
   }
+}
+
+interface MetaForm {
+  title: string
+  description: string
+  category: string
+  badge: string
+  tagsText: string
+  icon: string
+  accent: string
+  featured: boolean
+  order: number | undefined
+}
+
+const DEFAULT_META_FORM: MetaForm = {
+  title: '',
+  description: '',
+  category: '',
+  badge: '',
+  tagsText: '',
+  icon: '',
+  accent: '',
+  featured: false,
+  order: 1000,
+}
+const ACCENT_RE = /^#[0-9a-fA-F]{6}$/
+
+const generatorVisible = ref(false)
+const metaForm = reactive<MetaForm>({ ...DEFAULT_META_FORM })
+
+function resetMetaForm(): void {
+  Object.assign(metaForm, DEFAULT_META_FORM)
+}
+
+function openGenerator(): void {
+  resetMetaForm()
+  generatorVisible.value = true
+}
+
+function normalizeTags(text: string): string[] {
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const part of text.split(/[,，、\n]/)) {
+    const value = part.trim().replace(/\s+/g, ' ')
+    if (!value || seen.has(value)) continue
+    seen.add(value)
+    result.push(value)
+  }
+  return result
+}
+
+const parsedTags = computed(() => normalizeTags(metaForm.tagsText))
+const tagError = computed(() => {
+  if (parsedTags.value.length > 12) return '最多填写 12 个标签'
+  const tooLong = parsedTags.value.find((tag) => tag.length > 24)
+  return tooLong ? `标签「${tooLong}」不能超过 24 个字符` : ''
+})
+const accentError = computed(() => {
+  const value = metaForm.accent.trim()
+  return value && !ACCENT_RE.test(value) ? '强调色必须是 #RRGGBB 格式' : ''
+})
+const accentSwatch = computed(() => {
+  const value = metaForm.accent.trim()
+  return ACCENT_RE.test(value)
+    ? value
+    : 'repeating-conic-gradient(var(--dr-border) 0% 25%, transparent 0% 50%) 50% / 10px 10px'
+})
+const metadataObject = computed<Record<string, unknown>>(() => {
+  const obj: Record<string, unknown> = {}
+  const title = metaForm.title.trim()
+  if (title) obj.title = title
+  const description = metaForm.description.trim()
+  if (description) obj.description = description
+  const category = metaForm.category.trim()
+  if (category) obj.category = category
+  if (parsedTags.value.length > 0) obj.tags = parsedTags.value
+  const icon = metaForm.icon.trim()
+  if (icon) obj.icon = icon
+  const accent = metaForm.accent.trim()
+  if (accent && !accentError.value) obj.accent = accent.toLowerCase()
+  const badge = metaForm.badge.trim()
+  if (badge) obj.badge = badge
+  if (metaForm.featured) obj.featured = true
+  const order = Number(metaForm.order)
+  if (Number.isFinite(order) && order !== 1000) {
+    obj.order = Number.isInteger(order) ? order : Number(order.toFixed(4))
+  }
+  return obj
+})
+const previewJson = computed(() => JSON.stringify(metadataObject.value, null, 2))
+
+function downloadMetadata(): void {
+  if (accentError.value) {
+    ElMessage.warning(accentError.value)
+    return
+  }
+  if (tagError.value) {
+    ElMessage.warning(tagError.value)
+    return
+  }
+  if (!Number.isFinite(Number(metaForm.order))) {
+    ElMessage.warning('排序权重必须是数字')
+    return
+  }
+  if (Object.keys(metadataObject.value).length === 0) {
+    ElMessage.warning('请至少填写一项元数据')
+    return
+  }
+  const blob = new Blob([`${previewJson.value}\n`], {
+    type: 'application/json;charset=utf-8',
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'app.json'
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  ElMessage.success('已生成 app.json，请放到应用目录后刷新')
 }
 </script>
 
@@ -635,8 +921,169 @@ async function handleCopy(app: HostedAppInfo): Promise<void> {
   filter: brightness(0.93);
 }
 
+.meta-dialog-intro {
+  margin-bottom: 14px;
+  line-height: 1.65;
+}
+
+.meta-dialog-intro code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--dr-surface-3);
+  font-size: 12px;
+}
+
+.meta-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.meta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.meta-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.meta-field > label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--dr-text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.field-key {
+  color: var(--dr-text-muted);
+  font-family: var(--dr-mono);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
+.meta-field :deep(.el-input-number) {
+  width: 100%;
+}
+
+.tag-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.tag-preview-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--dr-primary-soft);
+  color: var(--dr-primary);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.field-error {
+  color: var(--dr-danger);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.field-hint {
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.accent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.accent-row :deep(.el-input) {
+  flex: 1;
+}
+
+.accent-swatch {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--dr-border);
+  border-radius: 8px;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  font-size: 12px;
+}
+
+.meta-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--dr-border);
+  border-radius: 10px;
+  background: var(--dr-surface-2);
+}
+
+.preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--dr-text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.preview-code {
+  margin: 0;
+  min-height: 320px;
+  max-height: 430px;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--dr-code-bg);
+  color: var(--dr-code-fg);
+  font-family: var(--dr-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.preview-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
 @media (max-width: 900px) {
   .app-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .meta-dialog-body,
+  .meta-grid {
     grid-template-columns: 1fr;
   }
 }

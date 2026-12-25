@@ -32,7 +32,7 @@ cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展�
 
 ### 1.1 可选：应用元数据 `app.json`
 
-在应用目录放置 `apps/<name>/app.json`，即可自定义管理台与概览页的展示效果：
+在应用目录放置 `apps/<name>/app.json`，即可自定义管理台与概览页的展示效果。也可以在管理台「托管应用」页面点击右上角「生成元数据」，在弹窗表单中填写字段（右侧实时预览 JSON，并校验标签数量/长度与强调色格式），点击「下载 app.json」即可得到可直接使用的元数据文件，放到 `apps/<name>/app.json` 后刷新页面生效。
 
 ```json
 {
