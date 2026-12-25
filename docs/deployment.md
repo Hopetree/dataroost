@@ -2,7 +2,7 @@
 
 本文档提供两种单机部署方式：
 
-- **systemd 系统服务**：适合 UOS / Linux 主机直接运行发布包，进程由 systemd 托管并开机自启。
+- **systemd 系统服务**：适合 Linux 主机直接运行发布包，进程由 systemd 托管并开机自启。
 - **Docker / Docker Compose**：适合已有 Docker 的主机，使用非 root 容器与只读配置挂载。
 
 两种方式都保持 DataRoost 的单进程、单用户模型：SQLite 数据库位于持久化数据目录，服务只依赖 Python 3.12 标准库 + `starlette==1.10.0` + `uvicorn==0.58.0`，不调用外部二进制程序。
@@ -16,7 +16,7 @@
 
 ### 1.1 前置条件
 
-- Linux 主机（UOS 等），systemd 版本支持 `StateDirectory=` / `ConfigurationDirectory=`（systemd 235+）。
+- Linux 主机，systemd 版本支持 `StateDirectory=` / `ConfigurationDirectory=`（systemd 235+）。
 - `/usr/bin/python3.12` 可用，并已安装固定版本依赖 `starlette==1.10.0`、`uvicorn==0.58.0`。
   - 如 Python 路径不同（例如 `/usr/local/bin/python3.12`），编辑 `dataroost.service` 的 `ExecStart=` 后重新执行 `systemctl daemon-reload`。
 - 执行以下命令需要 root 权限（`sudo`）。

@@ -5,7 +5,7 @@
 ## 1. 目标与约束
 
 - **场景**：纯内网、本地自用、单用户、单进程的个人 JSON 数据中枢；为浏览器扩展与单 HTML 应用提供本地持久化与双向同步，并提供管理后台。
-- **最高优先级约束（二进制门禁）**：发布物必须在统信 UOS + Python 3.12 上**零安装**运行；运行期只允许标准库（含 Python 自带 stdlib 扩展模块）+ `starlette` + `uvicorn` 及其纯 Python 传递依赖；不加载第三方原生扩展、不启动外部进程、不调用外部二进制；前端产物只能是纯文本静态资源，无 CDN / 在线字体 / 在线图标 / WASM。
+- **最高优先级约束（二进制门禁）**：发布物必须在零安装 Python 3.12 环境中直接运行；运行期只允许标准库（含 Python 自带 stdlib 扩展模块）+ `starlette` + `uvicorn` 及其纯 Python 传递依赖；不加载第三方原生扩展、不启动外部进程、不调用外部二进制；前端产物只能是纯文本静态资源，无 CDN / 在线字体 / 在线图标 / WASM。
 - **开发环境无约束**：开发期可使用 Node、pnpm、Vitest、pytest、Playwright 等工具，但产物必须满足门禁。
 - **规模假设**：万级以内记录、KB 级 JSON；不针对高并发或大数据量设计；最终一致，不要求亚秒级实时。
 
@@ -108,7 +108,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - **数据流**：`src/api/` 按资源拆分（`http.ts`、`admin.ts`、`apps.ts`、`collections.ts`、`records.ts`、`clients.ts`、`backups.ts`），统一 `ApiError` 归一化、401 跳登录、CSRF 头注入、409 携带 `current`；Query key 约定 `['overview']`、`['hostedApps']`、`['collections']`、`['records', name, {q,deleted,offset,limit}]`、`['record', name, id]`、`['versions', name, id]`、`['clients']`、`['backups']`、`['settings']`；写操作成功后只失效相关 key。管理台「托管应用」页与概览快捷入口通过 `GET /api/admin/apps` 扫描 `apps_dir`（`domain/hosted_apps.py`，仅列出合法名称且包含 `index.html` 的直接子目录；支持可选 `app.json` 覆盖标题/描述并扩展分类、标签、图标、强调色、徽标、精选与排序，校验失败时回退 HTML 元数据并返回 `metadata_error`），不提供免登录入口；提供分类/标签筛选、20 色（2×10）预设强调色选择器、元数据生成/下载与按应用在线编辑（`PUT /api/admin/apps/{name}/metadata`）。
 - **平台标识**：启动时在挂载路由前请求公开 `GET /api/branding`（`stores/branding.ts`），动态应用到登录页、侧边栏、浏览器标题与只读设置页；请求失败时回退默认 `DataRoost / 本地数据中枢`。配置修改通过 `[branding]` 并重启服务生效。
 - **表单与幂等**：保存/删除/恢复前本地校验 JSON 语法；同一逻辑提交使用稳定 `mutation_id` 防重复提交，成功后重置；网络错误保留 id 供重试重放。保存/删除/恢复遇到 409 显示「记录已被其他客户端修改」并提供加载最新、diff 对比、基于最新 `rev` 重新保存（或恢复）的明确入口。
-- **主题与资源**：提供三种主题模式——**浅色 / 深色 / 跟随系统**，通过顶栏主题下拉菜单切换并持久化到 `localStorage`（`dataroost.ui.theme`）；“跟随系统”监听 `prefers-color-scheme` 变化自动切换，主题实际通过 CSS 变量与 `html.dark` 生效；系统字体栈、内联 SVG 图标（`@element-plus/icons-vue`）、无在线字体/CDN/远程 source map；Vite `build.target = 'es2018'`，无 legacy 插件（如 UOS 浏览器内核过旧可在开发期添加 `@vitejs/plugin-legacy` 重新构建，产物仍为纯文本）。
+- **主题与资源**：提供三种主题模式——**浅色 / 深色 / 跟随系统**，通过顶栏主题下拉菜单切换并持久化到 `localStorage`（`dataroost.ui.theme`）；“跟随系统”监听 `prefers-color-scheme` 变化自动切换，主题实际通过 CSS 变量与 `html.dark` 生效；系统字体栈、内联 SVG 图标（`@element-plus/icons-vue`）、无在线字体/CDN/远程 source map；Vite `build.target = 'es2018'`，无 legacy 插件（如目标浏览器内核过旧可在开发期添加 `@vitejs/plugin-legacy` 重新构建，产物仍为纯文本）。
 - 构建输出到 `server/dataroost/web/admin/`；`/admin/` 同源托管，后端对非文件路径做 SPA fallback 并设置 CSP；`assets/*` 带内容哈希长缓存，`index.html` 不缓存。
 
 ## 9. 同步 SDK
@@ -132,8 +132,8 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 
 ## 11. 已知边界与待实测项
 
-- **UOS 实机验收**：开发环境（macOS + Python 3.12.14 + 同版本 Starlette/Uvicorn）已通过全部自动化测试、发布扫描与 `runtime_gate.py`；真实统信 UOS 机器上的浏览器内核版本、MV3/MV2 扩展 API 与实机验收需按 `docs/runbook.md` 执行并留存报告。
-- **Starlette/Uvicorn 依赖版本**：运行环境固定为 `starlette==1.10.0`、`uvicorn==0.58.0`；开发期测试与门禁均基于此版本。若在 UOS 实机发现异常原生依赖，按门禁降级路径将 HTTP 层替换为纯标准库服务器，领域层/存储/协议/管理 API 语义/前端/SDK 不变。
+- **环境验收**：开发环境（macOS + Python 3.12.14 + 同版本 Starlette/Uvicorn）已通过全部自动化测试、发布扫描与 `runtime_gate.py`；目标零安装 Python 3.12 环境中的浏览器内核版本、MV3/MV2 扩展 API 与实机验收需按 `docs/runbook.md` 执行并留存报告。
+- **Starlette/Uvicorn 依赖版本**：运行环境固定为 `starlette==1.10.0`、`uvicorn==0.58.0`；开发期测试与门禁均基于此版本。若在目标环境发现异常原生依赖，按门禁降级路径将 HTTP 层替换为纯标准库服务器，领域层/存储/协议/管理 API 语义/前端/SDK 不变。
 - **单进程内存态**：CSRF 会话、登录退避计数与同步互斥均为单进程内状态，与服务单 worker 部署一致；不支持多 worker 横向扩展。
 - **管理台与 `/apps/` 同源风险**：`/apps/` 页面与管理员同源，能读取同源资源（虽然会话 Cookie 为 HttpOnly）；因此只应放置可信自有应用，并为每个应用/扩展分配受限 Token。
 - **SSE 实时通知**：第一版通过主动/定时/变更触发同步，不提供 SSE（保留为后续增强，不引入 WebSocket 库）。

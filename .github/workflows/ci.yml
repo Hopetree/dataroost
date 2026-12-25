@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install dev dependencies (runtime deps pinned to UOS snapshot)
+      - name: Install dev dependencies (runtime deps pinned to target versions)
         run: |
           python -m pip install --upgrade pip
           python -m pip install "starlette==1.10.0" "uvicorn==0.58.0" pytest httpx ruff

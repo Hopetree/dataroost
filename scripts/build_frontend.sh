@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the admin console and sync SDK into server/dataroost/web/ and refresh
 # the extension example vendor bundle. Development-time only: Node/pnpm are
-# never required in the UOS runtime environment.
+# never required in the zero-install Python 3.12 runtime environment.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

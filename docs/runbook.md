@@ -1,10 +1,10 @@
 # DataRoost 运维手册（Runbook）
 
-本手册覆盖安装、初始化、启动、UOS 验收、配置、局域网/TLS、备份恢复与排障。发布包中的 `RUNBOOK.md` 即本文件。
+本手册覆盖安装、初始化、启动、零安装 Python 3.12 环境验收、配置、局域网/TLS、备份恢复与排障。发布包中的 `RUNBOOK.md` 即本文件。
 
 ## 1. 运行环境前提
 
-- 统信 UOS（或任意 Linux / macOS 开发机），Python 3.12。
+- Linux / macOS，零安装 Python 3.12 环境。
 - 已安装且**仅允许使用**的第三方纯 Python 包：`starlette 1.10.0`、`uvicorn 0.58.0` 及其纯 Python 传递依赖（`anyio`、`h11`、`click`、`idna`、`sniffio`、`typing_extensions` 等）。
 - **不能**安装任何新包，**不能**加载第三方二进制扩展，**没有权限**运行第三方二进制程序；不要调用 `sqlite3` CLI、`openssl`、`curl`、`pip` 处理运行期事务。
 - 不需要 Node.js / pnpm（仅开发期构建管理台与 SDK 时需要）。
@@ -67,11 +67,11 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
 
 `--password-stdin` 与 `create-token` 便于初始化脚本；注意不要在命令行参数、日志或 shell 历史中明文保存密码/Token（上面仅作示例，建议使用受控环境变量或交互输入）。
 
-## 3. UOS 验收步骤（每个里程碑 / 发布必做）
+## 3. 零安装 Python 3.12 环境验收步骤（每个里程碑 / 发布必做）
 
-> 开发环境（macOS / Linux 开发机）已通过全部自动化测试、发布扫描与 `runtime_gate.py`。**真实统信 UOS 实机验收需要在实际目标机器上按下列步骤执行并留存报告**；本项目开发阶段无法直接访问目标 UOS 机器。
+> 开发环境（macOS / Linux 开发机）已通过全部自动化测试、发布扫描与 `runtime_gate.py`。**目标零安装 Python 3.12 环境上的验收需要按下列步骤执行并留存报告**。
 
-1. 将 `dataroost-<version>.tar.gz` 拷贝到 UOS，解压；**不执行任何安装命令**。
+1. 将 `dataroost-<version>.tar.gz` 拷贝到目标机器，解压；**不执行任何安装命令**。
 2. 运行：
    ```bash
    python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
@@ -82,7 +82,7 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
    - 最小 Starlette + Uvicorn 服务（`loop=asyncio, http=h11, ws=none, workers=1, reload=False`）通过；
    - 运行期模块追踪中所有非标准库模块来自 `.py` 源文件，未加载 `uvloop/httptools/websockets/watchfiles/ctypes/subprocess` 等。
 3. `python3.12 -B -m dataroost init` → `python3.12 -B -m dataroost check`（预期退出码 0）。
-4. `python3.12 -B -m dataroost serve`，在 UOS 浏览器中完成：
+4. `python3.12 -B -m dataroost serve`，在浏览器中完成：
    - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建带有效期的 Token / 修改有效期 / 轮换 / 吊销后删除、创建/下载备份；只读设置页应显示当前平台名称/描述与其他生效配置；
    - 把 `examples/single-html` 的 `index.html` 与 `app.json`（仓库内提供，后者为可选展示元数据）放到 `~/.local/share/dataroost/apps/todo/`，访问 `http://127.0.0.1:8654/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
    - 打开管理台「托管应用」页与概览快捷入口，确认自动识别 `todo`（标题/分类/标签/图标等元数据），测试搜索、分类/标签筛选、编辑元数据保存与「生成元数据」下载；
@@ -93,7 +93,7 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
 
 ### 浏览器兼容提示
 
-- 管理台构建目标为 `ES2018`，使用系统字体与内联 SVG 图标，无任何外部请求。UOS 浏览器内核若过旧（不支持 ES2018 / ES modules），属于已知风险：可在开发期加入 `@vitejs/plugin-legacy` 重新构建（产物仍为纯文本 JS，满足门禁），并按需在 UOS 上记录浏览器版本与扩展 API（MV3/MV2）情况。
+- 管理台构建目标为 `ES2018`，使用系统字体与内联 SVG 图标，无任何外部请求。目标浏览器内核若过旧（不支持 ES2018 / ES modules），属于已知风险：可在开发期加入 `@vitejs/plugin-legacy` 重新构建（产物仍为纯文本 JS，满足门禁），并按需记录浏览器版本与扩展 API（MV3/MV2）情况。
 
 ## 4. 启动与停止
 
@@ -262,7 +262,7 @@ python3.12 -B -m dataroost serve
 | 管理台 `/admin/` 返回 503 文本提示 | 静态资源未构建（仅开发仓库可能出现）；运行 `./scripts/build_frontend.sh` 后重启或刷新 |
 | `restore` 报 schema 版本不一致 | 备份来自不同程序版本；使用对应版本恢复或按升级流程处理 |
 | `check` 报数据库 WAL 非 wal | 数据库可能被其他进程以非 WAL 方式打开，或文件损坏；先停服并检查备份 |
-| UOS 上 `runtime_gate.py` 失败 | 停止验收；保留完整报告；按架构文档的门禁降级路径评估（纯标准库 HTTP 降级），切勿安装或复制第三方包绕过门禁 |
+| 目标环境 `runtime_gate.py` 失败 | 停止验收；保留完整报告；按架构文档的门禁降级路径评估（纯标准库 HTTP 降级），切勿安装或复制第三方包绕过门禁 |
 | 日志出现 `无法写入日志文件` | 日志目录不可写；服务仍以控制台日志运行，修正数据目录权限后重启 |
 | systemd 启动失败并提示尚未初始化 | 使用 `dataroost` 用户与 `--config /etc/dataroost/config.toml` 先执行 `init`；查看 `journalctl -u dataroost`；确认 `/var/lib/dataroost` 属主为 `dataroost` |
 | Docker 容器反复重启 / unhealthy | `docker compose logs dataroost`：确认已执行 `docker compose run --rm dataroost init`、`deploy/docker/config/config.toml` 对 UID 10001 可读、端口映射与 `allowed_hosts` 一致；`docker compose exec -T dataroost python3 -B -m dataroost check` 自检 |

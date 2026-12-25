@@ -15,7 +15,7 @@
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
 - **单机部署模板**：提供 systemd 系统服务单元（专用系统用户、`StateDirectory`、`ProtectSystem` 加固）与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
 
-> 第一版面向“单个 UOS 本机、单用户、单进程”的个人场景：万级以内记录、KB 级 JSON、最终一致。不做大文件、CRDT、多人协作、多租户、全文检索。
+> 第一版面向“单个本机、单用户、单进程”的个人场景：万级以内记录、KB 级 JSON、最终一致。不做大文件、CRDT、多人协作、多租户、全文检索。
 
 > 代码仓库：<https://github.com/Hopetree/dataroost>
 
@@ -60,7 +60,7 @@
 
 | 层面 | 选型 |
 | --- | --- |
-| 运行时 | Python 3.12（纯 Python 源码），UOS 上零安装 |
+| 运行时 | Python 3.12（纯 Python 源码），零安装运行 |
 | HTTP | Starlette 1.10 + Uvicorn 0.58（`loop=asyncio`、`http=h11`、`ws=none`、单 worker、无 reload） |
 | 存储 | 标准库 `sqlite3`，WAL，显式 SQL，`PRAGMA user_version` 迁移 |
 | 鉴权 | 客户端 Bearer Token（SHA-256 存储）；管理员 scrypt + 随机会话 Cookie + CSRF |
@@ -72,7 +72,7 @@
 
 ## 快速开始
 
-### 方式一：发布包（UOS 运行环境，零安装）
+### 方式一：发布包（零安装 Python 3.12 环境）
 
 发布包内只有白名单文本文件（`.py/.html/.css/.js/.json/.svg/.toml/.md/.txt/.sql/.service`），解压即用，不需要 `pip install`、Node、虚拟环境或任何编译步骤：
 
@@ -126,7 +126,7 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 
 生产/长期运行推荐使用 systemd 系统服务或 Docker Compose。两者的完整安装、权限、局域网/TLS、备份恢复、升级与排障步骤见 [docs/deployment.md](docs/deployment.md)。
 
-### 方式三：systemd 系统服务（Linux / UOS）
+### 方式三：systemd 系统服务（Linux）
 
 发布包内置 `deploy/systemd/dataroost.service` 与 `deploy/systemd/config.example.toml`（服务以专用 `dataroost` 用户运行，配置位于 `/etc/dataroost/config.toml`，数据位于 `/var/lib/dataroost`）：
 
@@ -330,7 +330,7 @@ controller.start()
 
 ## 运行环境二进制门禁
 
-最高优先级约束：**发布物在 UOS 上零安装、无第三方二进制、不启动第三方二进制程序**。
+最高优先级约束：**发布物在零安装 Python 3.12 环境中直接运行，无第三方二进制、不启动第三方二进制程序**。
 
 | 门禁项 | 实现 |
 | --- | --- |
@@ -353,7 +353,7 @@ python3.12 -B tools/scan_release.py --root dist/dataroost-0.1.0
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
 ```
 
-> `runtime_gate.py` 与 `scan_release.py` 本身只使用标准库（`runtime_gate.py` 在函数内部导入运行期允许的 `starlette`/`uvicorn` 做最小服务验证）。真实 UOS 实机验收步骤见 [docs/runbook.md](docs/runbook.md)。
+> `runtime_gate.py` 与 `scan_release.py` 本身只使用标准库（`runtime_gate.py` 在函数内部导入运行期允许的 `starlette`/`uvicorn` 做最小服务验证）。目标环境验收步骤见 [docs/runbook.md](docs/runbook.md)。
 
 ## 仓库结构
 
@@ -416,7 +416,7 @@ SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并
 - [docs/protocol.md](docs/protocol.md) — 同步协议、冲突矩阵、管理 API 契约、错误码
 - [docs/integration-extension.md](docs/integration-extension.md) — 浏览器扩展对接指南（Service Worker、SDK、定时同步、初始化策略、错误处理）
 - [docs/integration-html.md](docs/integration-html.md) — 单 HTML 应用对接指南（`/apps/` 托管、CORS、SDK、本地优先同步、初始化策略）
-- [docs/runbook.md](docs/runbook.md) — 安装、启动、UOS 验收、备份恢复、局域网/TLS、排障
+- [docs/runbook.md](docs/runbook.md) — 安装、启动、环境验收、备份恢复、局域网/TLS、排障
 - [docs/deployment.md](docs/deployment.md) — systemd 系统服务与 Docker Compose 部署、初始化、升级与运维
 - [docs/development.md](docs/development.md) — 开发环境、测试、构建、发布流程
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录

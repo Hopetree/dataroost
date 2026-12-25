@@ -23,8 +23,9 @@ classifiers = [
   "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
 ]
 # Runtime dependencies are intentionally limited to pure-Python packages.
-# The UOS runtime environment already provides these exact versions and
-# cannot install anything; see docs/architecture.md for the binary gate.
+# The target zero-install Python 3.12 environment already provides these
+# exact versions and cannot install anything; see docs/architecture.md for
+# the binary gate.
 dependencies = [
   "starlette==1.10.0",
   "uvicorn==0.58.0",

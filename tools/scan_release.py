@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release package scanner for DataRoost (stdlib only, runs on UOS).
+"""Release package scanner for DataRoost (stdlib only, zero-install Python 3.12 compatible).
 
 Checks a release directory against the runtime binary gate:
 
