@@ -322,7 +322,7 @@ async function handleCopy(app: HostedAppInfo): Promise<void> {
 }
 
 .search-input {
-  width: 280px;
+  width: 320px;
   max-width: 100%;
 }
 

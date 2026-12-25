@@ -243,7 +243,7 @@ async function handleLogout(): Promise<void> {
   flex-direction: column;
   background: linear-gradient(180deg, var(--dr-sidebar-bg) 0%, var(--dr-sidebar-bg-2) 100%);
   color: var(--dr-sidebar-text);
-  padding: 18px 12px 14px;
+  padding: 0 12px 14px;
   gap: 18px;
   overflow: hidden;
   position: sticky;
@@ -255,8 +255,11 @@ async function handleLogout(): Promise<void> {
 .brand {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 10px;
-  padding: 4px 8px 14px;
+  height: 58px;
+  margin: 0 -12px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--dr-sidebar-border);
   color: var(--dr-sidebar-text-active);
   min-width: 0;
@@ -384,6 +387,8 @@ async function handleLogout(): Promise<void> {
 
 .is-collapsed .brand {
   justify-content: center;
+  margin-left: -10px;
+  margin-right: -10px;
   padding-left: 0;
   padding-right: 0;
 }
@@ -506,6 +511,8 @@ async function handleLogout(): Promise<void> {
 
   .brand {
     justify-content: center;
+    margin-left: -10px;
+    margin-right: -10px;
     padding-left: 0;
     padding-right: 0;
   }
