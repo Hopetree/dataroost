@@ -259,7 +259,7 @@ async function handleLogout(): Promise<void> {
   gap: 10px;
   height: 58px;
   margin: 0 -12px;
-  padding: 0 8px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--dr-sidebar-border);
   color: var(--dr-sidebar-text-active);
   min-width: 0;
