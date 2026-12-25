@@ -7,12 +7,15 @@
 ## 运行
 
 1. 启动 DataRoost 服务（默认 `http://127.0.0.1:8654`）。
-2. 将本目录的 `index.html` 复制到数据目录的 `apps/todo/` 下：
+2. 将本目录的 `index.html` 与可选的 `app.json`（托管应用元数据）复制到数据目录的 `apps/todo/` 下：
 
    ```bash
    mkdir -p ~/.local/share/dataroost/apps/todo
    cp index.html ~/.local/share/dataroost/apps/todo/index.html
+   cp app.json ~/.local/share/dataroost/apps/todo/app.json
    ```
+
+   `app.json` 会在管理台「托管应用」中展示标题、描述、分类（示例）、标签（待办 / 单 HTML / 离线同步）、图标、徽标与精选标记；不复制也能运行，只是回退到 HTML `<title>` 与 `<meta name="description">`。
 
 3. 在管理台「客户端与 Token」创建一个应用 Token（允许集合 `demo.todo` 或全部集合）。
 4. 打开 `http://127.0.0.1:8654/apps/todo/`，粘贴 Token 并保存。

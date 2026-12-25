@@ -1,0 +1,11 @@
+{
+  "title": "Roost Todo",
+  "description": "DataRoost 单 HTML 待办示例：离线可用、双向同步与冲突副本演示",
+  "category": "示例",
+  "tags": ["待办", "单 HTML", "离线同步"],
+  "icon": "✅",
+  "accent": "#2f5bea",
+  "badge": "示例",
+  "featured": true,
+  "order": 10
+}

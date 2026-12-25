@@ -57,6 +57,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     join(repoRoot, 'frontend', 'examples', 'single-html', 'index.html'),
     join(appDir, 'index.html'),
   )
+  cpSync(
+    join(repoRoot, 'frontend', 'examples', 'single-html', 'app.json'),
+    join(appDir, 'app.json'),
+  )
 
   let logs = ''
   const child = spawn(

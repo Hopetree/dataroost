@@ -116,8 +116,16 @@ export interface HostedAppInfo {
   name: string
   title: string
   description: string
+  category: string
+  tags: string[]
+  icon: string
+  accent: string
+  badge: string
+  featured: boolean
+  order: number
   url: string
   updated_at: string
+  metadata_error: string | null
 }
 
 export interface HostedAppListResponse {

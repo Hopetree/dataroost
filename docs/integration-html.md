@@ -20,14 +20,54 @@
 ```bash
 mkdir -p ~/.local/share/dataroost/apps/myapp
 cp myapp.html ~/.local/share/dataroost/apps/myapp/index.html
+cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展示元数据
 # 浏览器打开 http://127.0.0.1:8654/apps/myapp/
 ```
 
 - 直接通过 `/sdk/dataroost-sync.iife.js` 或 `/sdk/dataroost-sync.esm.js` 加载同源 SDK；
 - `createClient({ baseUrl: '' })` 即当前服务，无需配置 CORS；
 - 页面无需任何外部 CDN/远程资源，离线缓存也更容易；
-- **自动进入管理台导航**：放到 `apps/<name>/index.html` 后，管理台「托管应用」页与「概览」页会自动列出入口，无需注册；标题取自页面 `<title>`，描述取自 `<meta name="description" content="...">`（缺失时标题回退为目录名、描述显示为暂无）；
+- **自动进入管理台导航**：放到 `apps/<name>/index.html` 后，管理台「托管应用」页与「概览」页会自动列出入口，无需注册；默认标题取自页面 `<title>`，描述取自 `<meta name="description" content="...">`（缺失时标题回退为目录名、描述显示为暂无）；可再用 `app.json` 扩展分类、标签等展示元数据（见下）；
 - **安全边界**：`/apps/` 与管理台 `/admin/` 同源，只应托管你完全信任的自有页面，不要放置第三方 HTML 或用户上传的任意 HTML。
+
+### 1.1 可选：应用元数据 `app.json`
+
+在应用目录放置 `apps/<name>/app.json`，即可自定义管理台与概览页的展示效果：
+
+```json
+{
+  "title": "Roost Todo",
+  "description": "DataRoost 单 HTML 待办示例：离线可用、双向同步与冲突副本演示",
+  "category": "示例",
+  "tags": ["待办", "单 HTML", "离线同步"],
+  "icon": "✅",
+  "accent": "#2f5bea",
+  "badge": "示例",
+  "featured": true,
+  "order": 10
+}
+```
+
+| 字段 | 类型 / 限制 | 说明 |
+| --- | --- | --- |
+| `title` | string，≤ 120 字符 | 卡片标题；覆盖 HTML `<title>` |
+| `description` | string，≤ 400 字符 | 卡片描述；覆盖 `<meta name="description">` |
+| `category` | string，≤ 32 字符 | 应用分类；用于管理台分类筛选与概览分类统计，留空归为「未分类」 |
+| `tags` | string[]，最多 12 个、每个 ≤ 24 字符 | 标签（自动去重、去空白），用于标签筛选与搜索 |
+| `icon` | string，≤ 16 字符 | 图标文字，推荐单个 emoji 或 1–2 个字符；留空取标题首字母 |
+| `accent` | `#RRGGBB` | 卡片/图标强调色；留空时按应用名生成稳定配色 |
+| `badge` | string，≤ 16 字符 | 卡片徽标文字（如 `NEW`、`示例`） |
+| `featured` | boolean | 精选应用：列表优先排列，卡片与概览显示 ★ |
+| `order` | number，范围 ±100000 | 排序权重，越小越靠前，默认 `1000` |
+
+规则与回退：
+
+- 排序规则：`featured` 为 `true` 的在前，其次按 `order` 升序，最后按目录名升序；
+- `title` / `description` 优先级：`app.json` → HTML 元数据 → 目录名 / 空；其余字段缺省为 `category=""`、`tags=[]`、`icon=""`、`accent=""`、`badge=""`、`featured=false`、`order=1000`；
+- **未知字段会被忽略**，便于后续扩展元数据模型而保持向后兼容；
+- `app.json` 会被 `/apps/<name>/app.json` 静态可访问，**不要写入敏感信息**；
+- 若 `app.json` 不是合法 JSON、不是对象或个别字段类型/长度/格式错误：管理台会显示「app.json 元数据有误」提示（悬停可看具体原因），合法字段仍生效，其余回退到 HTML 元数据；单个文件上限 64 KiB、UTF-8、拒绝重复键；
+- 支持同目录中文/emoji 等 UTF-8 内容；`app.json` 或 `index.html` 修改时间变化都会刷新卡片的更新时间。
 
 ### 方式 B：部署在自己的 HTTP 来源
 

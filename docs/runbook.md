@@ -78,7 +78,7 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
 3. `python3.12 -B -m dataroost init` → `python3.12 -B -m dataroost check`（预期退出码 0）。
 4. `python3.12 -B -m dataroost serve`，在 UOS 浏览器中完成：
    - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建/轮换/吊销 Token、创建/下载备份；
-   - 把 `examples/single-html` 的 `index.html`（仓库内提供）放到 `~/.local/share/dataroost/apps/todo/index.html`，访问 `http://127.0.0.1:8654/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
+   - 把 `examples/single-html` 的 `index.html` 与 `app.json`（仓库内提供，后者为可选展示元数据）放到 `~/.local/share/dataroost/apps/todo/`，访问 `http://127.0.0.1:8654/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
    - 如目标浏览器支持 MV3 扩展，加载扩展示例并验证 `chromeStorage` 适配器同步（见 §9）。
 5. 验收后检查：发布目录中**没有新增 `.pyc`**、没有 `__pycache__`、没有非白名单文件（可再次运行 `python3.12 -B tools/scan_release.py --root .`；若存在本地新增文件请先移出）。
 6. 留存 `runtime-gate-report.txt` 与 `dataroost check` 输出。
@@ -212,9 +212,9 @@ python3.12 -B -m dataroost serve
 - **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
   - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8654/apps/<name>/` 访问；
-  - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中（标题/描述读取页面 `<title>` 与 `<meta name="description">`）；
+  - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中；可在应用目录放置可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺省回退 `<title>` / `<meta name="description">`）；
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
-  - 示例：`examples/single-html/index.html`（Roost Todo）复制为 `apps/todo/index.html`。
+  - 示例：`examples/single-html/index.html` 与 `app.json`（Roost Todo）复制为 `apps/todo/index.html` 与 `apps/todo/app.json`。
   - 自有来源部署（非 `/apps/`）需在 `server.cors_allowed_origins` 配置确切来源，且不要用 `file://` 直接调用同步 API。
 - **自有浏览器扩展**：
   - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/single-extension/`，构建脚本会复制到 `vendor/`）；

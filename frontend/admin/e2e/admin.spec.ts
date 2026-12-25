@@ -83,11 +83,10 @@ test('托管应用菜单：概览入口、列表、搜索与新标签打开', as
   ).toBeVisible()
 
   const overviewPanel = page.locator('.hosted-panel')
-  await expect(overviewPanel).toContainText('共 1 个')
-  await expect(overviewPanel.getByRole('link', { name: /Roost Todo/ })).toHaveAttribute(
-    'href',
-    '/apps/todo/',
-  )
+  await expect(overviewPanel).toContainText('共 1 个 · 1 个分类')
+  const quickLink = overviewPanel.getByRole('link', { name: /Roost Todo/ })
+  await expect(quickLink).toHaveAttribute('href', '/apps/todo/')
+  await expect(quickLink).toContainText('示例 · /apps/todo/')
 
   await page
     .getByRole('navigation', { name: '主导航' })
@@ -100,18 +99,33 @@ test('托管应用菜单：概览入口、列表、搜索与新标签打开', as
 
   const card = page.locator('.app-card')
   await expect(card).toHaveCount(1)
-  await expect(card).toContainText('Roost Todo · DataRoost 单 HTML 示例')
+  await expect(card).toContainText('Roost Todo')
   await expect(card).toContainText('/apps/todo/')
-  await expect(card).toContainText('DataRoost 单 HTML 待办示例：离线可用与双向同步')
+  await expect(card).toContainText('DataRoost 单 HTML 待办示例：离线可用、双向同步与冲突副本演示')
+  await expect(card).toContainText('示例')
+  await expect(card).toContainText('#待办')
+  await expect(card).toContainText('#离线同步')
 
-  const search = page.getByPlaceholder('搜索名称、标题或描述')
-  await search.fill('todo')
+  const search = page.getByPlaceholder('搜索名称、标题、描述、分类或标签')
+  await search.fill('离线同步')
   await expect(card).toHaveCount(1)
   await search.fill('不存在的应用')
   await expect(card).toHaveCount(0)
-  await expect(page.getByText('没有匹配「不存在的应用」的托管应用。')).toBeVisible()
-  await page.getByRole('button', { name: '清空搜索' }).click()
+  await expect(page.getByText('没有符合条件的托管应用。')).toBeVisible()
+  await page.getByRole('button', { name: '清空筛选' }).first().click()
   await expect(card).toHaveCount(1)
+
+  const filterBar = page.locator('.filter-bar')
+  await filterBar.getByRole('button', { name: /^示例/ }).click()
+  await expect(card).toHaveCount(1)
+  await expect(page.locator('.apps-title')).toContainText('筛选出 1 / 1 个')
+  await filterBar.getByRole('button', { name: /^#待办/ }).click()
+  await expect(card).toHaveCount(1)
+  await filterBar.getByRole('button', { name: /^#待办/ }).click()
+  await expect(card).toHaveCount(1)
+  await filterBar.getByRole('button', { name: /^全部/ }).click()
+  await expect(card).toHaveCount(1)
+  await expect(page.locator('.apps-title')).toContainText('共 1 个')
 
   const [newPage] = await Promise.all([
     context.waitForEvent('page'),

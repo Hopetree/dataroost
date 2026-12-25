@@ -154,7 +154,7 @@ admin_session_ttl_hours = 24
 
 - **登录 / 未初始化提示**：表单登录；后端返回 `not_initialized` 时提示执行 `python3.12 -B -m dataroost init`。
 - **概览**：服务版本、数据库大小、集合/记录/墓碑/客户端数量、`head`、运行时长、最近备份、托管应用快捷入口。
-- **托管应用**：自动扫描数据目录 `apps/` 下包含 `index.html` 的合法应用目录，展示标题（解析页面 `<title>`）与描述（`<meta name="description">`），支持搜索、复制访问地址、新标签页打开。
+- **托管应用**：自动扫描数据目录 `apps/` 下包含 `index.html` 的合法应用目录；可通过目录内可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺失时回退到 HTML `<title>` / `<meta name="description">`）；支持分类与标签筛选、搜索、复制访问地址、新标签页打开，概览页展示精选/分类统计与快捷入口。
 - **集合管理**：列表、新建集合（名称 / 模式 / schema_version）、修改 schema_version（模式不可改）。
 - **记录列表**：ID 前缀搜索、墓碑筛选（隐藏 / 包含 / 仅看）、分页；筛选与分页同步到 URL query。
 - **记录详情**：CodeMirror 6 JSON 编辑与本地校验；稳定 `mutation_id` 防重复提交；409 时显示「已变更」并提供加载最新、并排 diff、基于最新版本重新保存；删除二次确认；墓碑可显式恢复为存活记录。
@@ -254,6 +254,7 @@ controller.start()
   ```bash
   mkdir -p ~/.local/share/dataroost/apps/todo
   cp frontend/examples/single-html/index.html ~/.local/share/dataroost/apps/todo/index.html
+  cp frontend/examples/single-html/app.json ~/.local/share/dataroost/apps/todo/app.json  # 可选：分类/标签等元数据
   # 打开 http://127.0.0.1:8654/apps/todo/ ，粘贴管理台创建的 Token
   ```
 

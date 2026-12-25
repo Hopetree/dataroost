@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import time
@@ -162,16 +163,65 @@ def test_hosted_apps_listing_filters_and_metadata(env, tmp_path):
     index = todo / "index.html"
     index.write_text(
         '<!doctype html><html><head>'
-        "<title>  Roost &amp; Todo  </title>"
-        '<meta content="待办 &amp; 清单" name="Description">'
+        "<title>  HTML Title  </title>"
+        '<meta content="HTML Description" name="Description">'
         "</head><body>todo</body></html>",
         encoding="utf-8",
     )
     os.utime(index, (1_700_000_000, 1_700_000_000))
+    metadata = todo / "app.json"
+    metadata.write_text(
+        json.dumps(
+            {
+                "title": "  待办 清单  ",
+                "description": "自定义 <b>描述</b>",
+                "category": " 效率 ",
+                "tags": ["待办", " 离线 ", "待办", ""],
+                "icon": "✅",
+                "accent": "#2F5BEA",
+                "badge": "NEW",
+                "featured": True,
+                "order": 10,
+                "unknown_future_field": {"ignored": True},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    os.utime(metadata, (1_700_000_100, 1_700_000_100))
 
     plain = apps_dir / "plain.app"
     plain.mkdir()
-    (plain / "index.html").write_text("<html><body>no head</body></html>", encoding="utf-8")
+    plain_index = plain / "index.html"
+    plain_index.write_text("<html><body>no head</body></html>", encoding="utf-8")
+    os.utime(plain_index, (1_700_000_000, 1_700_000_000))
+
+    broken = apps_dir / "broken.app"
+    broken.mkdir()
+    (broken / "index.html").write_text(
+        "<html><head><title>Broken Fallback</title>"
+        '<meta name="description" content="HTML Fallback"></head></html>',
+        encoding="utf-8",
+    )
+    (broken / "app.json").write_text("{not-json", encoding="utf-8")
+
+    partial = apps_dir / "partial.app"
+    partial.mkdir()
+    (partial / "index.html").write_text("<title>Partial HTML</title>", encoding="utf-8")
+    (partial / "app.json").write_text(
+        json.dumps(
+            {
+                "title": "Partial Meta",
+                "category": 123,
+                "tags": "oops",
+                "accent": "red",
+                "featured": "yes",
+                "order": True,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
     (apps_dir / "no-index").mkdir()
     (apps_dir / "no-index" / "app.js").write_text("console.log(1)", encoding="utf-8")
@@ -194,16 +244,47 @@ def test_hosted_apps_listing_filters_and_metadata(env, tmp_path):
     response = env.client.get("/api/admin/apps", headers=headers)
     assert response.status_code == 200
     apps = response.json()["apps"]
-    assert [app["name"] for app in apps] == ["plain.app", "todo"]
-    assert apps[0]["title"] == "plain.app"
-    assert apps[0]["description"] == ""
-    assert apps[1] == {
+    assert [app["name"] for app in apps] == ["todo", "broken.app", "partial.app", "plain.app"]
+    by_name = {app["name"]: app for app in apps}
+    assert by_name["todo"] == {
         "name": "todo",
-        "title": "Roost & Todo",
-        "description": "待办 & 清单",
+        "title": "待办 清单",
+        "description": "自定义 <b>描述</b>",
+        "category": "效率",
+        "tags": ["待办", "离线"],
+        "icon": "✅",
+        "accent": "#2f5bea",
+        "badge": "NEW",
+        "featured": True,
+        "order": 10,
         "url": "/apps/todo/",
-        "updated_at": "2023-11-14T22:13:20.000Z",
+        "updated_at": "2023-11-14T22:15:00.000Z",
+        "metadata_error": None,
     }
+    assert by_name["plain.app"]["title"] == "plain.app"
+    assert by_name["plain.app"]["description"] == ""
+    assert by_name["plain.app"]["category"] == ""
+    assert by_name["plain.app"]["tags"] == []
+    assert by_name["plain.app"]["order"] == 1000
+    assert by_name["plain.app"]["featured"] is False
+    assert by_name["plain.app"]["metadata_error"] is None
+    assert by_name["plain.app"]["updated_at"] == "2023-11-14T22:13:20.000Z"
+
+    # Invalid app.json falls back to HTML metadata and reports a warning.
+    assert by_name["broken.app"]["title"] == "Broken Fallback"
+    assert by_name["broken.app"]["description"] == "HTML Fallback"
+    assert "app.json" in by_name["broken.app"]["metadata_error"]
+
+    # Valid fields from a partially invalid app.json are still applied.
+    assert by_name["partial.app"]["title"] == "Partial Meta"
+    assert by_name["partial.app"]["category"] == ""
+    assert by_name["partial.app"]["tags"] == []
+    assert by_name["partial.app"]["accent"] == ""
+    assert by_name["partial.app"]["featured"] is False
+    assert by_name["partial.app"]["order"] == 1000
+    error = by_name["partial.app"]["metadata_error"]
+    for field in ("category", "tags", "accent", "featured", "order"):
+        assert field in error
     assert str(apps_dir) not in response.text
 
 

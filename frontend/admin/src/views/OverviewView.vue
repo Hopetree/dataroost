@@ -113,7 +113,11 @@
           <div class="panel-header">
             <h2>
               托管应用
-              <span class="muted hosted-count">共 {{ hostedApps.length }} 个</span>
+              <span class="muted hosted-count">
+                共 {{ hostedApps.length }} 个<span v-if="hostedCategoryCount">
+                  · {{ hostedCategoryCount }} 个分类</span
+                >
+              </span>
             </h2>
             <el-button text type="primary" size="small" @click="$router.push({ name: 'apps' })">
               全部应用
@@ -136,12 +140,24 @@
                 v-for="app in hostedApps.slice(0, 6)"
                 :key="app.name"
                 class="hosted-link"
+                :style="hostedLinkStyle(app)"
                 :href="app.url"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span class="hosted-link-title">{{ app.title }}</span>
-                <span class="hosted-link-name mono">{{ app.url }}</span>
+                <span class="hosted-link-icon" aria-hidden="true">
+                  {{ app.icon || hostedAppInitial(app) }}
+                </span>
+                <span class="hosted-link-body">
+                  <span class="hosted-link-title-row">
+                    <span class="hosted-link-title" :title="app.title">{{ app.title }}</span>
+                    <span v-if="app.featured" class="hosted-featured" title="精选应用">★</span>
+                    <span v-if="app.badge" class="hosted-badge">{{ app.badge }}</span>
+                  </span>
+                  <span class="hosted-link-meta mono">
+                    {{ app.category ? `${app.category} · ` : '' }}{{ app.url }}
+                  </span>
+                </span>
               </a>
               <span v-if="hostedApps.length > 6" class="muted hosted-more">
                 还有 {{ hostedApps.length - 6 }} 个，点击「全部应用」查看
@@ -173,7 +189,9 @@ import { computed, type Component } from 'vue'
 import { getOverview } from '@/api/admin'
 import { listHostedApps } from '@/api/apps'
 import { errorMessage } from '@/api/http'
+import type { HostedAppInfo } from '@/api/types'
 import { formatBytes, formatDateTime, formatDuration, formatNumber } from '@/utils/format'
+import { hostedAppAccent, hostedAppInitial } from '@/utils/hostedApps'
 
 interface StatCard {
   label: string
@@ -198,6 +216,13 @@ const {
   queryFn: ({ signal }) => listHostedApps(signal),
 })
 const hostedApps = computed(() => hostedAppsData.value?.apps ?? [])
+const hostedCategoryCount = computed(
+  () => new Set(hostedApps.value.map((app) => app.category).filter(Boolean)).size,
+)
+
+function hostedLinkStyle(app: HostedAppInfo): Record<string, string> {
+  return { '--app-accent': hostedAppAccent(app) }
+}
 
 const cards = computed<StatCard[]>(() => {
   const overview = data.value
@@ -395,9 +420,10 @@ const cards = computed<StatCard[]>(() => {
 }
 
 .hosted-link {
+  --app-accent: var(--dr-primary);
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--dr-border);
@@ -409,11 +435,45 @@ const cards = computed<StatCard[]>(() => {
 }
 
 .hosted-link:hover {
-  border-color: var(--dr-primary);
-  background: var(--dr-primary-soft);
+  border-color: var(--app-accent);
+  background: color-mix(in srgb, var(--app-accent) 9%, var(--dr-surface));
+}
+
+.hosted-link-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--app-accent) 86%, #ffffff),
+    var(--app-accent)
+  );
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hosted-link-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hosted-link-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 
 .hosted-link-title {
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -421,7 +481,25 @@ const cards = computed<StatCard[]>(() => {
   text-overflow: ellipsis;
 }
 
-.hosted-link-name {
+.hosted-featured {
+  flex: none;
+  color: #d97706;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.hosted-badge {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dr-primary-soft);
+  color: var(--dr-primary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.hosted-link-meta {
   color: var(--dr-text-muted);
   font-size: 11px;
   word-break: break-all;
