@@ -2,9 +2,21 @@
 
 本文面向希望把自己的 Chromium 浏览器扩展（MV3，Chrome / Edge 等）接入 DataRoost 的开发者：扩展可以把配置、状态或业务数据存进 DataRoost 集合，获得本地持久化、离线队列、双向同步、版本历史与管理后台。
 
-- 完整参考实现：`frontend/examples/single-extension/`（显示页 + 管理页 + 定时同步）
+- 完整参考实现：`frontend/examples/single-extension/`（Popup 弹出页 + Options 选项页 + Background Service Worker）
 - 同步 SDK 说明：`frontend/sync-sdk/README.md`
 - 底层协议与错误码：`docs/protocol.md`（发布包内为 `PROTOCOL.md`）
+
+> **重要原则：定时同步必须运行在 Background Service Worker（`background.js`）中，绝不能放在 Popup（点击图标的小弹窗）或 Options 页（`chrome-extension://<id>/options.html` 标签页）中。**
+>
+> 请先明确三个术语，后续排障和对接沟通都不要混用：
+>
+> | 术语 | 中文叫法 | 位置/配置 | 生命周期与是否适合定时同步 |
+> | --- | --- | --- | --- |
+> | **Popup** | 弹出页 / 显示页 | `popup.html`，`manifest.action.default_popup` | 点击工具栏图标出现的临时弹窗；失焦或关闭后立即销毁，内部 JS 与定时器全部停止。**不能承担定时同步** |
+> | **Options page** | 选项页 / 管理页 | `options.html`，`manifest.options_page`（或 `options_ui`）；地址为 `chrome-extension://<扩展ID>/options.html` | 扩展内的普通独立标签页；**它不是后台页**。关闭标签页后 JS 结束，后台标签页还可能被浏览器节流/冻结，**同样不能承担定时同步** |
+> | **Background Service Worker** | 后台服务工作线程（简称后台） | `background.js`，`manifest.background.service_worker`（MV3） | 无 UI 的事件驱动后台环境，空闲时可被浏览器回收；配合 `chrome.alarms` 可在到点时被唤醒，**是定时同步与 SDK 状态所有权的唯一正确位置** |
+>
+> 另外：MV2 旧称的 `background page`（`background.html`）在 MV3 中已由 Background Service Worker 取代；Options 页一直都不属于后台页面。扩展页面（Extension pages）是 popup、options 等扩展内页面的统称；注入到普通网页的脚本叫 Content Script。
 
 ## 1. 总体架构
 
@@ -198,6 +210,14 @@ const list = await notes.list() // 本地存活记录
 
 ### 4.4 触发同步：定时、启动与手动
 
+**定时同步的归属（兼容性关键）：**
+
+- 同步逻辑、alarm 创建与监听器必须放在 **Background Service Worker**（`background.js`）；
+- **Popup** 关闭即销毁，不能把定时器或同步逻辑放进去；它只适合展示状态、发送“立即同步”等消息；
+- **Options 页** 虽然地址是 `chrome-extension://<id>/options.html`，但它只是扩展 UI 标签页，不是后台页。关闭 Options 页后其脚本结束，后台标签页的定时器还可能被节流/冻结，因此**不能依赖 Options 页执行周期同步**；它只负责配置、初始化引导与数据管理；
+- 正确结构下，配置保存后即可关闭 Options 页，关闭 Popup 或 Options 页都不影响后台按 `chrome.alarms` 继续同步；
+- 首次安装自动打开 Options 页只是引导用户完成配置，不代表需要一直保持该页面打开。
+
 MV3 Service Worker 会在空闲时被回收，**不要依赖 `setInterval` 或内存定时器**。周期同步应使用 `chrome.alarms`。
 
 最简单的方式是使用 SDK 的 `createExtensionSync`（`permissions` 需包含 `storage` 与 `alarms`）：
@@ -226,6 +246,12 @@ await controller.syncNow() // 手动触发；并发调用会复用同一个 Prom
 - 监听器回调内再异步读取配置、创建 client、执行 `syncedStorage.sync()`；
 - 所有同步任务用 Promise 串行队列（如 `syncChain`）排队，避免定时与手动同步并发导致计数或状态互相覆盖；
 - 每次写入/删除后将最新状态摘要写入 `my-ext:status`，供 popup / options 通过 `storage.onChanged` 或消息获取。
+
+兼容性注意：
+
+- 本示例面向 Chromium 系（Chrome / Edge）MV3：Chrome 120+ 的 alarm 最小周期为 0.5 分钟（30 秒），更旧内核或其它浏览器可能需要至少 1 分钟，需以实际环境为准；
+- 如需支持 Firefox / Safari，除 API 命名空间差异外，还要分别验证后台生命周期、alarm 最小周期与权限模型，不能假设与 Chrome 行为一致；
+- SDK 的 `createExtensionSync` 同样需要在 Service Worker 中调用；若配置读取是异步的，优先参考 `single-extension` 的“顶层同步注册监听器 + 回调内异步执行”模式，避免 Service Worker 被事件唤醒时错过监听器注册。
 
 ### 4.5 popup / options 与后台通信
 
