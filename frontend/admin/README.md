@@ -22,9 +22,9 @@ pnpm run test:e2e   # Playwright E2E（真实后端 + 构建后管理台 + 单 H
 src/
 ├── api/          # http.ts（fetch 封装、ApiError、CSRF/401 处理）与按资源拆分的 API 模块、类型
 ├── components/   # JsonEditor（CodeMirror 6）、JsonDiff（@codemirror/merge）、OneTimeTokenDialog
-├── layouts/      # AdminLayout（侧边栏 + 顶栏 + 主题切换）
+├── layouts/      # AdminLayout（侧边栏 + 顶栏 + 主题切换：浅色/深色/跟随系统）
 ├── router/       # 路由与登录守卫
-├── stores/       # Pinia：session（会话/CSRF 仅内存）、ui（侧边栏/主题偏好）
+├── stores/       # Pinia：session（会话/CSRF 仅内存）、ui（侧边栏/主题模式偏好）
 ├── styles/       # 设计变量、Element Plus 主题覆盖、代码编辑器与暗色主题样式
 ├── utils/        # 格式化、JSON 工具、剪贴板、mutation_id 生成
 ├── views/        # 登录、概览、集合、记录列表/详情、版本历史、客户端、备份、设置、404

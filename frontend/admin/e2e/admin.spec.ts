@@ -36,13 +36,20 @@ test('登录、未授权跳转与概览', async ({ page }) => {
   await expect(page.getByText('数据库大小', { exact: true })).toBeVisible()
   await expect(page.getByText('全局序号 head')).toBeVisible()
 
-  // Dark mode toggle.
+  // Three-mode theme switching: light / dark / follow system.
   const html = page.locator('html')
   await expect(html).not.toHaveClass(/dark/)
-  await page.getByRole('button', { name: '切换到深色主题' }).click()
+  await page.getByRole('button', { name: '主题模式：跟随系统' }).click()
+  await page.locator('.theme-menu-item').filter({ hasText: '深色' }).click()
   await expect(html).toHaveClass(/dark/)
-  await page.getByRole('button', { name: '切换到浅色主题' }).click()
+  await expect(page.getByRole('button', { name: '主题模式：深色' })).toBeVisible()
+  await page.getByRole('button', { name: '主题模式：深色' }).click()
+  await page.locator('.theme-menu-item').filter({ hasText: '浅色' }).click()
   await expect(html).not.toHaveClass(/dark/)
+  await expect(page.getByRole('button', { name: '主题模式：浅色' })).toBeVisible()
+  await page.getByRole('button', { name: '主题模式：浅色' }).click()
+  await page.locator('.theme-menu-item').filter({ hasText: '跟随系统' }).click()
+  await expect(page.getByRole('button', { name: '主题模式：跟随系统' })).toBeVisible()
 
   // Reload keeps the session (cookie + /session fetch).
   await page.reload()

@@ -4,7 +4,7 @@ import { nextTick } from 'vue'
 import { ApiError } from '@/api/http'
 import * as adminApi from '@/api/admin'
 import { useSessionStore } from '@/stores/session'
-import { useUiStore } from '@/stores/ui'
+import { useUiStore, type ThemeMode } from '@/stores/ui'
 
 vi.mock('@/api/admin', () => ({
   login: vi.fn(),
@@ -91,30 +91,122 @@ describe('ui store', () => {
     setActivePinia(createPinia())
   })
 
-  it('toggles sidebar/theme and persists preferences to localStorage', async () => {
+  it('toggles sidebar and supports three theme modes (light / dark / system)', async () => {
     const ui = useUiStore()
     expect(ui.sidebarCollapsed).toBe(false)
-    expect(ui.theme).toBe('light')
+    expect(ui.themeMode).toBe('system')
+    expect(ui.resolvedTheme).toBe('light')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(document.documentElement.dataset.themeMode).toBe('system')
 
     ui.toggleSidebar()
-    ui.toggleTheme()
     await nextTick()
     expect(ui.sidebarCollapsed).toBe(true)
-    expect(ui.theme).toBe('dark')
     expect(window.localStorage.getItem('dataroost.ui.sidebarCollapsed')).toBe('1')
-    expect(window.localStorage.getItem('dataroost.ui.theme')).toBe('dark')
+
+    ui.setThemeMode('dark')
+    await nextTick()
+    expect(ui.themeMode).toBe('dark')
+    expect(ui.resolvedTheme).toBe('dark')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.dataset.themeMode).toBe('dark')
+    expect(window.localStorage.getItem('dataroost.ui.theme')).toBe('dark')
+
+    ui.setThemeMode('light')
+    await nextTick()
+    expect(ui.resolvedTheme).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(window.localStorage.getItem('dataroost.ui.theme')).toBe('light')
+
+    ui.setThemeMode('system')
+    await nextTick()
+    expect(ui.resolvedTheme).toBe('light')
+    expect(document.documentElement.dataset.themeMode).toBe('system')
+    expect(window.localStorage.getItem('dataroost.ui.theme')).toBe('system')
   })
 
-  it('reads persisted preferences on creation', () => {
+  it('follows prefers-color-scheme changes in system mode and honours explicit modes', async () => {
+    const mediaState: { listener: ((event: { matches: boolean }) => void) | null } = {
+      listener: null,
+    }
+    function emitMediaChange(matches: boolean): void {
+      const listener = mediaState.listener
+      if (listener) listener({ matches })
+    }
+    const mediaQuery = {
+      matches: true,
+      media: '(prefers-color-scheme: dark)',
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: (_type: string, listener: (event: { matches: boolean }) => void) => {
+        mediaState.listener = listener
+      },
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => mediaQuery),
+    )
+
+    const ui = useUiStore()
+    expect(ui.themeMode).toBe('system')
+    expect(ui.resolvedTheme).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.dataset.themeMode).toBe('system')
+
+    // OS switches to light while in system mode.
+    emitMediaChange(false)
+    await nextTick()
+    expect(ui.resolvedTheme).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    // Explicit light stays light even if the OS prefers dark later.
+    ui.setThemeMode('light')
+    emitMediaChange(true)
+    await nextTick()
+    expect(ui.resolvedTheme).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    // Explicit dark ignores OS preference too.
+    ui.setThemeMode('dark')
+    emitMediaChange(false)
+    await nextTick()
+    expect(ui.resolvedTheme).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+    // Switching back to system immediately resolves from the latest OS preference.
+    ui.setThemeMode('system')
+    await nextTick()
+    expect(ui.resolvedTheme).toBe('light')
+
+    // Programmatic toggle flips to an explicit mode.
+    ui.toggleTheme()
+    await nextTick()
+    expect(ui.themeMode).toBe('dark')
+    expect(ui.resolvedTheme).toBe('dark')
+  })
+
+  it('reads persisted preferences on creation and falls back to system for invalid values', async () => {
     window.localStorage.setItem('dataroost.ui.sidebarCollapsed', '1')
     window.localStorage.setItem('dataroost.ui.theme', 'dark')
     const freshPinia = createPinia()
     setActivePinia(freshPinia)
     const ui = useUiStore()
     expect(ui.sidebarCollapsed).toBe(true)
-    expect(ui.theme).toBe('dark')
+    expect(ui.themeMode).toBe('dark')
+    expect(ui.resolvedTheme).toBe('dark')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+    window.localStorage.setItem('dataroost.ui.theme', 'neon')
+    setActivePinia(createPinia())
+    const fallback = useUiStore()
+    expect(fallback.themeMode).toBe('system')
+    await nextTick()
+    expect(window.localStorage.getItem('dataroost.ui.theme')).toBe('system')
+    const validModes: ThemeMode[] = ['light', 'dark', 'system']
+    expect(validModes).toContain(fallback.themeMode)
   })
 })

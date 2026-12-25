@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-type Theme = 'light' | 'dark'
+export type ThemeMode = 'light' | 'dark' | 'system'
+export type ResolvedTheme = 'light' | 'dark'
 
 const SIDEBAR_KEY = 'dataroost.ui.sidebarCollapsed'
 const THEME_KEY = 'dataroost.ui.theme'
@@ -22,41 +23,86 @@ function writeStorage(key: string, value: string): void {
   }
 }
 
-function initialTheme(): Theme {
+function isThemeMode(value: string | null): value is ThemeMode {
+  return value === 'light' || value === 'dark' || value === 'system'
+}
+
+function readStoredTheme(): ThemeMode {
   const stored = readStorage(THEME_KEY)
-  if (stored === 'light' || stored === 'dark') return stored
-  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    return 'dark'
-  }
-  return 'light'
+  // 'light' | 'dark' from older versions remain valid; otherwise follow system by default.
+  return isThemeMode(stored) ? stored : 'system'
+}
+
+function queryPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
 export const useUiStore = defineStore('ui', () => {
   const sidebarCollapsed = ref(readStorage(SIDEBAR_KEY) === '1')
-  const theme = ref<Theme>(initialTheme())
+  const themeMode = ref<ThemeMode>(readStoredTheme())
+  const prefersDark = ref(queryPrefersDark())
+
+  const resolvedTheme = computed<ResolvedTheme>(() => {
+    if (themeMode.value === 'system') return prefersDark.value ? 'dark' : 'light'
+    return themeMode.value
+  })
 
   function applyTheme(): void {
-    document.documentElement.classList.toggle('dark', theme.value === 'dark')
-    document.documentElement.dataset.theme = theme.value
+    const resolved = resolvedTheme.value
+    document.documentElement.classList.toggle('dark', resolved === 'dark')
+    document.documentElement.dataset.theme = resolved
+    document.documentElement.dataset.themeMode = themeMode.value
   }
 
   function toggleSidebar(): void {
     sidebarCollapsed.value = !sidebarCollapsed.value
   }
 
+  function setThemeMode(mode: ThemeMode): void {
+    themeMode.value = mode
+  }
+
+  // Kept for callers that just want to flip between light and dark explicitly.
   function toggleTheme(): void {
-    theme.value = theme.value === 'dark' ? 'light' : 'dark'
+    setThemeMode(resolvedTheme.value === 'dark' ? 'light' : 'dark')
+  }
+
+  // Follow OS/browser preference changes while in "system" mode.
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    prefersDark.value = media.matches
+    const onMediaChange = (event: MediaQueryListEvent): void => {
+      prefersDark.value = event.matches
+    }
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', onMediaChange)
+    } else if (typeof media.addListener === 'function') {
+      media.addListener(onMediaChange)
+    }
   }
 
   watch(sidebarCollapsed, (value) => writeStorage(SIDEBAR_KEY, value ? '1' : '0'))
   watch(
-    theme,
+    themeMode,
     (value) => {
       writeStorage(THEME_KEY, value)
-      applyTheme()
     },
     { immediate: true },
   )
+  watch(
+    [themeMode, resolvedTheme],
+    () => applyTheme(),
+    { immediate: true },
+  )
 
-  return { sidebarCollapsed, theme, toggleSidebar, toggleTheme, applyTheme }
+  return {
+    sidebarCollapsed,
+    themeMode,
+    resolvedTheme,
+    toggleSidebar,
+    setThemeMode,
+    toggleTheme,
+    applyTheme,
+  }
 })

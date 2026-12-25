@@ -85,7 +85,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 - Vue 3 `<script setup lang="ts">` + Composition API；服务端数据全部交给 `@tanstack/vue-query`，Pinia 只保存会话/CSRF、布局与主题偏好，不复制服务端数据。
 - API 请求全部经 `src/api/http.ts`（相对路径 `/api/admin/...`，不写死协议/主机/端口），自动注入 CSRF 头、归一化错误、401 清理会话并跳转登录。
 - 表单/JSON 编辑保存前本地校验；写操作使用稳定 `mutation_id`；写成功后精准失效相关 query key（恢复/删除同时失效记录详情、列表、版本与概览）。
-- 样式使用 `src/styles/main.css` 中的设计变量与自定义属性，主题通过 `html.dark` 切换；禁止在线字体、CDN、远程图片、远程 source map、`@font-face`。
+- 样式使用 `src/styles/main.css` 中的设计变量与自定义属性，主题通过 `html.dark` 切换；主题模式支持浅色 / 深色 / 跟随系统（`useUiStore` 管理并持久化，跟随系统时监听 `prefers-color-scheme`）；禁止在线字体、CDN、远程图片、远程 source map、`@font-face`。
 - 所有图标来自 `@element-plus/icons-vue`（内联 SVG 组件）；新增页面按路由懒加载，CodeMirror 相关组件异步加载。
 
 ### 3.3 同步 SDK（`frontend/sync-sdk/`）

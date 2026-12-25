@@ -367,6 +367,11 @@ pre,
   font-weight: 500;
 }
 
+.theme-menu-item.is-active {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
 /* CodeMirror editor + merge view */
 .cm-editor {
   background: var(--dr-code-bg) !important;

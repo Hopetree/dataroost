@@ -72,17 +72,44 @@
           </div>
         </div>
         <div class="topbar-right">
-          <button
-            class="icon-button"
-            type="button"
-            :aria-label="ui.theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'"
-            @click="ui.toggleTheme()"
-          >
-            <el-icon :size="17">
-              <Sunny v-if="ui.theme === 'dark'" />
-              <Moon v-else />
-            </el-icon>
-          </button>
+          <el-dropdown trigger="click" placement="bottom-end" @command="handleThemeCommand">
+            <button
+              class="icon-button"
+              type="button"
+              :aria-label="`主题模式：${themeModeLabel}`"
+              :title="`主题模式：${themeModeLabel}`"
+            >
+              <el-icon :size="17"><component :is="themeIcon" /></el-icon>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  command="light"
+                  class="theme-menu-item"
+                  :class="{ 'is-active': ui.themeMode === 'light' }"
+                >
+                  <el-icon><Sunny /></el-icon>
+                  <span>浅色</span>
+                </el-dropdown-item>
+                <el-dropdown-item
+                  command="dark"
+                  class="theme-menu-item"
+                  :class="{ 'is-active': ui.themeMode === 'dark' }"
+                >
+                  <el-icon><Moon /></el-icon>
+                  <span>深色</span>
+                </el-dropdown-item>
+                <el-dropdown-item
+                  command="system"
+                  class="theme-menu-item"
+                  :class="{ 'is-active': ui.themeMode === 'system' }"
+                >
+                  <el-icon><Monitor /></el-icon>
+                  <span>跟随系统</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <span class="admin-chip">
             <span class="admin-avatar" aria-hidden="true">A</span>
             <span class="admin-chip-label">管理员</span>
@@ -112,6 +139,7 @@ import {
   Expand,
   Fold,
   Key,
+  Monitor,
   Moon,
   Odometer,
   Setting,
@@ -122,7 +150,7 @@ import { ElMessage } from 'element-plus'
 import { computed, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
-import { useUiStore } from '@/stores/ui'
+import { useUiStore, type ThemeMode } from '@/stores/ui'
 
 interface NavItem {
   name: string
@@ -163,6 +191,24 @@ const navItems: NavItem[] = [
 function isActive(item: NavItem): boolean {
   if (item.prefix) return route.path === item.prefix || route.path.startsWith(`${item.prefix}/`)
   return route.name === item.name
+}
+
+const themeModeLabel = computed(() => {
+  if (ui.themeMode === 'light') return '浅色'
+  if (ui.themeMode === 'dark') return '深色'
+  return '跟随系统'
+})
+
+const themeIcon = computed<Component>(() => {
+  if (ui.themeMode === 'light') return Sunny
+  if (ui.themeMode === 'dark') return Moon
+  return Monitor
+})
+
+function handleThemeCommand(command: string | number | object): void {
+  if (command === 'light' || command === 'dark' || command === 'system') {
+    ui.setThemeMode(command as ThemeMode)
+  }
 }
 
 const pageTitle = computed(() => {

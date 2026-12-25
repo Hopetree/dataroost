@@ -106,7 +106,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - **与初始方案的差异**：初始方案建议基于 `pure-admin-thin` 模板删改。实现选择按相同页面清单与交互规格构建一个干净、自包含的管理台（保留参考模板的“深色侧边栏 + 顶栏 + 卡片式内容区”布局风格），原因是模板包含大量本项目不需要的示例/国际化/权限/在线资源与较重依赖，从零实现更易通过纯文本/无外链门禁、更小更可控，同时完整使用方案指定的技术栈与页面能力。
 - **数据流**：`src/api/` 按资源拆分（`http.ts`、`admin.ts`、`collections.ts`、`records.ts`、`clients.ts`、`backups.ts`），统一 `ApiError` 归一化、401 跳登录、CSRF 头注入、409 携带 `current`；Query key 约定 `['overview']`、`['collections']`、`['records', name, {q,deleted,offset,limit}]`、`['record', name, id]`、`['versions', name, id]`、`['clients']`、`['backups']`、`['settings']`；写操作成功后只失效相关 key。
 - **表单与幂等**：保存/删除/恢复前本地校验 JSON 语法；同一逻辑提交使用稳定 `mutation_id` 防重复提交，成功后重置；网络错误保留 id 供重试重放。保存/删除/恢复遇到 409 显示「记录已被其他客户端修改」并提供加载最新、diff 对比、基于最新 `rev` 重新保存（或恢复）的明确入口。
-- **主题与资源**：浅色/深色主题通过 CSS 变量与 `html.dark` 切换；系统字体栈、内联 SVG 图标（`@element-plus/icons-vue`）、无在线字体/CDN/远程 source map；Vite `build.target = 'es2018'`，无 legacy 插件（如 UOS 浏览器内核过旧可在开发期添加 `@vitejs/plugin-legacy` 重新构建，产物仍为纯文本）。
+- **主题与资源**：提供三种主题模式——**浅色 / 深色 / 跟随系统**，通过顶栏主题下拉菜单切换并持久化到 `localStorage`（`dataroost.ui.theme`）；“跟随系统”监听 `prefers-color-scheme` 变化自动切换，主题实际通过 CSS 变量与 `html.dark` 生效；系统字体栈、内联 SVG 图标（`@element-plus/icons-vue`）、无在线字体/CDN/远程 source map；Vite `build.target = 'es2018'`，无 legacy 插件（如 UOS 浏览器内核过旧可在开发期添加 `@vitejs/plugin-legacy` 重新构建，产物仍为纯文本）。
 - 构建输出到 `server/dataroost/web/admin/`；`/admin/` 同源托管，后端对非文件路径做 SPA fallback 并设置 CSP；`assets/*` 带内容哈希长缓存，`index.html` 不缓存。
 
 ## 9. 同步 SDK
