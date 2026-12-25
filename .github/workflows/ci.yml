@@ -91,7 +91,7 @@ jobs:
         run: pnpm run build
 
   e2e:
-    name: E2E (Playwright: admin console + single-HTML demo)
+    name: 'E2E (Playwright: admin console + single-HTML demo)'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
