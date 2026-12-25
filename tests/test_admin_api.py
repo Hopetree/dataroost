@@ -303,6 +303,95 @@ def test_branding_endpoint_and_settings(make_env):
     assert settings["branding"] == {"name": "Acme Data", "description": "团队数据中枢"}
 
 
+def test_hosted_app_metadata_update(env):
+    headers = env.admin_client()
+    apps_dir = env.config.paths.apps_dir
+    app_dir = apps_dir / "todo"
+    app_dir.mkdir()
+    (app_dir / "index.html").write_text(
+        "<html><head><title>Fallback Title</title></head><body>todo</body></html>",
+        encoding="utf-8",
+    )
+
+    payload = {
+        "title": "Todo 应用",
+        "description": "带描述",
+        "category": "工具",
+        "tags": ["待办", "离线"],
+        "icon": "✅",
+        "accent": "#2F5BEA",
+        "badge": "NEW",
+        "featured": True,
+        "order": 5,
+        "unknown_ignored": "x",
+    }
+    response = env.client.put("/api/admin/apps/todo/metadata", json=payload, headers=headers)
+    assert response.status_code == 200, response.text
+    app = response.json()["app"]
+    assert app["name"] == "todo"
+    assert app["title"] == "Todo 应用"
+    assert app["description"] == "带描述"
+    assert app["category"] == "工具"
+    assert app["tags"] == ["待办", "离线"]
+    assert app["icon"] == "✅"
+    assert app["accent"] == "#2f5bea"
+    assert app["badge"] == "NEW"
+    assert app["featured"] is True
+    assert app["order"] == 5
+    assert app["metadata_error"] is None
+    on_disk = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
+    assert on_disk == {
+        "title": "Todo 应用",
+        "description": "带描述",
+        "category": "工具",
+        "tags": ["待办", "离线"],
+        "icon": "✅",
+        "accent": "#2f5bea",
+        "badge": "NEW",
+        "featured": True,
+        "order": 5,
+    }
+
+    # Existing unknown fields are preserved when known fields are modified/cleared.
+    on_disk["future_field"] = {"keep": True}
+    (app_dir / "app.json").write_text(json.dumps(on_disk, ensure_ascii=False), encoding="utf-8")
+    updated = env.client.put(
+        "/api/admin/apps/todo/metadata",
+        json={"title": "新的标题", "featured": False, "order": 1000},
+        headers=headers,
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["app"]["title"] == "新的标题"
+    assert updated.json()["app"]["category"] == ""
+    assert updated.json()["app"]["tags"] == []
+    assert updated.json()["app"]["featured"] is False
+    assert updated.json()["app"]["order"] == 1000
+    saved = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
+    assert saved == {"title": "新的标题", "future_field": {"keep": True}}
+
+    # Invalid fields are rejected without modifying the file.
+    invalid = env.client.put(
+        "/api/admin/apps/todo/metadata",
+        json={"accent": "red", "tags": "oops"},
+        headers=headers,
+    )
+    assert invalid.status_code == 400
+    assert "accent" in invalid.json()["error"]["message"]
+    assert json.loads((app_dir / "app.json").read_text(encoding="utf-8")) == saved
+
+    assert (
+        env.client.put(
+            "/api/admin/apps/todo/metadata",
+            json={"title": "x"},
+            headers={"X-CSRF-Token": "wrong"},
+        ).status_code
+        == 403
+    )
+    assert env.client.put("/api/admin/apps/missing/metadata", json={}, headers=headers).status_code == 404
+    assert env.client.put("/api/admin/apps/BadName/metadata", json={}, headers=headers).status_code == 404
+    assert env.client.put("/api/admin/apps/todo/metadata", json=[], headers=headers).status_code == 400
+
+
 def test_collections_admin_create_patch_and_stats(env):
     headers = env.admin_client()
     created = env.client.post(

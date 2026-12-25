@@ -1,6 +1,20 @@
 import { apiFetch } from './http'
-import type { HostedAppListResponse } from './types'
+import type {
+  HostedAppInfo,
+  HostedAppListResponse,
+  HostedAppMetadata,
+} from './types'
 
 export function listHostedApps(signal?: AbortSignal): Promise<HostedAppListResponse> {
   return apiFetch<HostedAppListResponse>('/api/admin/apps', { signal })
+}
+
+export function saveHostedAppMetadata(
+  name: string,
+  metadata: HostedAppMetadata,
+): Promise<{ app: HostedAppInfo }> {
+  return apiFetch<{ app: HostedAppInfo }>(
+    `/api/admin/apps/${encodeURIComponent(name)}/metadata`,
+    { method: 'PUT', body: metadata },
+  )
 }

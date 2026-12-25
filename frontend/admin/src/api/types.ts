@@ -132,6 +132,18 @@ export interface HostedAppListResponse {
   apps: HostedAppInfo[]
 }
 
+export interface HostedAppMetadata {
+  title?: string
+  description?: string
+  category?: string
+  tags?: string[]
+  icon?: string
+  accent?: string
+  badge?: string
+  featured?: boolean
+  order?: number
+}
+
 export interface BrandingInfo {
   name: string
   description: string

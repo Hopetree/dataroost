@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getBranding } from '@/api/admin'
-import { listHostedApps } from '@/api/apps'
+import { listHostedApps, saveHostedAppMetadata } from '@/api/apps'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
 import { createClient, listClients, revokeClient, rotateClient } from '@/api/clients'
 import { createCollection, listCollections, updateSchemaVersion } from '@/api/collections'
@@ -140,5 +140,12 @@ describe('resource API modules', () => {
     const branding = await getBranding()
     expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0]).toBe('/api/branding')
     expect(branding).toEqual({ name: 'Acme Data', description: '团队数据中枢' })
+
+    fetchMock.mockResolvedValueOnce(ok({ app: { name: 'todo', title: 'Todo' } }))
+    await saveHostedAppMetadata('todo', { title: 'Todo', tags: ['待办'] })
+    const saveCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1]
+    expect(saveCall?.[0]).toBe('/api/admin/apps/todo/metadata')
+    expect(saveCall?.[1].method).toBe('PUT')
+    expect(JSON.parse(saveCall?.[1].body)).toEqual({ title: 'Todo', tags: ['待办'] })
   })
 })

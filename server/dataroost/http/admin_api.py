@@ -28,7 +28,7 @@ from ..domain.collections import (
     update_schema_version,
 )
 from ..domain.errors import DomainError, bad_request, not_found
-from ..domain.hosted_apps import list_hosted_apps
+from ..domain.hosted_apps import list_hosted_apps, save_hosted_app_metadata
 from ..domain.records import (
     ADMIN_ACTOR,
     admin_delete_record,
@@ -234,6 +234,23 @@ async def admin_list_hosted_apps(request: Request) -> JSONResponse:
     await require_admin(request)
     apps = await run_in_threadpool(list_hosted_apps, ctx.config.paths.apps_dir)
     return json_response({"apps": apps})
+
+
+async def admin_save_app_metadata(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    app = await run_in_threadpool(
+        save_hosted_app_metadata,
+        ctx.config.paths.apps_dir,
+        request.path_params["name"],
+        body,
+    )
+    return json_response({"app": app})
 
 
 # ---------------------------------------------------------------------------
@@ -566,6 +583,7 @@ def admin_routes() -> list[Route]:
         Route("/api/admin/overview", overview, methods=["GET"]),
         Route("/api/admin/settings", get_settings, methods=["GET"]),
         Route("/api/admin/apps", admin_list_hosted_apps, methods=["GET"]),
+        Route("/api/admin/apps/{name}/metadata", admin_save_app_metadata, methods=["PUT"]),
         Route("/api/admin/collections", admin_list_collections, methods=["GET"]),
         Route("/api/admin/collections", admin_create_collection, methods=["POST"]),
         Route("/api/admin/collections/{name}", admin_patch_collection, methods=["PATCH"]),

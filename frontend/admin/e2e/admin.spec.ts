@@ -188,6 +188,36 @@ test('托管应用元数据生成器：表单、预览与下载 app.json', async
   await expect(dialog).toBeHidden()
 })
 
+test('托管应用元数据编辑：预填、保存并持久化', async ({ page }) => {
+  await loginViaApi(page.request)
+  await page.goto('/admin/apps')
+  const card = page.locator('.app-card[data-app-name="todo"]')
+  await expect(card).toBeVisible()
+  await card.getByRole('button', { name: '编辑元数据' }).click()
+
+  const dialog = page.getByRole('dialog', { name: /编辑元数据/ })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByPlaceholder('例如 江南百景图 · 江南人物志')).toHaveValue('Roost Todo')
+  await expect(dialog.getByPlaceholder('例如 游戏 / 工具 / 数据')).toHaveValue('示例')
+  await expect(dialog.getByPlaceholder('用逗号分隔，例如：待办, 离线同步, 工具')).toHaveValue(
+    '待办, 单 HTML, 离线同步',
+  )
+
+  await dialog.getByPlaceholder('例如 江南百景图 · 江南人物志').fill('Roost Todo（已编辑）')
+  await dialog.getByPlaceholder('例如 NEW / 示例').fill('已编辑')
+  await dialog.getByPlaceholder('用逗号分隔，例如：待办, 离线同步, 工具').fill('待办, 已编辑')
+  await dialog.getByRole('button', { name: '保存元数据' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('已保存 todo 的元数据')).toBeVisible()
+  await expect(card).toContainText('Roost Todo（已编辑）')
+  await expect(card).toContainText('已编辑')
+  await expect(card).toContainText('#已编辑')
+
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(page.locator('.app-card[data-app-name="todo"]')).toContainText('Roost Todo（已编辑）')
+})
+
 test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({ page }) => {
   const request = page.request
   const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })

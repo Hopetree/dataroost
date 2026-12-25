@@ -167,6 +167,10 @@
                 <el-icon><TopRight /></el-icon>
                 <span>打开</span>
               </a>
+              <el-button size="small" @click="openEditor(app)">
+                <el-icon><EditPen /></el-icon>
+                <span>编辑元数据</span>
+              </el-button>
               <el-button size="small" @click="handleCopy(app)">
                 <el-icon><CopyDocument /></el-icon>
                 <span>复制链接</span>
@@ -179,14 +183,19 @@
 
     <el-dialog
       v-model="generatorVisible"
-      title="生成应用元数据 app.json"
+      :title="editingApp ? `编辑元数据 · ${editingApp.title}` : '生成应用元数据 app.json'"
       width="min(920px, 94vw)"
       :close-on-click-modal="false"
       destroy-on-close
     >
       <div class="meta-dialog-intro muted">
-        填写需要的字段，右侧实时预览 JSON。下载后把 <code>app.json</code> 放到对应应用目录
-        （<code>apps/&lt;name&gt;/app.json</code>），刷新本页即可生效。
+        <template v-if="editingApp">
+          修改 <code>apps/{{ editingApp.name }}/app.json</code>，右侧实时预览 JSON；点击「保存元数据」后立即写入并刷新列表。
+        </template>
+        <template v-else>
+          填写需要的字段，右侧实时预览 JSON。下载后把 <code>app.json</code> 放到对应应用目录
+          （<code>apps/&lt;name&gt;/app.json</code>），刷新本页即可生效。
+        </template>
       </div>
       <div class="meta-dialog-body">
         <div class="meta-form">
@@ -322,8 +331,16 @@
       </div>
       <template #footer>
         <el-button @click="generatorVisible = false">取消</el-button>
-        <el-button @click="resetMetaForm">重置</el-button>
-        <el-button type="primary" @click="downloadMetadata">
+        <el-button :disabled="saving" @click="resetMetaForm">重置</el-button>
+        <el-button v-if="editingApp" :disabled="saving" @click="downloadMetadata">
+          <el-icon><Download /></el-icon>
+          <span>下载 app.json</span>
+        </el-button>
+        <el-button v-if="editingApp" type="primary" :loading="saving" @click="saveMetadata">
+          <el-icon><Check /></el-icon>
+          <span>保存元数据</span>
+        </el-button>
+        <el-button v-else type="primary" @click="downloadMetadata">
           <el-icon><Download /></el-icon>
           <span>下载 app.json</span>
         </el-button>
@@ -334,20 +351,22 @@
 
 <script setup lang="ts">
 import {
+  Check,
   CopyDocument,
   DocumentAdd,
   Download,
+  EditPen,
   Refresh,
   Search,
   TopRight,
   WarningFilled,
 } from '@element-plus/icons-vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
-import { listHostedApps } from '@/api/apps'
+import { listHostedApps, saveHostedAppMetadata } from '@/api/apps'
 import { errorMessage } from '@/api/http'
-import type { HostedAppInfo } from '@/api/types'
+import type { HostedAppInfo, HostedAppMetadata } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatDateTime } from '@/utils/format'
 import { hostedAppAccent, hostedAppInitial } from '@/utils/hostedApps'
@@ -363,6 +382,7 @@ interface TagOption {
   count: number
 }
 
+const queryClient = useQueryClient()
 const query = ref('')
 const activeCategory = ref<string | null>(null)
 const activeTag = ref<string | null>(null)
@@ -492,12 +512,42 @@ const ACCENT_RE = /^#[0-9a-fA-F]{6}$/
 
 const generatorVisible = ref(false)
 const metaForm = reactive<MetaForm>({ ...DEFAULT_META_FORM })
+const editingApp = ref<HostedAppInfo | null>(null)
+const editingInitial = ref<MetaForm | null>(null)
+const saving = ref(false)
+
+function metaFormFromApp(app: HostedAppInfo): MetaForm {
+  return {
+    title: app.title || '',
+    description: app.description || '',
+    category: app.category || '',
+    badge: app.badge || '',
+    tagsText: (app.tags || []).join(', '),
+    icon: app.icon || '',
+    accent: app.accent || '',
+    featured: Boolean(app.featured),
+    order: app.order ?? 1000,
+  }
+}
+
+function applyMetaForm(source: MetaForm): void {
+  Object.assign(metaForm, { ...source })
+}
 
 function resetMetaForm(): void {
-  Object.assign(metaForm, DEFAULT_META_FORM)
+  applyMetaForm(editingInitial.value ?? DEFAULT_META_FORM)
 }
 
 function openGenerator(): void {
+  editingApp.value = null
+  editingInitial.value = null
+  resetMetaForm()
+  generatorVisible.value = true
+}
+
+function openEditor(app: HostedAppInfo): void {
+  editingApp.value = app
+  editingInitial.value = metaFormFromApp(app)
   resetMetaForm()
   generatorVisible.value = true
 }
@@ -530,8 +580,8 @@ const accentSwatch = computed(() => {
     ? value
     : 'repeating-conic-gradient(var(--dr-border) 0% 25%, transparent 0% 50%) 50% / 10px 10px'
 })
-const metadataObject = computed<Record<string, unknown>>(() => {
-  const obj: Record<string, unknown> = {}
+const metadataObject = computed<HostedAppMetadata>(() => {
+  const obj: HostedAppMetadata = {}
   const title = metaForm.title.trim()
   if (title) obj.title = title
   const description = metaForm.description.trim()
@@ -554,23 +604,28 @@ const metadataObject = computed<Record<string, unknown>>(() => {
 })
 const previewJson = computed(() => JSON.stringify(metadataObject.value, null, 2))
 
-function downloadMetadata(): void {
+function validateMetadataForm(): boolean {
   if (accentError.value) {
     ElMessage.warning(accentError.value)
-    return
+    return false
   }
   if (tagError.value) {
     ElMessage.warning(tagError.value)
-    return
+    return false
   }
   if (!Number.isFinite(Number(metaForm.order))) {
     ElMessage.warning('排序权重必须是数字')
-    return
+    return false
   }
   if (Object.keys(metadataObject.value).length === 0) {
     ElMessage.warning('请至少填写一项元数据')
-    return
+    return false
   }
+  return true
+}
+
+function downloadMetadata(): void {
+  if (!validateMetadataForm()) return
   const blob = new Blob([`${previewJson.value}\n`], {
     type: 'application/json;charset=utf-8',
   })
@@ -584,6 +639,26 @@ function downloadMetadata(): void {
   link.remove()
   URL.revokeObjectURL(url)
   ElMessage.success('已生成 app.json，请放到应用目录后刷新')
+}
+
+async function saveMetadata(): Promise<void> {
+  if (!editingApp.value || saving.value) return
+  if (!validateMetadataForm()) return
+  saving.value = true
+  const appName = editingApp.value.name
+  try {
+    await saveHostedAppMetadata(appName, metadataObject.value)
+    ElMessage.success(`已保存 ${appName} 的元数据`)
+    generatorVisible.value = false
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['hostedApps'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+    ])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    saving.value = false
+  }
 }
 </script>
 
