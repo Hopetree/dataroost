@@ -99,7 +99,7 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  const title = to.meta.title ? `${to.meta.title} · dataroost` : 'dataroost 管理台'
+  const title = to.meta.title ? `${to.meta.title} · DataRoost` : 'DataRoost 管理台'
   document.title = title
 })
 

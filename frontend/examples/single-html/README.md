@@ -1,10 +1,10 @@
-# Roost Todo — dataroost 单 HTML 示例
+# Roost Todo — DataRoost 单 HTML 示例
 
-一个无构建步骤、无外部资源的单 HTML 待办应用，演示通过 dataroost 同步 SDK 实现离线可用与双向同步。
+一个无构建步骤、无外部资源的单 HTML 待办应用，演示通过 DataRoost 同步 SDK 实现离线可用与双向同步。
 
 ## 运行
 
-1. 启动 dataroost 服务（默认 `http://127.0.0.1:8654`）。
+1. 启动 DataRoost 服务（默认 `http://127.0.0.1:8654`）。
 2. 将本目录的 `index.html` 复制到数据目录的 `apps/todo/` 下：
 
    ```bash

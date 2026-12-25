@@ -1,12 +1,12 @@
 <template>
   <div class="admin-shell" :class="{ 'is-collapsed': ui.sidebarCollapsed }">
     <aside class="sidebar">
-      <router-link class="brand" :to="{ name: 'overview' }" aria-label="dataroost 管理台">
+      <router-link class="brand" :to="{ name: 'overview' }" aria-label="DataRoost 管理台">
         <span class="brand-mark" aria-hidden="true">
           <BrandMark :size="23" />
         </span>
         <span class="brand-text">
-          <span class="brand-name">dataroost</span>
+          <span class="brand-name">DataRoost</span>
           <span class="brand-sub">本地数据中枢</span>
         </span>
       </router-link>
@@ -205,7 +205,7 @@ const pageTitle = computed(() => {
     settings: '设置',
     'not-found': '页面不存在',
   }
-  return map[String(route.name ?? '')] ?? 'dataroost 管理台'
+  return map[String(route.name ?? '')] ?? 'DataRoost 管理台'
 })
 
 async function handleLogout(): Promise<void> {

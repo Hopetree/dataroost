@@ -20,7 +20,7 @@ test('登录、未授权跳转与概览', async ({ page }) => {
   const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
   await page.goto('/admin/')
   await expect(page).toHaveURL(/\/admin\/login/)
-  await expect(page.getByRole('heading', { name: 'dataroost' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'DataRoost' })).toBeVisible()
 
   // Wrong password shows an inline error.
   await page.getByPlaceholder('请输入管理员密码').fill('wrong-password')

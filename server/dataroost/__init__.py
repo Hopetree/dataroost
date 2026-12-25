@@ -1,4 +1,4 @@
-"""dataroost: a local-first JSON sync hub.
+"""DataRoost: a local-first JSON sync hub.
 
 The package is deliberately small and pure Python: it only imports the
 standard library, ``starlette`` and ``uvicorn``.  See ``docs/architecture.md``

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble a pure-text dataroost release directory (development-time tool).
+"""Assemble a pure-text DataRoost release directory (development-time tool).
 
 Not shipped in the release package. Stdlib only.
 
@@ -208,7 +208,7 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="组装 dataroost 纯文本发布目录并扫描")
+    parser = argparse.ArgumentParser(description="组装 DataRoost 纯文本发布目录并扫描")
     parser.add_argument("--out", default=str(REPO_ROOT / "dist"), help="输出目录（默认仓库 dist/）")
     args = parser.parse_args(argv)
     try:

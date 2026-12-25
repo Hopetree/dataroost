@@ -146,7 +146,7 @@ export interface StorageAdapter {
 }
 
 export interface DataroostClientOptions {
-  /** Base URL of the dataroost server; empty string means same origin. */
+  /** Base URL of the DataRoost server; empty string means same origin. */
   baseUrl?: string
   /** One of the `dr_...` client tokens. */
   token: string

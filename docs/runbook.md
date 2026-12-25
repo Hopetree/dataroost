@@ -1,4 +1,4 @@
-# dataroost 运维手册（Runbook）
+# DataRoost 运维手册（Runbook）
 
 本手册覆盖安装、初始化、启动、UOS 验收、配置、局域网/TLS、备份恢复与排障。发布包中的 `RUNBOOK.md` 即本文件。
 
@@ -102,10 +102,10 @@ python3.12 -B -m dataroost --config /etc/dataroost/config.toml --data-dir /var/l
 - 启动前会检查数据库是否存在且 schema 可迁移、管理员是否初始化；未初始化时以退出码 2 结束并提示运行 `init`。
 - 启动时如数据库非空且需要迁移，会先在 `backups/` 生成 `pre-migrate-YYYYMMDDTHHMMSSZ.db` 再迁移。
 - 服务单进程运行；`Ctrl+C` / `SIGTERM` 优雅退出。
-- **可选**（用户侧自行配置，dataroost 自身不安装/不调用 systemd）：如需开机自启，可编写 systemd 用户服务文本，例如：
+- **可选**（用户侧自行配置，DataRoost 自身不安装/不调用 systemd）：如需开机自启，可编写 systemd 用户服务文本，例如：
   ```ini
   [Unit]
-  Description=dataroost local JSON sync hub
+  Description=DataRoost local JSON sync hub
   After=network.target
 
   [Service]
@@ -116,7 +116,7 @@ python3.12 -B -m dataroost --config /etc/dataroost/config.toml --data-dir /var/l
   [Install]
   WantedBy=default.target
   ```
-  这只是部署建议文本；dataroost 进程内维护循环已覆盖清理与自动备份，不依赖 systemd timer / cron。
+  这只是部署建议文本；DataRoost 进程内维护循环已覆盖清理与自动备份，不依赖 systemd timer / cron。
 
 ## 5. 配置
 
@@ -167,7 +167,7 @@ tls_keyfile = "/home/user/.config/dataroost/tls/key.pem"
 管理台不提供在线恢复。恢复步骤：
 
 ```bash
-# 1) 停止正在运行的 dataroost serve
+# 1) 停止正在运行的 DataRoost 服务（serve）
 # 2) 恢复（交互确认；或追加 --yes 跳过确认）
 python3.12 -B -m dataroost restore ~/.local/share/dataroost/backups/dataroost-20261225T080000Z.db
 
@@ -216,7 +216,7 @@ python3.12 -B -m dataroost serve
 - **自有浏览器扩展**：
   - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/single-extension/`，构建脚本会复制到 `vendor/`）；
   - 使用 `adapters.chromeStorage` + `createSyncedStorage`（KV 门面）+ `createExtensionSync`；
-  - `host_permissions` 只申请实际 dataroost 地址（默认 `http://127.0.0.1:8654/*`），不申请无关站点权限；
+  - `host_permissions` 只申请实际 DataRoost 地址（默认 `http://127.0.0.1:8654/*`），不申请无关站点权限；
   - Token 由用户在扩展选项页填写并保存在 `chrome.storage.local`；
   - 首次接入如本地与服务器都有数据，选项页必须让用户显式选择「合并」或「以服务器为准」，不静默覆盖。
 - **第三方扩展**：浏览器安全模型不允许读取其它扩展的 `chrome.storage`；请使用扩展自带导出/导入，或将数据整理为集合后经 SDK/API 导入。本项目不假设能自动接管第三方扩展存储。

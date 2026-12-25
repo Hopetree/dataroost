@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dataroost"
 version = "0.1.0"
-description = "A local-first JSON sync hub for browser extensions and single-HTML apps, with a built-in admin console."
+description = "DataRoost: a local-first JSON sync hub for browser extensions and single-HTML apps, with a built-in admin console."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
-authors = [{ name = "dataroost contributors" }]
+authors = [{ name = "DataRoost contributors" }]
 keywords = ["sync", "json", "sqlite", "local-first", "starlette", "browser-extension"]
 classifiers = [
   "Development Status :: 3 - Alpha",

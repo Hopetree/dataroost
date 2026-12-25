@@ -1,4 +1,4 @@
-# dataroost 同步助手（单浏览器扩展示例）
+# DataRoost 同步助手（单浏览器扩展示例）
 
 合并后的唯一浏览器扩展示例，MV3，同时提供**显示页（Popup）**与**管理页（Options）**：
 
@@ -28,7 +28,7 @@ single-extension/
 
 ## 加载与配置
 
-1. 确认 dataroost 服务已启动（默认 `http://127.0.0.1:8654`）。
+1. 确认 DataRoost 服务已启动（默认 `http://127.0.0.1:8654`）。
 2. 在管理台「客户端与 Token」页创建 Token（或使用已有 Token），建议将集合白名单限制为要同步的集合（例如本机预置的 `ext.timer.demo`）。
 3. 打开 `chrome://extensions`，开启「开发者模式」，「加载已解压的扩展程序」选择本目录
    `frontend/examples/single-extension/`。
@@ -54,7 +54,7 @@ single-extension/
 - `manifest.json` 仅申请 `storage`、`alarms` 和 `http://127.0.0.1:8654/*` 权限；若服务地址或端口变化，需要同时修改 `manifest.json` 的 `host_permissions` 后在扩展管理页重新加载。
 - 首次接入时如果本地和服务器都有数据，同步会停在「待初始化」状态，需要在管理页显式选择「合并」或「以服务器为准」；不会静默覆盖。
 - Token 只保存在当前浏览器扩展的本地存储中；`vendor/dataroost-sync.esm.js` 会在执行 `./scripts/build_frontend.sh` 时更新。
-- 调试：在 `chrome://extensions` 点击本扩展的「Service Worker」打开控制台，日志前缀为 `[dataroost-single]`。
+- 调试：在 `chrome://extensions` 点击本扩展的「Service Worker」打开控制台，日志前缀为 `[DataRoost]`。
 - 本地存储键：
   - `dataroost:single:config`：连接与定时配置；
   - `dataroost:single:state`：SDK 同步状态（records / outbox / cursors / meta）；

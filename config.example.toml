@@ -1,4 +1,4 @@
-# dataroost example configuration
+# DataRoost example configuration
 # Copy to ~/.config/dataroost/config.toml (or pass --config /path/to/config.toml).
 # Every option below is optional; the values shown are the defaults.
 

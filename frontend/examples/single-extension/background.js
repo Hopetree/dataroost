@@ -21,7 +21,7 @@ let lastStatus = null
 let configCache = null
 
 function log(...args) {
-  console.log('[dataroost-single]', ...args)
+  console.log('[DataRoost]', ...args)
 }
 
 function pad(value) {

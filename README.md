@@ -1,11 +1,11 @@
-# dataroost
+# DataRoost
 
 [![CI](https://github.com/dataroost/dataroost/actions/workflows/ci.yml/badge.svg)](https://github.com/dataroost/dataroost/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab.svg)](https://www.python.org/)
 [![Protocol v1](https://img.shields.io/badge/sync%20protocol-v1-2f5bea.svg)](docs/protocol.md)
 
-**dataroost** 是一个纯内网、本地自用的个人 JSON 数据中枢：为浏览器扩展和单 HTML 应用提供**本地持久化 + 双向同步**，同时自带一个数据管理后台。
+**DataRoost** 是一个纯内网、本地自用的个人 JSON 数据中枢：为浏览器扩展和单 HTML 应用提供**本地持久化 + 双向同步**，同时自带一个数据管理后台。
 
 - **零安装运行**：仅使用 Python 3.12 标准库 + `starlette` + `uvicorn`，无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
 - **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
@@ -33,8 +33,8 @@
 ## 架构一览
 
 ```text
-浏览器扩展（内嵌 dataroost sync SDK） ─┐
-单 HTML 应用（dataroost Web SDK）     ─┼─ HTTP JSON API /api/v1/* ─→ Starlette (Uvicorn + h11)
+浏览器扩展（内嵌 DataRoost sync SDK） ─┐
+单 HTML 应用（DataRoost Web SDK）     ─┼─ HTTP JSON API /api/v1/* ─→ Starlette (Uvicorn + h11)
 用户自有 HTML 应用（托管于 /apps/）    ─┘                                │
 管理台（Vue 静态 SPA，/admin/） ───── 同源 Cookie + CSRF ───────────────┤
                                                                         ▼
@@ -352,4 +352,4 @@ SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并
 
 ## License
 
-[MIT](LICENSE) © 2026 dataroost contributors
+[MIT](LICENSE) © 2026 DataRoost contributors

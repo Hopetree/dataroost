@@ -14,7 +14,7 @@ body:
     id: proposal
     attributes:
       label: 建议方案
-      description: 你希望 dataroost 如何解决？如涉及同步协议、管理 API、存储 schema 或前端页面，请说明预期行为。
+      description: 你希望 DataRoost 如何解决？如涉及同步协议、管理 API、存储 schema 或前端页面，请说明预期行为。
     validations:
       required: true
   - type: textarea
@@ -25,7 +25,7 @@ body:
     id: constraints
     attributes:
       label: 运行环境门禁确认
-      description: 请确认建议不违反 dataroost 的硬性约束（详见 docs/architecture.md）
+      description: 请确认建议不违反 DataRoost 的硬性约束（详见 docs/architecture.md）
       options:
         - label: 该建议不要求引入第三方二进制、新运行期依赖、外部进程或 CDN/在线资源
           required: true

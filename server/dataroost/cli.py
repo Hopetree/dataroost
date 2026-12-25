@@ -52,7 +52,7 @@ def _add_data_options(parser: argparse.ArgumentParser, *, suppress: bool) -> Non
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dataroost",
-        description="dataroost：本地 JSON 数据同步中枢与管理台（纯 Python，零安装运行）",
+        description="DataRoost：本地 JSON 数据同步中枢与管理台（纯 Python，零安装运行）",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     _add_data_options(parser, suppress=False)
@@ -141,7 +141,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     except ValueError as exc:
         return _fatal(str(exc))
     set_admin_password(db, password)
-    print("dataroost 初始化完成。")
+    print("DataRoost 初始化完成。")
     print(f"  数据目录: {paths.data_dir}")
     print(f"  数据库:   {paths.database_path} (schema v{result['schema_version']})")
     if result["applied"]:
@@ -193,7 +193,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     app = create_app(config, logger=logger, run_maintenance=True)
     scheme = "https" if config.server.tls_enabled else "http"
     logger.info(
-        "dataroost %s 启动中: %s://%s:%s (data_dir=%s)",
+        "DataRoost %s 启动中: %s://%s:%s (data_dir=%s)",
         __version__,
         scheme,
         config.server.host,

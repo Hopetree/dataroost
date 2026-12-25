@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你考虑为 dataroost 做贡献！dataroost 是一个本地优先的个人 JSON 数据同步服务，欢迎 bug 报告、文档改进、测试补充与功能建议。参与前请先阅读本指南与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+感谢你考虑为 DataRoost 做贡献！DataRoost 是一个本地优先的个人 JSON 数据同步服务，欢迎 bug 报告、文档改进、测试补充与功能建议。参与前请先阅读本指南与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 
 ## 开始之前
 

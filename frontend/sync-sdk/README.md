@@ -1,6 +1,6 @@
 # @dataroost/sync-sdk
 
-dataroost 的无框架 TypeScript 同步 SDK：为单 HTML 应用与浏览器扩展提供本地持久化、outbox、游标、首次接入合并、冲突副本与幂等重试。不依赖 Vue / Pinia / Element Plus 或任何运行时第三方库。
+DataRoost 的无框架 TypeScript 同步 SDK：为单 HTML 应用与浏览器扩展提供本地持久化、outbox、游标、首次接入合并、冲突副本与幂等重试。不依赖 Vue / Pinia / Element Plus 或任何运行时第三方库。
 
 构建产物（由后端同源提供）：
 

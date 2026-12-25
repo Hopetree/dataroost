@@ -908,7 +908,7 @@ class Transport {
         throw new DataroostNetworkError("timeout", `请求超时（${timeoutMs}ms）`, true);
       }
       if (error instanceof DataroostError) throw error;
-      throw new DataroostNetworkError("network_error", "无法连接 dataroost 服务", true);
+      throw new DataroostNetworkError("network_error", "无法连接 DataRoost 服务", true);
     } finally {
       if (timer !== void 0) clearTimeout(timer);
     }

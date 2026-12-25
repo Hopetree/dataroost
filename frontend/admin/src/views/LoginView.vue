@@ -7,7 +7,7 @@
           <BrandMark :size="34" />
         </span>
         <div>
-          <h1>dataroost</h1>
+          <h1>DataRoost</h1>
           <p>本地 JSON 数据中枢 · 管理台</p>
         </div>
       </header>
@@ -36,7 +36,7 @@
         type="error"
         :closable="false"
         show-icon
-        title="无法连接 dataroost 服务"
+        title="无法连接 DataRoost 服务"
       >
         <p class="alert-text">请确认服务已启动，并且通过当前地址访问（默认 http://127.0.0.1:8654/admin/）。</p>
         <el-button size="small" :loading="checking" @click="retryBootstrap">重试</el-button>

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "dataroost 同步助手",
+  "name": "DataRoost 同步助手",
   "version": "1.0.0",
-  "description": "dataroost 单扩展示例：弹出显示页 + 管理页，按配置的间隔通过 chrome.alarms 定时双向同步。",
+  "description": "DataRoost 单扩展示例：弹出显示页 + 管理页，按配置的间隔通过 chrome.alarms 定时双向同步。",
   "permissions": ["storage", "alarms"],
   "host_permissions": ["http://127.0.0.1:8654/*"],
   "icons": {
@@ -17,7 +17,7 @@
   },
   "options_page": "options.html",
   "action": {
-    "default_title": "dataroost 同步助手",
+    "default_title": "DataRoost 同步助手",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

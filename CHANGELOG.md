@@ -10,6 +10,7 @@
 
 ### Added
 
+- **品牌名称**：平台展示名称统一为 **DataRoost**（内部命令 `dataroost`、Python 包名、路径、storage key、Token 前缀与备份文件名保持小写兼容）。
 - **后端服务（纯 Python：标准库 + starlette 1.10 + uvicorn 0.58）**
   - CLI：`init`（`--password-stdin` / `--reset-password`）、`serve`（`--host` / `--port`）、`backup`、`restore`（`--yes`）、`check`、`create-token`、`version`；全局 `--config` / `--data-dir`。
   - 严格 TOML 配置校验（未知配置项拒绝、CORS 拒绝 `*`、TLS 证书/私钥成对校验、保留期约束等）。

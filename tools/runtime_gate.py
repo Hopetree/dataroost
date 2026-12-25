@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dataroost runtime environment gate (stdlib + starlette/uvicorn only).
+"""DataRoost runtime environment gate (stdlib + starlette/uvicorn only).
 
 Run on the target machine from the unpacked release directory::
 
@@ -64,7 +64,7 @@ class Report:
 
     def render(self) -> str:
         out: list[str] = []
-        out.append("dataroost runtime gate report")
+        out.append("DataRoost runtime gate report")
         out.append(f"python: {sys.version.split()[0]} ({sys.executable})")
         out.append(f"platform: {sys.platform}")
         out.append("")
@@ -411,7 +411,7 @@ def run_gate(root: Path) -> Report:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="dataroost 运行环境二进制与纯文本门禁")
+    parser = argparse.ArgumentParser(description="DataRoost 运行环境二进制与纯文本门禁")
     parser.add_argument("--root", default=".", help="发布目录根路径（默认当前目录）")
     parser.add_argument("--report", default=None, help="将门禁报告写入指定文本文件")
     args = parser.parse_args(argv)

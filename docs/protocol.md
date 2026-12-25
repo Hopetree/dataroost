@@ -1,4 +1,4 @@
-# dataroost 同步协议与 API 契约
+# DataRoost 同步协议与 API 契约
 
 - 协议版本：`protocol_version = 1`（SDK 版本 `0.1.0`）
 - 适用服务版本：`0.1.0`

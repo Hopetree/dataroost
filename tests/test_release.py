@@ -172,7 +172,7 @@ def test_release_runtime_gate_cli_and_serve_smoke(tmp_path):
         assert health == {"status": "ok", "version": VERSION}
 
         status, admin_html = _http_get(f"{base}/admin/")
-        assert status == 200 and b"dataroost" in admin_html
+        assert status == 200 and b"DataRoost" in admin_html
         status, sdk_js = _http_get(f"{base}/sdk/dataroost-sync.iife.js")
         assert status == 200 and b"Dataroost" in sdk_js and b"createClient" in sdk_js
         # Unauthenticated admin API returns JSON 401 after init.

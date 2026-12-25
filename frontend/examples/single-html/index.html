@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Roost Todo · dataroost 单 HTML 示例</title>
+    <title>Roost Todo · DataRoost 单 HTML 示例</title>
     <style>
       :root {
         --bg: #f4f6fb;
@@ -399,7 +399,7 @@
           </div>
           <div>
             <h1>Roost Todo</h1>
-            <small>dataroost 单 HTML 示例 · 离线可用 · 双向同步</small>
+            <small>DataRoost 单 HTML 示例 · 离线可用 · 双向同步</small>
           </div>
         </div>
         <div class="top-actions">
@@ -410,9 +410,9 @@
       </header>
 
       <section id="setup-panel" class="card" hidden>
-        <h2>连接 dataroost</h2>
+        <h2>连接 DataRoost</h2>
         <p class="muted">
-          在 dataroost 管理台的「客户端与 Token」页创建一个应用 Token，然后粘贴到这里。
+          在 DataRoost 管理台的「客户端与 Token」页创建一个应用 Token，然后粘贴到这里。
           应用数据会保存在浏览器 IndexedDB 中，并在同源环境下与本地服务双向同步。
         </p>
         <form id="setup-form" class="field">
@@ -835,7 +835,7 @@
               showSetupError('Token 无效或已吊销，请重新输入。')
               localStorage.removeItem(TOKEN_KEY)
             } else if (error && error.code === 'network_error') {
-              showSetupError('无法连接本地 dataroost 服务，请确认服务已启动（默认 http://127.0.0.1:8654）。')
+              showSetupError('无法连接本地 DataRoost 服务，请确认服务已启动（默认 http://127.0.0.1:8654）。')
             } else {
               showSetupError('连接失败：' + (error && error.message ? error.message : String(error)))
             }

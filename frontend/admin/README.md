@@ -1,6 +1,6 @@
 # @dataroost/admin
 
-dataroost 管理台（Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router + `@tanstack/vue-query` + CodeMirror 6）。
+DataRoost 管理台（Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router + `@tanstack/vue-query` + CodeMirror 6）。
 
 ## 开发
 

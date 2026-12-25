@@ -138,7 +138,7 @@ def init_database(db_path: Path, backups_dir: Path) -> dict[str, int]:
         current = get_user_version(conn)
         if current > latest:
             raise SchemaError(
-                f"数据库 schema 版本 {current} 高于当前程序支持的版本 {latest}，请升级 dataroost"
+                f"数据库 schema 版本 {current} 高于当前程序支持的版本 {latest}，请升级 DataRoost"
             )
         applied = 0
         if current < latest:

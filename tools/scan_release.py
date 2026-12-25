@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release package scanner for dataroost (stdlib only, runs on UOS).
+"""Release package scanner for DataRoost (stdlib only, runs on UOS).
 
 Checks a release directory against the runtime binary gate:
 
@@ -368,7 +368,7 @@ def scan_release(root: Path) -> list[Issue]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="扫描 dataroost 发布目录是否满足纯文本与导入门禁")
+    parser = argparse.ArgumentParser(description="扫描 DataRoost 发布目录是否满足纯文本与导入门禁")
     parser.add_argument("--root", default=".", help="待扫描的发布根目录（默认当前目录）")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出问题列表")
     args = parser.parse_args(argv)

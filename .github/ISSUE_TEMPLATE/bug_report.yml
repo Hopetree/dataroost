@@ -1,5 +1,5 @@
 name: Bug 报告
-description: 报告 dataroost 的缺陷或异常行为
+description: 报告 DataRoost 的缺陷或异常行为
 title: '[Bug] '
 labels: ['bug']
 body:
@@ -27,7 +27,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: dataroost 版本
+      label: DataRoost 版本
       placeholder: '0.1.0'
     validations:
       required: true
