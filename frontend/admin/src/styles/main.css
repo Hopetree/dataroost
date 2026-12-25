@@ -334,6 +334,28 @@ pre,
   line-height: 1.5;
 }
 
+.cell-nowrap {
+  white-space: nowrap;
+}
+
+.table-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.table-actions .el-button {
+  margin-left: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.table-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
 .el-dialog {
   border-radius: var(--dr-radius);
   background: var(--dr-surface);

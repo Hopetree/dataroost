@@ -23,18 +23,18 @@
         <el-button type="primary" size="small" @click="() => refetch()">重试</el-button>
       </div>
       <el-table v-else v-loading="isLoading" :data="clients" style="width: 100%">
-        <el-table-column label="名称" min-width="180">
+        <el-table-column label="名称" min-width="150">
           <template #default="{ row }">
             <div class="client-name">{{ row.name }}</div>
             <div class="mono muted client-id">{{ row.id }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="130">
+        <el-table-column label="类型" min-width="120">
           <template #default="{ row }">
             <el-tag :type="kindTagType(row.kind)" size="small" effect="light">{{ kindLabel(row.kind) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="集合范围" min-width="200">
+        <el-table-column label="集合范围" min-width="150">
           <template #default="{ row }">
             <div v-if="row.collections === null" class="tag-row">
               <el-tag type="info" size="small" effect="plain">全部集合</el-tag>
@@ -49,45 +49,51 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="Token 提示" width="150">
+        <el-table-column label="Token 提示" min-width="112">
           <template #default="{ row }">
-            <span class="mono token-hint">{{ row.token_hint }}…</span>
+            <span class="mono token-hint cell-nowrap">{{ row.token_hint }}…</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" min-width="82">
           <template #default="{ row }">
             <el-tag v-if="row.revoked_at" type="danger" size="small" effect="light">已吊销</el-tag>
             <el-tag v-else type="success" size="small" effect="light">正常</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="最近活跃" width="180">
-          <template #default="{ row }">{{ formatDateTime(row.last_seen_at) }}</template>
-        </el-table-column>
-        <el-table-column label="创建时间" width="180">
-          <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="最近活跃" min-width="168">
           <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              text
-              :disabled="!!row.revoked_at"
-              :loading="rotatingId === row.id"
-              @click="handleRotate(row)"
-            >
-              轮换 Token
-            </el-button>
-            <el-button
-              size="small"
-              type="danger"
-              text
-              :disabled="!!row.revoked_at"
-              :loading="revokingId === row.id"
-              @click="handleRevoke(row)"
-            >
-              吊销
-            </el-button>
+            <span class="cell-nowrap">{{ formatDateTime(row.last_seen_at) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="创建时间" min-width="168">
+          <template #default="{ row }">
+            <span class="cell-nowrap">{{ formatDateTime(row.created_at) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="160" fixed="right">
+          <template #default="{ row }">
+            <div class="table-actions">
+              <el-button
+                size="small"
+                type="primary"
+                text
+                :disabled="!!row.revoked_at"
+                :loading="rotatingId === row.id"
+                @click="handleRotate(row)"
+              >
+                轮换 Token
+              </el-button>
+              <el-button
+                size="small"
+                type="danger"
+                text
+                :disabled="!!row.revoked_at"
+                :loading="revokingId === row.id"
+                @click="handleRevoke(row)"
+              >
+                吊销
+              </el-button>
+            </div>
           </template>
         </el-table-column>
         <template #empty>

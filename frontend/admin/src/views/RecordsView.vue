@@ -74,7 +74,7 @@
         row-class-name="record-row"
         @row-click="onRowClick"
       >
-        <el-table-column label="记录 ID" min-width="240">
+        <el-table-column label="记录 ID" min-width="220">
           <template #default="{ row }">
             <router-link
               class="id-link"
@@ -85,44 +85,48 @@
             </router-link>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" min-width="86">
           <template #default="{ row }">
             <el-tag v-if="row.deleted" type="danger" size="small" effect="light">墓碑</el-tag>
             <el-tag v-else type="success" size="small" effect="light">存活</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="rev" width="80" align="right">
-          <template #default="{ row }"><span class="mono">#{{ row.rev }}</span></template>
+        <el-table-column label="rev" min-width="76" align="right">
+          <template #default="{ row }"><span class="mono cell-nowrap">#{{ row.rev }}</span></template>
         </el-table-column>
-        <el-table-column label="seq" width="90" align="right">
-          <template #default="{ row }"><span class="mono muted">#{{ row.seq }}</span></template>
+        <el-table-column label="seq" min-width="86" align="right">
+          <template #default="{ row }"><span class="mono muted cell-nowrap">#{{ row.seq }}</span></template>
         </el-table-column>
-        <el-table-column label="最近更新" width="180">
-          <template #default="{ row }">{{ formatDateTime(row.updated_at) }}</template>
+        <el-table-column label="最近更新" min-width="170">
+          <template #default="{ row }">
+            <span class="cell-nowrap">{{ formatDateTime(row.updated_at) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="更新者" width="150">
+        <el-table-column label="更新者" min-width="140">
           <template #default="{ row }">
             <el-tag v-if="row.updated_by === 'admin'" type="warning" size="small" effect="plain">admin</el-tag>
-            <span v-else class="mono operator">{{ row.updated_by }}</span>
+            <span v-else class="mono operator cell-nowrap">{{ row.updated_by }}</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="130" fixed="right">
           <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              text
-              @click.stop="$router.push({ name: 'record-detail', params: { name: collectionName, id: row.id } })"
-            >
-              查看
-            </el-button>
-            <el-button
-              size="small"
-              text
-              @click.stop="$router.push({ name: 'record-versions', params: { name: collectionName, id: row.id } })"
-            >
-              历史
-            </el-button>
+            <div class="table-actions">
+              <el-button
+                size="small"
+                type="primary"
+                text
+                @click.stop="$router.push({ name: 'record-detail', params: { name: collectionName, id: row.id } })"
+              >
+                查看
+              </el-button>
+              <el-button
+                size="small"
+                text
+                @click.stop="$router.push({ name: 'record-versions', params: { name: collectionName, id: row.id } })"
+              >
+                历史
+              </el-button>
+            </div>
           </template>
         </el-table-column>
         <template #empty>

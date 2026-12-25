@@ -30,40 +30,44 @@
             </router-link>
           </template>
         </el-table-column>
-        <el-table-column label="模式" width="110">
+        <el-table-column label="模式" min-width="90">
           <template #default="{ row }">
             <el-tag :type="row.mode === 'doc' ? 'primary' : 'success'" effect="light" size="small">
               {{ row.mode }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="schema 版本" width="120" align="right">
+        <el-table-column label="schema 版本" min-width="116" align="right">
           <template #default="{ row }">
             <span class="mono">v{{ row.schema_version }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="存活记录" width="110" align="right">
+        <el-table-column label="存活记录" min-width="104" align="right">
           <template #default="{ row }">{{ formatNumber(row.record_count) }}</template>
         </el-table-column>
-        <el-table-column label="墓碑" width="90" align="right">
+        <el-table-column label="墓碑" min-width="84" align="right">
           <template #default="{ row }">
             <span :class="{ muted: row.tombstone_count === 0 }">{{ formatNumber(row.tombstone_count) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="最近变更" width="180">
-          <template #default="{ row }">{{ formatDateTime(row.last_change_at) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="最近变更" min-width="170">
           <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              text
-              @click="$router.push({ name: 'records', params: { name: row.name } })"
-            >
-              查看记录
-            </el-button>
-            <el-button size="small" text @click="openEdit(row)">修改 schema 版本</el-button>
+            <span class="cell-nowrap">{{ formatDateTime(row.last_change_at) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="230" fixed="right">
+          <template #default="{ row }">
+            <div class="table-actions">
+              <el-button
+                size="small"
+                type="primary"
+                text
+                @click="$router.push({ name: 'records', params: { name: row.name } })"
+              >
+                查看记录
+              </el-button>
+              <el-button size="small" text @click="openEdit(row)">修改 schema 版本</el-button>
+            </div>
           </template>
         </el-table-column>
         <template #empty>

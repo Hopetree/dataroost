@@ -87,56 +87,62 @@
             />
           </template>
         </el-table-column>
-        <el-table-column label="rev" width="86" align="right">
+        <el-table-column label="rev" min-width="76" align="right">
           <template #default="{ row }">
-            <span class="mono">#{{ row.rev }}</span>
+            <span class="mono cell-nowrap">#{{ row.rev }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110">
+        <el-table-column label="变更" min-width="92">
           <template #default="{ row }">
             <el-tag :type="opTagType(row.op)" size="small" effect="light">{{ opLabel(row.op) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="96">
+        <el-table-column label="状态" min-width="84">
           <template #default="{ row }">
             <el-tag v-if="row.deleted" type="danger" size="small" effect="plain">墓碑</el-tag>
             <span v-else class="muted">存活</span>
           </template>
         </el-table-column>
-        <el-table-column label="载荷大小" width="110" align="right">
+        <el-table-column label="载荷大小" min-width="100" align="right">
           <template #default="{ row }">
-            <span :class="{ muted: row.deleted }">{{ row.deleted ? '—' : formatBytes(row.payload_bytes) }}</span>
+            <span :class="{ muted: row.deleted }" class="cell-nowrap">
+              {{ row.deleted ? '—' : formatBytes(row.payload_bytes) }}
+            </span>
           </template>
         </el-table-column>
-        <el-table-column label="写入时间" width="180">
-          <template #default="{ row }">{{ formatDateTime(row.updated_at) }}</template>
+        <el-table-column label="写入时间" min-width="170">
+          <template #default="{ row }">
+            <span class="cell-nowrap">{{ formatDateTime(row.updated_at) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="操作者" width="150">
+        <el-table-column label="操作者" min-width="140">
           <template #default="{ row }">
             <el-tag v-if="row.updated_by === 'admin'" type="warning" size="small" effect="plain">admin</el-tag>
-            <span v-else class="mono operator">{{ row.updated_by }}</span>
+            <span v-else class="mono operator cell-nowrap">{{ row.updated_by }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="primary" text @click="openView(row)">查看</el-button>
-            <el-tooltip
-              :disabled="!row.deleted"
-              content="删除态版本没有可恢复的载荷，请选择删除前的版本"
-              placement="top"
-            >
-              <span>
-                <el-button
-                  size="small"
-                  text
-                  :disabled="row.deleted"
-                  :loading="restoring && pendingRestoreRev === row.rev"
-                  @click="confirmRestore(row)"
-                >
-                  恢复
-                </el-button>
-              </span>
-            </el-tooltip>
+            <div class="table-actions">
+              <el-button size="small" type="primary" text @click="openView(row)">查看</el-button>
+              <el-tooltip
+                :disabled="!row.deleted"
+                content="删除态版本没有可恢复的载荷，请选择删除前的版本"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    size="small"
+                    text
+                    :disabled="row.deleted"
+                    :loading="restoring && pendingRestoreRev === row.rev"
+                    @click="confirmRestore(row)"
+                  >
+                    恢复
+                  </el-button>
+                </span>
+              </el-tooltip>
+            </div>
           </template>
         </el-table-column>
         <template #empty>

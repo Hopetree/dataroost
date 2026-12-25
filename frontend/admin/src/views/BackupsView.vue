@@ -40,23 +40,27 @@
         <el-button type="primary" size="small" @click="() => refetch()">重试</el-button>
       </div>
       <el-table v-else v-loading="isLoading" :data="backups" style="width: 100%">
-        <el-table-column label="文件名" min-width="290">
+        <el-table-column label="文件名" min-width="280">
           <template #default="{ row }">
             <span class="mono backup-name">{{ row.filename }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="120">
+        <el-table-column label="类型" min-width="100">
           <template #default="{ row }">
             <el-tag :type="kindTagType(row.kind)" size="small" effect="light">{{ kindLabel(row.kind) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="大小" width="110" align="right">
-          <template #default="{ row }">{{ formatBytes(row.size) }}</template>
+        <el-table-column label="大小" min-width="96" align="right">
+          <template #default="{ row }">
+            <span class="cell-nowrap">{{ formatBytes(row.size) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="创建时间" width="190">
-          <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
+        <el-table-column label="创建时间" min-width="180">
+          <template #default="{ row }">
+            <span class="cell-nowrap">{{ formatDateTime(row.created_at) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
             <el-link
               type="primary"
