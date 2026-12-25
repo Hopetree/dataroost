@@ -56,4 +56,4 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[0.1.0]: https://github.com/dataroost/dataroost/releases/tag/v0.1.0
+[0.1.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.0

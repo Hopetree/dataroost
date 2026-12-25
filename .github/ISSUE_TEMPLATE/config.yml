@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: 安全漏洞（私下报告）
-    url: https://github.com/dataroost/dataroost/security/advisories/new
+    url: https://github.com/Hopetree/dataroost/security/advisories/new
     about: 请勿通过公开 Issue 报告安全漏洞，按 SECURITY.md 私下联系维护者。

@@ -1,7 +1,8 @@
 # DataRoost
 
-[![CI](https://github.com/dataroost/dataroost/actions/workflows/ci.yml/badge.svg)](https://github.com/dataroost/dataroost/actions/workflows/ci.yml)
+[![CI](https://github.com/Hopetree/dataroost/actions/workflows/ci.yml/badge.svg)](https://github.com/Hopetree/dataroost/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![GitHub](https://img.shields.io/badge/GitHub-Hopetree%2Fdataroost-181717?logo=github)](https://github.com/Hopetree/dataroost)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab.svg)](https://www.python.org/)
 [![Protocol v1](https://img.shields.io/badge/sync%20protocol-v1-2f5bea.svg)](docs/protocol.md)
 
@@ -15,9 +16,20 @@
 
 > 第一版面向“单个 UOS 本机、单用户、单进程”的个人场景：万级以内记录、KB 级 JSON、最终一致。不做大文件、CRDT、多人协作、多租户、全文检索。
 
+> 代码仓库：<https://github.com/Hopetree/dataroost>
+
+## 界面预览
+
+| 概览 | 托管应用 |
+| --- | --- |
+| ![概览](docs/screenshots/overview.png) | ![托管应用](docs/screenshots/hosted-apps.png) |
+| **记录详情** | **编辑元数据** |
+| ![记录详情](docs/screenshots/record-detail.png) | ![编辑元数据](docs/screenshots/metadata-editor.png) |
+
 ## 目录
 
 - [架构一览](#架构一览)
+- [界面预览](#界面预览)
 - [快速开始](#快速开始)
 - [配置](#配置)
 - [管理台](#管理台)
@@ -311,7 +323,7 @@ dataroost/
 │       └── single-extension/    # MV3 浏览器扩展示例（显示页 + 管理页 + 定时同步）
 ├── tools/                       # runtime_gate.py / scan_release.py / build_release.py
 ├── tests/                       # pytest 单元、集成、模型收敛、CLI、门禁测试
-├── docs/                        # protocol.md / runbook.md / architecture.md / integration-*.md 等
+├── docs/                        # protocol.md / runbook.md / architecture.md / integration-*.md / screenshots/ 等
 ├── scripts/                     # build_frontend.sh / test_all.sh
 ├── pyproject.toml               # 开发期元数据（运行环境不依赖安装）
 ├── config.example.toml
@@ -362,4 +374,6 @@ SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并
 
 ## License
 
-[MIT](LICENSE) © 2026 DataRoost contributors
+本项目基于 [MIT License](LICENSE) 开源，© 2026 DataRoost contributors。
+
+MIT 许可证允许任何人免费使用、复制、修改、合并、发布、分发、再许可和/或销售本软件的副本，仅需保留版权声明与许可声明。
