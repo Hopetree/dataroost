@@ -62,6 +62,19 @@ test('登录、未授权跳转与概览', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/login/)
 })
 
+test('长页面滚动时侧边栏保持固定', async ({ page }) => {
+  const request = page.request
+  await loginViaApi(request)
+  await page.setViewportSize({ width: 1280, height: 700 })
+  await page.goto('/admin/settings')
+  await expect(page.getByRole('main').getByRole('heading', { name: '设置（只读）', exact: true })).toBeVisible()
+  const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight)
+  expect(scrollHeight).toBeGreaterThan(900)
+  await page.evaluate(() => window.scrollTo(0, 600))
+  const sidebarTop = await page.locator('.sidebar').evaluate((el) => el.getBoundingClientRect().top)
+  expect(sidebarTop).toBe(0)
+})
+
 test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({ page }) => {
   const request = page.request
   const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })

@@ -227,7 +227,6 @@ async function handleLogout(): Promise<void> {
 .admin-shell {
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
-  height: 100%;
   min-height: 100vh;
   transition: grid-template-columns 0.18s ease;
 }
