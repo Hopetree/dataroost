@@ -90,6 +90,28 @@
 
       <section class="panel">
         <div class="panel-header">
+          <h2>平台标识</h2>
+        </div>
+        <div class="panel-body no-pad">
+          <el-table :data="brandingRows" style="width: 100%">
+            <el-table-column prop="label" label="配置项" min-width="220" />
+            <el-table-column prop="key" label="配置键" min-width="290">
+              <template #default="{ row }">
+                <span class="mono muted cell-nowrap">{{ row.key }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="value" label="生效值" width="170">
+              <template #default="{ row }">
+                <span class="value">{{ row.value }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="hint" label="说明" min-width="260" />
+          </el-table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
           <h2>请求与数据限制</h2>
         </div>
         <div class="panel-body no-pad">
@@ -125,28 +147,6 @@
             <el-table-column prop="value" label="生效值" width="170">
               <template #default="{ row }">
                 <span class="mono value cell-nowrap">{{ row.value }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="hint" label="说明" min-width="260" />
-          </el-table>
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-header">
-          <h2>平台标识</h2>
-        </div>
-        <div class="panel-body no-pad">
-          <el-table :data="brandingRows" style="width: 100%">
-            <el-table-column prop="label" label="配置项" min-width="180" />
-            <el-table-column prop="key" label="配置键" min-width="240">
-              <template #default="{ row }">
-                <span class="mono muted cell-nowrap">{{ row.key }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="value" label="生效值" min-width="240">
-              <template #default="{ row }">
-                <span class="value">{{ row.value }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="hint" label="说明" min-width="260" />
