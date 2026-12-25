@@ -125,9 +125,9 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.1.1`）；更新 `CHANGELOG.md`。
 2. 运行 `./scripts/test_all.sh` 与 `./scripts/build_frontend.sh`。
-3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 仅在推送 `v*` tag 时运行（需全部测试通过）：重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release-<tag>` artifact 上传。
+3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 仅在推送 `v*` tag 时运行（需全部测试通过）：重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release-<tag>` artifact 上传，同时创建/更新同名 GitHub Release 并上传 `dataroost-<version>.tar.gz`。
 4. 在目标零安装 Python 3.12 环境中按 `docs/runbook.md` §3 执行验收并留存 `runtime-gate-report.txt`。
-5. 推送 `v<version>` tag 触发 CI 构建 `dataroost-release-<tag>` artifact，可按需下载并发布 GitHub Release（附 tar.gz 与门禁报告）。
+5. 推送 `v<version>` tag 触发 CI 构建 artifact 并发布 GitHub Release（Releases 页面可直接下载 `dataroost-<version>.tar.gz`）。
 
 ## 7. 调试技巧
 

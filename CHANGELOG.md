@@ -15,7 +15,7 @@
 ### Changed
 
 - 管理台侧边栏、页面标题与文档中的「客户端与 Token」统一更名为「客户端」。
-- GitHub Actions 新增 `release` job：仅在推送 `v*` tag 时运行（需全部测试通过），重新构建管理台与 SDK、执行发布包构建与扫描，并上传整个 `dist/` 为 `dataroost-release-<tag>` artifact。
+- GitHub Actions 新增 `release` job：仅在推送 `v*` tag 时运行（需全部测试通过），重新构建管理台与 SDK、执行发布包构建与扫描，将整个 `dist/` 上传为 `dataroost-release-<tag>` artifact，并创建/更新 GitHub Release、上传 `dataroost-<version>.tar.gz` 资产。
 - 文档统一使用「零安装 Python 3.12 环境」表述，不再限定特定操作系统发行版。
 
 ## [0.1.0] - 2026-12-25
