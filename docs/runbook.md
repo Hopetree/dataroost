@@ -19,8 +19,11 @@ dataroost-0.1.0/
 ├── tools/
 │   ├── runtime_gate.py
 │   └── scan_release.py
+├── deploy/
+│   └── systemd/          # dataroost.service 与 config.example.toml
 ├── config.example.toml
 ├── RUNBOOK.md
+├── DEPLOYMENT.md
 ├── PROTOCOL.md
 ├── INTEGRATION_EXTENSION.md
 ├── INTEGRATION_HTML.md
@@ -106,21 +109,12 @@ python3.12 -B -m dataroost --config /etc/dataroost/config.toml --data-dir /var/l
 - 启动前会检查数据库是否存在且 schema 可迁移、管理员是否初始化；未初始化时以退出码 2 结束并提示运行 `init`。
 - 启动时如数据库非空且需要迁移，会先在 `backups/` 生成 `pre-migrate-YYYYMMDDTHHMMSSZ.db` 再迁移。
 - 服务单进程运行；`Ctrl+C` / `SIGTERM` 优雅退出。
-- **可选**（用户侧自行配置，DataRoost 自身不安装/不调用 systemd）：如需开机自启，可编写 systemd 用户服务文本，例如：
-  ```ini
-  [Unit]
-  Description=DataRoost local JSON sync hub
-  After=network.target
-
-  [Service]
-  WorkingDirectory=/opt/dataroost-0.1.0
-  ExecStart=/usr/bin/python3.12 -B -m dataroost serve
-  Restart=on-failure
-
-  [Install]
-  WantedBy=default.target
+- 需要开机自启时，使用发布包内的 `deploy/systemd/dataroost.service`（系统级 systemd 单元，专用 `dataroost` 用户、`/etc/dataroost/config.toml`、`/var/lib/dataroost`）：
+  ```bash
+  sudo install -m 0644 deploy/systemd/dataroost.service /etc/systemd/system/dataroost.service
+  sudo systemctl daemon-reload && sudo systemctl enable --now dataroost
   ```
-  这只是部署建议文本；DataRoost 进程内维护循环已覆盖清理与自动备份，不依赖 systemd timer / cron。
+  完整安装、权限、升级与排障步骤见 `DEPLOYMENT.md`（仓库内 `docs/deployment.md`）。DataRoost 进程内维护循环已覆盖清理与自动备份，不依赖 systemd timer / cron；也不要让 systemd 与 Docker 同时指向同一数据目录。
 
 ## 5. 配置
 
@@ -223,6 +217,9 @@ python3.12 -B -m dataroost serve
 4. 先执行 `python3.12 -B -m dataroost backup` 手动留一份备份（启动时若需要迁移也会自动生成 `pre-migrate-*` 备份）。
 5. 运行 `python3.12 -B -m dataroost check`（若 schema 需迁移，可先启动 `serve` 触发迁移，或检查会提示版本不一致；建议升级前备份）。
 6. 启动服务并验证 `/api/v1/health` 与管理台。
+   - systemd 部署：停止服务 → 解压新版本到 `/opt/dataroost-<version>` → 更新 `/opt/dataroost` 符号链接 → 启动 `dataroost.service`。
+   - Docker Compose 部署：`git pull` → `docker compose build --pull` → `docker compose up -d --force-recreate`（数据卷与配置保留）。
+   - 两种方式的完整步骤与备份恢复命令见 `DEPLOYMENT.md`（仓库内 `docs/deployment.md`）。
 
 ## 9. 接入应用与扩展
 
@@ -267,6 +264,9 @@ python3.12 -B -m dataroost serve
 | `check` 报数据库 WAL 非 wal | 数据库可能被其他进程以非 WAL 方式打开，或文件损坏；先停服并检查备份 |
 | UOS 上 `runtime_gate.py` 失败 | 停止验收；保留完整报告；按架构文档的门禁降级路径评估（纯标准库 HTTP 降级），切勿安装或复制第三方包绕过门禁 |
 | 日志出现 `无法写入日志文件` | 日志目录不可写；服务仍以控制台日志运行，修正数据目录权限后重启 |
+| systemd 启动失败并提示尚未初始化 | 使用 `dataroost` 用户与 `--config /etc/dataroost/config.toml` 先执行 `init`；查看 `journalctl -u dataroost`；确认 `/var/lib/dataroost` 属主为 `dataroost` |
+| Docker 容器反复重启 / unhealthy | `docker compose logs dataroost`：确认已执行 `docker compose run --rm dataroost init`、`deploy/docker/config/config.toml` 对 UID 10001 可读、端口映射与 `allowed_hosts` 一致；`docker compose exec -T dataroost python3 -B -m dataroost check` 自检 |
+| Docker 构建拉取基础镜像或 pip 失败 | 检查宿主机到镜像仓库/PyPI 的网络；可用 `PIP_INDEX_URL=<可用 PyPI 镜像> docker compose build`，或配置 Docker registry mirror 后重试 |
 
 ## 11. 安全提示
 

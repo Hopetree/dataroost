@@ -1,0 +1,23 @@
+services:
+  dataroost:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: dataroost:${DATAROOST_VERSION:-0.1.0}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DATAROOST_PORT:-8654}:8654"
+    volumes:
+      - dataroost-data:/data
+      - ${DATAROOST_CONFIG_DIR:-./deploy/docker/config}:/config/dataroost:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 15s
+
+volumes:
+  dataroost-data:
+    name: ${DATAROOST_VOLUME_NAME:-dataroost-data}

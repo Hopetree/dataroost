@@ -13,6 +13,7 @@
 - **完整的管理台**：登录（scrypt + 会话 + CSRF）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用导航与 `app.json` 元数据生成/编辑。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
+- **单机部署模板**：提供 systemd 系统服务单元（专用系统用户、`StateDirectory`、`ProtectSystem` 加固）与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
 
 > 第一版面向“单个 UOS 本机、单用户、单进程”的个人场景：万级以内记录、KB 级 JSON、最终一致。不做大文件、CRDT、多人协作、多租户、全文检索。
 
@@ -31,6 +32,7 @@
 - [架构一览](#架构一览)
 - [界面预览](#界面预览)
 - [快速开始](#快速开始)
+- [部署](#部署)
 - [配置](#配置)
 - [管理台](#管理台)
 - [同步 SDK](#同步-sdk)
@@ -72,7 +74,7 @@
 
 ### 方式一：发布包（UOS 运行环境，零安装）
 
-发布包内只有白名单文本文件（`.py/.html/.css/.js/.json/.svg/.toml/.md/.txt/.sql`），解压即用，不需要 `pip install`、Node、虚拟环境或任何编译步骤：
+发布包内只有白名单文本文件（`.py/.html/.css/.js/.json/.svg/.toml/.md/.txt/.sql/.service`），解压即用，不需要 `pip install`、Node、虚拟环境或任何编译步骤：
 
 ```bash
 tar -xzf dataroost-0.1.0.tar.gz
@@ -119,6 +121,54 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 ```
 
 也可以直接使用 `pip install -e ".[dev]"`，然后运行 `pytest`。
+
+## 部署
+
+生产/长期运行推荐使用 systemd 系统服务或 Docker Compose。两者的完整安装、权限、局域网/TLS、备份恢复、升级与排障步骤见 [docs/deployment.md](docs/deployment.md)。
+
+### 方式三：systemd 系统服务（Linux / UOS）
+
+发布包内置 `deploy/systemd/dataroost.service` 与 `deploy/systemd/config.example.toml`（服务以专用 `dataroost` 用户运行，配置位于 `/etc/dataroost/config.toml`，数据位于 `/var/lib/dataroost`）：
+
+```bash
+sudo useradd --system --user-group --home-dir /var/lib/dataroost \
+  --no-create-home --shell /usr/sbin/nologin dataroost
+sudo tar -xzf dataroost-0.1.0.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.1.0 /opt/dataroost
+sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
+sudo install -d -o root -g root -m 0755 /etc/dataroost
+sudo install -o root -g dataroost -m 0640 \
+  /opt/dataroost/deploy/systemd/config.example.toml /etc/dataroost/config.toml
+sudo install -m 0644 /opt/dataroost/deploy/systemd/dataroost.service \
+  /etc/systemd/system/dataroost.service
+sudo systemctl daemon-reload
+sudo -u dataroost env PYTHONPATH=/opt/dataroost \
+  python3.12 -B -m dataroost --config /etc/dataroost/config.toml init
+sudo systemctl enable --now dataroost
+curl http://127.0.0.1:8654/api/v1/health
+```
+
+> 请按实际环境确认 `python3.12` 路径与单元中的 `ExecStart=/usr/bin/python3.12` 一致；脚本/容器等非交互环境可用 `init --password-stdin`。
+
+### 方式四：Docker Compose
+
+仓库根目录提供 `Dockerfile`、`docker-compose.yml`、`.dockerignore` 与 `deploy/docker/config/config.toml.example`。镜像仅包含 Python 3.12 运行环境、固定依赖与构建好的 DataRoost 包/静态资源，以非 root 用户 `dataroost`（UID 10001）运行；配置目录只读挂载，数据保存在命名卷 `dataroost-data`：
+
+```bash
+cp deploy/docker/config/config.toml.example deploy/docker/config/config.toml
+# 按需编辑 deploy/docker/config/config.toml
+
+docker compose build
+docker compose run --rm dataroost init   # 首次初始化管理员密码（交互输入）
+docker compose up -d
+docker compose ps                        # 等待状态变为 healthy
+curl http://127.0.0.1:8654/api/v1/health
+```
+
+- 构建期可用 `PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ docker compose build` 指定 PyPI 镜像。
+- 默认只映射到宿主机 `127.0.0.1:8654`；局域网访问需调整 `docker-compose.yml` 端口映射并把实际访问地址加入配置 `server.allowed_hosts`（建议配置 TLS）。
+- 可用环境变量：`DATAROOST_PORT`、`DATAROOST_VERSION`、`DATAROOST_CONFIG_DIR`、`DATAROOST_VOLUME_NAME`、`PIP_INDEX_URL`。
+- 常用运维：`docker compose logs -f dataroost`、`docker compose exec -T dataroost python3 -B -m dataroost backup`、`docker compose stop` / `down`（`down -v` 会删除数据卷，谨慎使用）。
 
 ## 配置
 
@@ -323,8 +373,12 @@ dataroost/
 │       └── single-extension/    # MV3 浏览器扩展示例（显示页 + 管理页 + 定时同步）
 ├── tools/                       # runtime_gate.py / scan_release.py / build_release.py
 ├── tests/                       # pytest 单元、集成、模型收敛、CLI、门禁测试
-├── docs/                        # protocol.md / runbook.md / architecture.md / integration-*.md / screenshots/ 等
+├── docs/                        # protocol.md / runbook.md / deployment.md / architecture.md / integration-*.md / screenshots/ 等
+├── deploy/
+│   ├── systemd/                 # dataroost.service 与 config.example.toml
+│   └── docker/config/           # Docker Compose 配置模板
 ├── scripts/                     # build_frontend.sh / test_all.sh
+├── Dockerfile  docker-compose.yml  .dockerignore
 ├── pyproject.toml               # 开发期元数据（运行环境不依赖安装）
 ├── config.example.toml
 ├── LICENSE  README.md  CHANGELOG.md  CONTRIBUTING.md  SECURITY.md  CODE_OF_CONDUCT.md
@@ -363,14 +417,15 @@ SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并
 - [docs/integration-extension.md](docs/integration-extension.md) — 浏览器扩展对接指南（Service Worker、SDK、定时同步、初始化策略、错误处理）
 - [docs/integration-html.md](docs/integration-html.md) — 单 HTML 应用对接指南（`/apps/` 托管、CORS、SDK、本地优先同步、初始化策略）
 - [docs/runbook.md](docs/runbook.md) — 安装、启动、UOS 验收、备份恢复、局域网/TLS、排障
+- [docs/deployment.md](docs/deployment.md) — systemd 系统服务与 Docker Compose 部署、初始化、升级与运维
 - [docs/development.md](docs/development.md) — 开发环境、测试、构建、发布流程
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 - [SECURITY.md](SECURITY.md) — 安全模型与漏洞报告方式
-- 发布包内附带：`README.md`、`RUNBOOK.md`、`PROTOCOL.md`、`INTEGRATION_EXTENSION.md`、`INTEGRATION_HTML.md`、`CHANGELOG.md`、`LICENSE.txt`、`config.example.toml`
+- 发布包内附带：`README.md`、`RUNBOOK.md`、`DEPLOYMENT.md`、`PROTOCOL.md`、`INTEGRATION_EXTENSION.md`、`INTEGRATION_HTML.md`、`CHANGELOG.md`、`LICENSE.txt`、`config.example.toml`、`deploy/systemd/`
 
 ## 非目标
 
-大文件 / 附件 / 对象存储；CRDT、多人实时协同、字段级自动合并；全文检索、复杂查询、报表图表；多租户、多用户、RBAC；自动读取第三方浏览器扩展的 `chrome.storage`；公网部署、云同步、Docker/Redis/PostgreSQL；运行期加密存储（门禁排除 `cryptography` 等二进制依赖，数据保护依赖主机账户权限、磁盘加密与备份访问控制）。
+大文件 / 附件 / 对象存储；CRDT、多人实时协同、字段级自动合并；全文检索、复杂查询、报表图表；多租户、多用户、RBAC；自动读取第三方浏览器扩展的 `chrome.storage`；公网多租户/多实例部署、云同步、Redis/PostgreSQL 集群（单机 systemd 与 Docker Compose 部署已提供模板）；运行期加密存储（门禁排除 `cryptography` 等二进制依赖，数据保护依赖主机账户权限、磁盘加密与备份访问控制）。
 
 ## License
 

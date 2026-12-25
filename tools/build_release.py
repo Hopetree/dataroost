@@ -134,11 +134,16 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
         shutil.copyfile(TOOLS_DIR / name, tools_target / name)
         copied += 1
 
+    deploy_systemd_target = release_dir / "deploy" / "systemd"
+    deploy_systemd_target.mkdir(parents=True)
+    copied += copy_text_tree(REPO_ROOT / "deploy" / "systemd", deploy_systemd_target)
+
     single_files = [
         (REPO_ROOT / "config.example.toml", release_dir / "config.example.toml"),
         (REPO_ROOT / "README.md", release_dir / "README.md"),
         (REPO_ROOT / "CHANGELOG.md", release_dir / "CHANGELOG.md"),
         (REPO_ROOT / "docs" / "runbook.md", release_dir / "RUNBOOK.md"),
+        (REPO_ROOT / "docs" / "deployment.md", release_dir / "DEPLOYMENT.md"),
         (REPO_ROOT / "docs" / "protocol.md", release_dir / "PROTOCOL.md"),
         (REPO_ROOT / "docs" / "integration-extension.md", release_dir / "INTEGRATION_EXTENSION.md"),
         (REPO_ROOT / "docs" / "integration-html.md", release_dir / "INTEGRATION_HTML.md"),
@@ -159,8 +164,11 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
         "dataroost/web/sdk/dataroost-sync.iife.js",
         "tools/runtime_gate.py",
         "tools/scan_release.py",
+        "deploy/systemd/dataroost.service",
+        "deploy/systemd/config.example.toml",
         "config.example.toml",
         "RUNBOOK.md",
+        "DEPLOYMENT.md",
         "README.md",
         "LICENSE.txt",
         "PROTOCOL.md",

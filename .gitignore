@@ -29,8 +29,17 @@ data/
 *.db-wal
 *.db-shm
 
+# Local deployment config / certificates
+.env
+.env.local
+deploy/docker/config/config.toml
+deploy/docker/config/*.pem
+deploy/docker/config/*.key
+deploy/docker/config/tls/
+
 # OS / editors
 .DS_Store
+._*
 Thumbs.db
 .idea/
 .vscode/

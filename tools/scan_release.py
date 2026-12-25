@@ -29,7 +29,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ALLOWED_EXTENSIONS = frozenset(
-    {".py", ".html", ".css", ".js", ".mjs", ".cjs", ".json", ".svg", ".toml", ".md", ".txt", ".sql"}
+    {
+        ".py",
+        ".html",
+        ".css",
+        ".js",
+        ".mjs",
+        ".cjs",
+        ".json",
+        ".svg",
+        ".toml",
+        ".md",
+        ".txt",
+        ".sql",
+        ".service",
+    }
 )
 FORBIDDEN_DIR_NAMES = frozenset(
     {"node_modules", "__pycache__", ".git", ".hg", ".svn", ".venv", "venv", ".pytest_cache"}

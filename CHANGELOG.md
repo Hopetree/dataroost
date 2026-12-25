@@ -4,6 +4,12 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **部署模板**：新增 `Dockerfile`、`.dockerignore`、`docker-compose.yml`、`deploy/docker/config/config.toml.example`（Python 3.12 slim、非 root 用户 UID 10001、配置只读挂载、数据卷 `dataroost-data`、内置 `/api/v1/health` 健康检查与容器加固项）；新增 systemd 系统服务单元 `deploy/systemd/dataroost.service` 与配置模板 `deploy/systemd/config.example.toml`（专用 `dataroost` 用户、`StateDirectory`/`ConfigurationDirectory`、`ProtectSystem=strict` 等加固）；新增 `docs/deployment.md`（发布包内 `DEPLOYMENT.md`），发布包同步附带 `deploy/systemd/`。
+
 ## [0.1.0] - 2026-12-25
 
 首个公开版本：本地 JSON 数据同步服务 + 管理台 + 无框架同步 SDK + 运行环境门禁。
@@ -56,4 +62,5 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.0

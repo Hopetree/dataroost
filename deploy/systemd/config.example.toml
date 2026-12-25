@@ -1,0 +1,21 @@
+# DataRoost systemd 部署配置模板
+# 复制为 /etc/dataroost/config.toml 后按需修改（建议权限 0640 root:dataroost）。
+# 完整配置项与默认值见 /opt/dataroost/config.example.toml。
+
+[server]
+host = "127.0.0.1"
+port = 8654
+allowed_hosts = ["127.0.0.1", "localhost"]
+# 局域网访问示例（按需取消注释并配置 TLS 证书）：
+# host = "0.0.0.0"
+# allowed_hosts = ["127.0.0.1", "localhost", "192.168.1.50", "dataroost.lan"]
+# cors_allowed_origins = ["http://192.168.1.20:3000"]
+# tls_certfile = "/etc/dataroost/tls/cert.pem"
+# tls_keyfile = "/etc/dataroost/tls/key.pem"
+
+[paths]
+data_dir = "/var/lib/dataroost"
+
+[branding]
+name = "DataRoost"
+description = "本地数据中枢"

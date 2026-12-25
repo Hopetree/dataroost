@@ -125,7 +125,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.1.0`）；更新 `CHANGELOG.md`。
 2. 运行 `./scripts/test_all.sh` 与 `./scripts/build_frontend.sh`。
-3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`。
+3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。
 4. 在目标 UOS 机器上按 `docs/runbook.md` §3 执行实机验收并留存 `runtime-gate-report.txt`。
 5. 打标签（`v<version>`）并发布 GitHub Release（附 tar.gz 与门禁报告）。
 

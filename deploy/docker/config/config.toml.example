@@ -1,0 +1,22 @@
+# Docker Compose 配置模板
+# 复制为同目录 config.toml 后生效（该文件已加入 .gitignore，不会提交到仓库）。
+# 该目录会以只读方式挂载到容器 /config/dataroost/，因此容器内配置路径为
+# /config/dataroost/config.toml；完整配置项见仓库根目录 config.example.toml。
+
+[server]
+host = "0.0.0.0"
+port = 8654
+allowed_hosts = ["127.0.0.1", "localhost"]
+# 局域网访问：把 docker-compose.yml 的端口映射改为 "8654:8654"，
+# 并把实际访问的 IP/域名加入 allowed_hosts；建议同时配置 TLS。
+# allowed_hosts = ["127.0.0.1", "localhost", "192.168.1.50", "dataroost.lan"]
+# cors_allowed_origins = ["http://192.168.1.20:3000"]
+# tls_certfile = "/config/dataroost/tls/cert.pem"
+# tls_keyfile = "/config/dataroost/tls/key.pem"
+
+[paths]
+data_dir = "/data/dataroost"
+
+[branding]
+name = "DataRoost"
+description = "本地数据中枢"
