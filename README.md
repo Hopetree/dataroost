@@ -9,7 +9,7 @@
 
 - **零安装运行**：仅使用 Python 3.12 标准库 + `starlette` + `uvicorn`，无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
 - **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
-- **完整的管理台**：登录（scrypt + 会话 + CSRF）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token、备份、只读配置。
+- **完整的管理台**：登录（scrypt + 会话 + CSRF）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用导航与 `app.json` 元数据生成/编辑。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
 
@@ -89,7 +89,7 @@ python3.12 -B -m dataroost serve
 └── logs/dataroost.log    # 轮转日志（5 MiB × 5）
 ```
 
-CLI 命令：`init` / `serve` / `backup` / `restore` / `check` / `create-token` / `version`。全局选项 `--config PATH`、`--data-dir PATH` 可放在子命令前后。
+CLI 命令：`init` / `serve` / `backup` / `restore` / `check` / `create-token`（支持 `--expires-in-days N` 设置有效期）/ `version`。全局选项 `--config PATH`、`--data-dir PATH` 可放在子命令前后。
 
 ### 方式二：开发环境
 
@@ -300,7 +300,7 @@ dataroost/
 ├── server/dataroost/            # 纯 Python 后端包（仅 stdlib + starlette + uvicorn）
 │   ├── __main__.py cli.py config.py app.py logging_setup.py maintenance.py gatecheck.py
 │   ├── domain/                  # 领域逻辑：集合、记录/冲突矩阵、令牌、管理员会话、JSON 校验
-│   ├── storage/                 # SQLite 连接/迁移（0001_init.sql）、备份
+│   ├── storage/                 # SQLite 连接/迁移（0001_init.sql、0002_client_expiry.sql）、备份
 │   ├── http/                    # 同步 API、管理 API、安全中间件、静态托管
 │   └── web/                     # 构建产物：admin/（Vue SPA）与 sdk/（ESM + IIFE）
 ├── frontend/

@@ -100,8 +100,9 @@ cors_allowed_origins = ["http://127.0.0.1:3000"]
 4. 在「客户端与 Token」→「新建客户端」：
    - 类型选择「单 HTML 应用」；
    - 集合权限建议「仅允许指定集合」，只勾选本应用需要的集合；
-   - 创建后**一次性显示明文 Token**（`dr_...`），请复制并交给应用保存；之后无法再次查看。
-5. 命令行方式（适合脚本/本地调试，`--collection` 可重复）：
+   - 创建后**一次性显示明文 Token**（`dr_...`），请复制并交给应用保存；之后无法再次查看；
+   - 创建时可在同一弹窗设置有效期（永不过期 / 1·7·30·90 天 / 自定义）；后续可在「客户端与 Token」列表修改有效期，或对已吊销客户端执行删除。
+5. 命令行方式（适合脚本/本地调试，`--collection` 可重复，`--expires-in-days N` 可选设置有效期）：
 
    ```bash
    python3.12 -B -m dataroost create-token \
@@ -249,7 +250,7 @@ async function ensureInitialized(collection) {
 
 | 错误 / 现象 | 原因与处理 |
 | --- | --- |
-| `auth_error`（401） | Token 无效/已吊销/已轮换；清除保存的 Token 并显示重新输入界面 |
+| `auth_error`（401） | Token 无效/已吊销/已过期/已轮换；清除保存的 Token 并显示重新输入界面 |
 | `forbidden`（403） | 集合不在 Token 白名单；在管理台调整或重新签发 Token |
 | `collection_mode_mismatch`（409） | 声明模式与服务端集合模式不一致；模式不可修改，请换集合名或统一声明 |
 | `strategy_required` | 首次接入两侧都有数据；按第 5 节让用户选择 |

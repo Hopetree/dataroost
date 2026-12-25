@@ -53,14 +53,14 @@ DataRoost 服务 http://127.0.0.1:8654
    - 类型选择「浏览器扩展」；
    - 集合权限建议选择「仅允许指定集合」，只勾选该扩展需要的集合；
    - 提交后会**一次性显示明文 Token**（`dr_...`），请立即复制保存；服务端只保存哈希，之后无法再次查看。
-5. 也可以用命令行创建 Token（`--collection` 可重复；不传表示允许所有集合）：
+5. 也可以用命令行创建 Token（`--collection` 可重复，不传表示允许所有集合；`--expires-in-days N` 可选设置有效期）：
 
    ```bash
    python3.12 -B -m dataroost create-token \
      --name "我的扩展" --kind extension --collection ext.myext.settings
    ```
 
-Token 被轮换或吊销后立即失效；一个扩展改换 Token 后需要在扩展管理页重新填写。
+创建时可设置有效期（永不过期 / 1·7·30·90 天 / 自定义，后续也可在列表中修改）；Token 被轮换、吊销、删除或到期后立即无法调用同步 API，一个扩展改换 Token 后需要在扩展管理页重新填写。
 
 ## 3. manifest 与 SDK 打包
 
@@ -324,7 +324,7 @@ await store.initialize({ strategy: 'merge' }) // 或 'server-wins'
 
 | 错误 / 现象 | 原因与处理 |
 | --- | --- |
-| `auth_error`（401） | Token 无效、已吊销或已轮换；让用户重新保存 Token，并清空缓存的 client |
+| `auth_error`（401） | Token 无效、已吊销、已过期或已轮换；让用户重新保存有效 Token，并清空缓存的 client |
 | `forbidden`（403） | 集合不在 Token 白名单；在管理台调整白名单或新建 Token |
 | `collection_mode_mismatch`（409） | 扩展声明的集合模式（`kv` / `doc`）与服务端已有集合不一致；模式不可修改，请换集合名或统一声明 |
 | `strategy_required` | 两侧都有数据；按第 5 节让用户选择策略后重试 |

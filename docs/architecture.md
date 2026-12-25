@@ -40,7 +40,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - 写事务以 `BEGIN IMMEDIATE` 开始（`isolation_level=None` 手动管理），每次写入是一个独立事务；读请求使用自动提交连接。
 - 维护任务运行在进程内后台线程（启动时立即执行一次，之后周期执行），失败只记日志，不影响服务。
 
-## 3. 存储模型（`0001_init.sql`）
+## 3. 存储模型（schema v2：`0001_init.sql` + `0002_client_expiry.sql`）
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
@@ -91,21 +91,22 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 
 ## 7. 安全模型
 
-- **客户端 Token**：`dr_` + 256 位随机熵；数据库只存 SHA-256；吊销/轮换即时生效；白名单校验先于集合存在性检查，不泄露集合是否存在；`last_seen_at` 限频更新。
+- **客户端 Token**：`dr_` + 256 位随机熵；数据库只存 SHA-256；支持可选 `expires_at`（UTC 到期自动返回 401，过期 Token 不可轮换，可在管理台修改有效期/清除为永不过期）；吊销/轮换/删除即时生效；已吊销客户端可永久删除（未吊销 409）；白名单校验先于集合存在性检查，不泄露集合是否存在；`last_seen_at` 限频更新。
 - **管理员密码**：`hashlib.scrypt`（N=16384、r=8、p=1、dklen=32、随机 16 字节盐），无默认密码，最少 8 字符；重设密码清除全部管理会话。
 - **会话与 CSRF**：随机会话 Token 放在 `HttpOnly; SameSite=Strict; Path=/` Cookie（TLS 时 `Secure`），数据库只存会话 Token 的 SHA-256；CSRF Token 与会话绑定，前端只保存在内存，写请求通过 `X-CSRF-Token` 提交。
   - **与初始方案的差异**：初始方案写的是数据库只存 `csrf_hash`，但又要求 `GET /api/admin/session` 在页面刷新后返回 `csrf_token`。仅存哈希无法反推出 Token，因此实现改为在 `admin_sessions` 保存随机 `csrf_token` 原文（它不是认证凭据；认证仍依赖 HttpOnly Cookie 对应的会话哈希）。这样刷新页面后管理台可以通过已认证的同源 `GET /session` 取回 CSRF Token，同时保持“不持久化在浏览器存储、只放内存”的设计。
 - **登录退避**：单进程内存态，连续失败 5 次锁定 30 秒，返回 429 与 `Retry-After`；成功登录清零。
 - **网络边界**：默认仅回环监听 + Host 白名单；CORS 默认关闭且仅作用于同步 API；管理台与 API 带安全头，管理台额外 CSP（脚本仅同源、样式允许构建所需内联样式、`frame-ancestors 'none'`）。
-- **静态托管**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）；`/apps/` 与管理员同源，必须只放置可信自有代码。
+- **静态托管**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）；`/apps/` 与管理员同源，必须只放置可信自有代码。托管应用元数据 `apps/<name>/app.json` 的在线编辑需管理员会话 + CSRF，仅写入合法应用目录内文件（拒绝符号链接/越界路径），校验通过后原子替换并保留已有未知字段，不修改应用 HTML。
 - **不加密存储**：门禁排除了 `cryptography` 等二进制依赖；依赖主机账户权限、磁盘加密与备份访问控制。
 - **日志与错误**：不记录 Token 明文、密码、Cookie 值、请求体；错误响应不泄露堆栈。
 
 ## 8. 前端管理台
 
-- **技术栈**：Vue 3 + TypeScript + Vite + Element Plus + Pinia（仅 UI/会话/主题偏好）+ Vue Router（history 模式，基路径 `/admin/`）+ `@tanstack/vue-query`（所有服务端数据）+ CodeMirror 6（JSON 编辑与 `@codemirror/merge` diff，按路由/异步组件懒加载）。
+- **技术栈**：Vue 3 + TypeScript + Vite + Element Plus + Pinia（UI/会话/主题偏好/平台标识）+ Vue Router（history 模式，基路径 `/admin/`）+ `@tanstack/vue-query`（所有服务端数据）+ CodeMirror 6（JSON 编辑与 `@codemirror/merge` diff，按路由/异步组件懒加载）。
 - **与初始方案的差异**：初始方案建议基于 `pure-admin-thin` 模板删改。实现选择按相同页面清单与交互规格构建一个干净、自包含的管理台（保留参考模板的“深色侧边栏 + 顶栏 + 卡片式内容区”布局风格），原因是模板包含大量本项目不需要的示例/国际化/权限/在线资源与较重依赖，从零实现更易通过纯文本/无外链门禁、更小更可控，同时完整使用方案指定的技术栈与页面能力。
-- **数据流**：`src/api/` 按资源拆分（`http.ts`、`admin.ts`、`apps.ts`、`collections.ts`、`records.ts`、`clients.ts`、`backups.ts`），统一 `ApiError` 归一化、401 跳登录、CSRF 头注入、409 携带 `current`；Query key 约定 `['overview']`、`['hostedApps']`、`['collections']`、`['records', name, {q,deleted,offset,limit}]`、`['record', name, id]`、`['versions', name, id]`、`['clients']`、`['backups']`、`['settings']`；写操作成功后只失效相关 key。管理台「托管应用」页与概览快捷入口通过 `GET /api/admin/apps` 扫描 `apps_dir`（`domain/hosted_apps.py`，仅列出合法名称且包含 `index.html` 的直接子目录；支持可选 `app.json` 覆盖标题/描述并扩展分类、标签、图标、强调色、徽标、精选与排序，校验失败时回退 HTML 元数据并返回 `metadata_error`），不提供免登录入口。
+- **数据流**：`src/api/` 按资源拆分（`http.ts`、`admin.ts`、`apps.ts`、`collections.ts`、`records.ts`、`clients.ts`、`backups.ts`），统一 `ApiError` 归一化、401 跳登录、CSRF 头注入、409 携带 `current`；Query key 约定 `['overview']`、`['hostedApps']`、`['collections']`、`['records', name, {q,deleted,offset,limit}]`、`['record', name, id]`、`['versions', name, id]`、`['clients']`、`['backups']`、`['settings']`；写操作成功后只失效相关 key。管理台「托管应用」页与概览快捷入口通过 `GET /api/admin/apps` 扫描 `apps_dir`（`domain/hosted_apps.py`，仅列出合法名称且包含 `index.html` 的直接子目录；支持可选 `app.json` 覆盖标题/描述并扩展分类、标签、图标、强调色、徽标、精选与排序，校验失败时回退 HTML 元数据并返回 `metadata_error`），不提供免登录入口；提供分类/标签筛选、20 色（2×10）预设强调色选择器、元数据生成/下载与按应用在线编辑（`PUT /api/admin/apps/{name}/metadata`）。
+- **平台标识**：启动时在挂载路由前请求公开 `GET /api/branding`（`stores/branding.ts`），动态应用到登录页、侧边栏、浏览器标题与只读设置页；请求失败时回退默认 `DataRoost / 本地数据中枢`。配置修改通过 `[branding]` 并重启服务生效。
 - **表单与幂等**：保存/删除/恢复前本地校验 JSON 语法；同一逻辑提交使用稳定 `mutation_id` 防重复提交，成功后重置；网络错误保留 id 供重试重放。保存/删除/恢复遇到 409 显示「记录已被其他客户端修改」并提供加载最新、diff 对比、基于最新 `rev` 重新保存（或恢复）的明确入口。
 - **主题与资源**：提供三种主题模式——**浅色 / 深色 / 跟随系统**，通过顶栏主题下拉菜单切换并持久化到 `localStorage`（`dataroost.ui.theme`）；“跟随系统”监听 `prefers-color-scheme` 变化自动切换，主题实际通过 CSS 变量与 `html.dark` 生效；系统字体栈、内联 SVG 图标（`@element-plus/icons-vue`）、无在线字体/CDN/远程 source map；Vite `build.target = 'es2018'`，无 legacy 插件（如 UOS 浏览器内核过旧可在开发期添加 `@vitejs/plugin-legacy` 重新构建，产物仍为纯文本）。
 - 构建输出到 `server/dataroost/web/admin/`；`/admin/` 同源托管，后端对非文件路径做 SPA fallback 并设置 CSP；`assets/*` 带内容哈希长缓存，`index.html` 不缓存。
@@ -136,4 +137,5 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - **单进程内存态**：CSRF 会话、登录退避计数与同步互斥均为单进程内状态，与服务单 worker 部署一致；不支持多 worker 横向扩展。
 - **管理台与 `/apps/` 同源风险**：`/apps/` 页面与管理员同源，能读取同源资源（虽然会话 Cookie 为 HttpOnly）；因此只应放置可信自有应用，并为每个应用/扩展分配受限 Token。
 - **SSE 实时通知**：第一版通过主动/定时/变更触发同步，不提供 SSE（保留为后续增强，不引入 WebSocket 库）。
+- **托管应用管理范围**：`/apps/` 只把一层直接子目录识别为应用（入口 `apps/<name>/index.html`，内部静态资源可任意嵌套）；HTML 文件仍由用户手工放入数据目录，管理台仅提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - **第三方扩展数据**：无法自动读取其他扩展的 `chrome.storage`，只能通过导出/导入或自行改代码接入。

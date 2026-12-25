@@ -14,20 +14,28 @@ pnpm run test:e2e   # Playwright E2E（真实后端 + 构建后管理台 + 单 H
 ```
 
 - `pnpm run test:e2e` 需要已构建后端静态资源（`server/dataroost/web/` 已提交构建产物，或先 `pnpm run build`）与可用的 Chromium/Chrome（`PLAYWRIGHT_CHANNEL=chrome` 使用已安装 Chrome；默认使用 Playwright 自带 Chromium，需 `pnpm exec playwright install chromium`）。
-- E2E `e2e/global-setup.ts` 会在随机临时目录初始化管理员（密码 `e2e-password-123`）并启动真实后端（默认 `127.0.0.1:8899`，可用 `E2E_PORT` 覆盖），同时把 `frontend/examples/single-html/index.html` 托管到 `/apps/todo/`。
+- E2E `e2e/global-setup.ts` 会在随机临时目录初始化管理员（密码 `e2e-password-123`）并启动真实后端（默认 `127.0.0.1:8899`，可用 `E2E_PORT` 覆盖），同时把 `frontend/examples/single-html/index.html` 与 `app.json` 托管到 `/apps/todo/`。
+
+## 页面与功能
+
+- 登录（平台标识来自 `GET /api/branding`）、概览（统计 + 托管应用快捷入口）
+- 托管应用：分类/标签筛选、搜索、20 色强调色元数据生成器与下载、按应用编辑元数据并原子保存
+- 集合管理、记录列表/详情（JSON 编辑、409 冲突、墓碑恢复）、版本历史与对比
+- 客户端与 Token（有效期预设/自定义、修改有效期、轮换、吊销、删除已吊销客户端）
+- 备份、只读设置（平台标识/网络/目录/限制/保留期/会话配置）
 
 ## 目录
 
 ```text
 src/
-├── api/          # http.ts（fetch 封装、ApiError、CSRF/401 处理）与按资源拆分的 API 模块、类型
-├── components/   # JsonEditor（CodeMirror 6）、JsonDiff（@codemirror/merge）、OneTimeTokenDialog
+├── api/          # http.ts（fetch 封装、ApiError、CSRF/401 处理）与按资源拆分的 API 模块（含 apps/branding）、类型
+├── components/   # JsonEditor（CodeMirror 6）、JsonDiff（@codemirror/merge）、OneTimeTokenDialog、BrandMark
 ├── layouts/      # AdminLayout（侧边栏 + 顶栏 + 主题切换：浅色/深色/跟随系统）
-├── router/       # 路由与登录守卫
-├── stores/       # Pinia：session（会话/CSRF 仅内存）、ui（侧边栏/主题模式偏好）
+├── router/       # 路由与登录守卫（标题使用平台标识）
+├── stores/       # Pinia：session（会话/CSRF 仅内存）、ui（侧边栏/主题模式偏好）、branding（平台名称/描述）
 ├── styles/       # 设计变量、Element Plus 主题覆盖、代码编辑器与暗色主题样式
-├── utils/        # 格式化、JSON 工具、剪贴板、mutation_id 生成
-├── views/        # 登录、概览、集合、记录列表/详情、版本历史、客户端、备份、设置、404
+├── utils/        # 格式化、JSON 工具、剪贴板、mutation_id 生成、hostedApps 辅助
+├── views/        # 登录、概览、托管应用、集合、记录列表/详情、版本历史、客户端、备份、设置、404
 └── __tests__/    # Vitest 单元测试
 e2e/              # Playwright E2E 与后端启动 global-setup
 ```

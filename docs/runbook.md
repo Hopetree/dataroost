@@ -22,6 +22,8 @@ dataroost-0.1.0/
 ├── config.example.toml
 ├── RUNBOOK.md
 ├── PROTOCOL.md
+├── INTEGRATION_EXTENSION.md
+├── INTEGRATION_HTML.md
 ├── README.md
 ├── CHANGELOG.md
 └── LICENSE.txt
@@ -78,8 +80,9 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
    - 运行期模块追踪中所有非标准库模块来自 `.py` 源文件，未加载 `uvloop/httptools/websockets/watchfiles/ctypes/subprocess` 等。
 3. `python3.12 -B -m dataroost init` → `python3.12 -B -m dataroost check`（预期退出码 0）。
 4. `python3.12 -B -m dataroost serve`，在 UOS 浏览器中完成：
-   - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建/轮换/吊销 Token、创建/下载备份；
+   - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建带有效期的 Token / 修改有效期 / 轮换 / 吊销后删除、创建/下载备份；只读设置页应显示当前平台名称/描述与其他生效配置；
    - 把 `examples/single-html` 的 `index.html` 与 `app.json`（仓库内提供，后者为可选展示元数据）放到 `~/.local/share/dataroost/apps/todo/`，访问 `http://127.0.0.1:8654/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
+   - 打开管理台「托管应用」页与概览快捷入口，确认自动识别 `todo`（标题/分类/标签/图标等元数据），测试搜索、分类/标签筛选、编辑元数据保存与「生成元数据」下载；
    - 如目标浏览器支持 MV3 扩展，加载扩展示例并验证 `chromeStorage` 适配器同步（见 §9）。
 5. 验收后检查：发布目录中**没有新增 `.pyc`**、没有 `__pycache__`、没有非白名单文件（可再次运行 `python3.12 -B tools/scan_release.py --root .`；若存在本地新增文件请先移出）。
 6. 留存 `runtime-gate-report.txt` 与 `dataroost check` 输出。
@@ -255,6 +258,9 @@ python3.12 -B -m dataroost serve
 | 客户端同步收到 `resync_required` | 墓碑已过保留期被清理或服务端从备份恢复导致游标失效；SDK 会自动全量重同步，本地未推送修改会保留为冲突副本，无需手工干预。检查 `tombstone_retention_days` 是否过短 |
 | 推送结果 `payload_too_large` | 单条 payload 规范化后超过 `max_payload_bytes`（默认 256 KiB）；SDK 会将其标记为失败并停止自动重试，拆分/压缩数据后重新编辑该记录即可替换失败项 |
 | 客户端 `strategy_required` | 本地与服务器都已有数据；必须在接入 UI 中显式选择 `merge` 或 `server-wins` |
+| 同步 API 返回 401 且提示“访问令牌已过期” | 客户端 Token 已超过 `expires_at`；在管理台「客户端与 Token」点击「有效期」延长或改为永不过期，或吊销后删除并新建客户端 |
+| 管理台 409 `client_expired` / `client_not_revoked` | 过期客户端不能轮换 Token，需先修改有效期；未吊销客户端不能删除，请先吊销再删除 |
+| 配置文件报 `branding.name` / `branding.description` 错误 | `name` ≤ 32 字符、`description` ≤ 80 字符，须为非空单行文本且不能包含控制字符 |
 | 首次接入后出现 `~conflict~` 记录 | `doc` 集合两侧都有不同修改时按协议生成冲突副本，属预期行为；核对内容后可在管理台删除不需要的副本 |
 | 管理台 `/admin/` 返回 503 文本提示 | 静态资源未构建（仅开发仓库可能出现）；运行 `./scripts/build_frontend.sh` 后重启或刷新 |
 | `restore` 报 schema 版本不一致 | 备份来自不同程序版本；使用对应版本恢复或按升级流程处理 |
@@ -265,6 +271,6 @@ python3.12 -B -m dataroost serve
 ## 11. 安全提示
 
 - 数据默认不加密：保护依赖主机账户权限（数据目录 `0700`、数据库/备份 `0600`）、磁盘加密与备份访问控制。
-- 不要将管理台或 `/apps/` 暴露给不可信网络/用户；管理员密码请使用强口令并定期轮换 Token。
+- 不要将管理台或 `/apps/` 暴露给不可信网络/用户；管理员密码请使用强口令并定期轮换 Token；不再使用的客户端先吊销再删除，临时接入可使用有效期限制暴露时间。
 - 默认不开启 CORS；确需跨域时只列出确切来源，且管理 API 永不跨域。
-- 备份文件包含完整数据（含明文 Token 哈希、客户端配置等，但不含 Token 明文与管理员密码明文），请妥善保管下载后的备份文件。
+- 备份文件包含完整数据（含明文 Token 哈希、客户端配置与有效期等，但不含 Token 明文与管理员密码明文），请妥善保管下载后的备份文件。

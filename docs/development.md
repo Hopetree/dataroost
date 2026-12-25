@@ -82,8 +82,8 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 ### 3.2 前端管理台（`frontend/admin/`）
 
-- Vue 3 `<script setup lang="ts">` + Composition API；服务端数据全部交给 `@tanstack/vue-query`，Pinia 只保存会话/CSRF、布局与主题偏好，不复制服务端数据。
-- API 请求全部经 `src/api/http.ts`（相对路径 `/api/admin/...`，不写死协议/主机/端口），自动注入 CSRF 头、归一化错误、401 清理会话并跳转登录。
+- Vue 3 `<script setup lang="ts">` + Composition API；服务端数据全部交给 `@tanstack/vue-query`，Pinia 只保存会话/CSRF、布局与主题偏好以及平台标识（`stores/branding.ts`，启动时从 `/api/branding` 加载名称/描述，失败回退默认 DataRoost / 本地数据中枢），不复制业务数据。
+- API 请求全部经 `src/api/http.ts`（相对路径 `/api/admin/...` 与公开 `/api/branding`，不写死协议/主机/端口），自动注入 CSRF 头、归一化错误、401 清理会话并跳转登录。
 - 表单/JSON 编辑保存前本地校验；写操作使用稳定 `mutation_id`；写成功后精准失效相关 query key（恢复/删除同时失效记录详情、列表、版本与概览）。
 - 样式使用 `src/styles/main.css` 中的设计变量与自定义属性，主题通过 `html.dark` 切换；主题模式支持浅色 / 深色 / 跟随系统（`useUiStore` 管理并持久化，跟随系统时监听 `prefers-color-scheme`）；禁止在线字体、CDN、远程图片、远程 source map、`@font-face`。
 - 所有图标来自 `@element-plus/icons-vue`（内联 SVG 组件）；新增页面按路由懒加载，CodeMirror 相关组件异步加载。
@@ -99,24 +99,27 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 | 层级 | 位置 | 说明 |
 | --- | --- | --- |
-| 配置与 JSON 校验 | `tests/test_config.py`、`tests/test_jsonutil.py` | 配置严格校验、重复键/NaN/深度/规范序列化 |
+| 配置与 JSON 校验 | `tests/test_config.py`、`tests/test_jsonutil.py` | 配置严格校验（含 `[branding]` 名称/描述长度与非法值）、重复键/NaN/深度/规范序列化 |
 | 冲突矩阵 | `tests/test_conflict_matrix.py` | 协议 6.6 全表、幂等重放、校验错误、payload 限制 |
-| 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越 |
-| 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、集合、记录 CRUD/409、版本/恢复、客户端 Token、备份 |
-| 存储与备份 | `tests/test_storage.py` | WAL、迁移与 pre-migrate 备份、备份白名单/清理/校验/恢复 |
+| 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越、过期 Token 401 |
+| 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、概览、集合、记录 CRUD/409、版本/恢复、客户端 Token 创建/有效期/修改/轮换/吊销/删除、`/api/branding` 与 `/api/admin/settings` 平台标识、备份 |
+| 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、排序/筛选数据、`PUT …/metadata` 原子写入与未知字段保留、路径/符号链接边界、管理台鉴权与 CSRF |
+| 存储与备份 | `tests/test_storage.py` | WAL、`0001_init.sql` + `0002_client_expiry.sql` 迁移与 `pre-migrate` 备份、备份白名单/清理/校验/恢复 |
 | 维护任务 | `tests/test_maintenance.py` | 版本/墓碑/审计/幂等/会话清理、水位线、自动备份 |
 | 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |
-| CLI 与门禁 | `tests/test_cli.py`、`tests/test_gates.py` | init/check/backup/restore/create-token/serve 锁定参数；AST 扫描、发布扫描、build_release + runtime_gate |
-| 管理台单元测试 | `frontend/admin/src/__tests__/*.spec.ts` | Vitest + jsdom：`apiFetch`/错误归一化/CSRF/401 处理、格式化与 JSON 工具、各资源 API 模块、Pinia 会话与 UI 偏好 |
-| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/轮换/吊销、备份创建与下载、只读设置、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
+| CLI 与门禁 | `tests/test_cli.py`、`tests/test_gates.py` | init/check/backup/restore/create-token（含 `--expires-in-days`）/serve 锁定参数；AST 扫描、发布扫描、build_release + runtime_gate |
+| 管理台单元测试 | `frontend/admin/src/__tests__/*.spec.ts` | Vitest + jsdom：`apiFetch`/错误归一化/CSRF/401 处理、格式化与 JSON 工具、各资源 API 模块（含应用元数据/品牌/Token 有效期与删除）、Pinia 会话、平台标识与 UI 偏好 |
+| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、概览、托管应用菜单/搜索/概览入口、元数据生成器（20 色 2×10 预设色板与下载）、元数据编辑预填/保存持久化、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份创建与下载、只读设置、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
 | SDK | `frontend/sync-sdk/tests/` | 适配器（IndexedDB/localStorage/chromeStorage/memory）、状态工具与 SHA-256、扩展触发封装、真实后端集成（冲突/合并/幂等/离线/重同步/持久化） |
 
 ## 5. 新增 SQL 迁移
 
-1. 在 `server/dataroost/storage/migrations/` 新建 `0002_<name>.sql`（编号必须与现有最新版本连续，通过 `list_migrations()` 校验）。
+当前迁移为 `0001_init.sql`（基础 schema）与 `0002_client_expiry.sql`（`clients.expires_at`）；后续新增迁移：
+
+1. 在 `server/dataroost/storage/migrations/` 新建下一个连续编号文件，例如 `0003_<name>.sql`（编号必须与现有最新版本连续，通过 `list_migrations()` 校验）。
 2. 不要在迁移里使用 `executescript` 语义之外的不可回滚语句；迁移执行器会在单个 `BEGIN IMMEDIATE` 事务中逐条执行语句并更新 `PRAGMA user_version`。
 3. 已有非空数据库迁移前会自动生成 `pre-migrate-*` 备份；在 `tests/test_storage.py` 中补充升级路径测试（参考现有测试中 monkeypatch `MIGRATIONS_DIR` 的方式）。
-4. 更新 `docs/protocol.md` / `docs/architecture.md` 与 `CHANGELOG.md`。
+4. 更新 `docs/protocol.md` / `docs/architecture.md` / `docs/runbook.md` 与 `CHANGELOG.md`。
 
 ## 6. 发布流程
 
@@ -128,7 +131,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 ## 7. 调试技巧
 
-- 管理 API 调试可先 `POST /api/admin/login` 保存 Cookie 与 `csrf_token`，写请求带 `X-CSRF-Token`。CLI `dataroost create-token` 可快速生成同步 API Token。
+- 管理 API 调试可先 `POST /api/admin/login` 保存 Cookie 与 `csrf_token`，写请求带 `X-CSRF-Token`。CLI `dataroost create-token` 可快速生成同步 API Token（`--expires-in-days N` 可设置有效期）。
 - 请求日志带 `X-Request-ID` 响应头与日志中的 `request_id`，便于对照 `logs/dataroost.log`。
 - SDK 集成测试失败时打印的测试服务日志由 `startTestServer` 收集；可临时在测试中调用 `server.logs()`。
 - 管理台构建产物异常时运行 `python3.12 -B tools/scan_release.py --root server/dataroost`（先确保没有 `__pycache__`，或直接用 `build_release.py` 检查完整发布目录）。

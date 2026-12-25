@@ -14,17 +14,18 @@
 - **客户端 Token 有效期与删除**：`clients.expires_at`（schema `0002_client_expiry.sql`）；创建/CLI 支持设置有效期（`expires_at` / `--expires-in-days`），管理台支持预设或自定义到期时间并在列表中修改；过期 Token 返回 401、不可轮换、可在调整有效期后恢复使用；已吊销客户端支持永久删除（`DELETE /api/admin/clients/{id}`，未吊销 409）；概览活跃数排除过期客户端；客户端列表展示状态（正常/已过期/已吊销）与有效期。
 - **可配置平台标识**：新增 `[branding]` 配置段（`name` ≤ 32 字符、`description` ≤ 80 字符，默认 `DataRoost` / `本地数据中枢`），管理台登录页、侧边栏、浏览器标题与只读设置页同步展示；新增公开只读接口 `GET /api/branding`，`/api/admin/settings` 增加 `branding` 字段。
 - **后端服务（纯 Python：标准库 + starlette 1.10 + uvicorn 0.58）**
-  - CLI：`init`（`--password-stdin` / `--reset-password`）、`serve`（`--host` / `--port`）、`backup`、`restore`（`--yes`）、`check`、`create-token`、`version`；全局 `--config` / `--data-dir`。
-  - 严格 TOML 配置校验（未知配置项拒绝、CORS 拒绝 `*`、TLS 证书/私钥成对校验、保留期约束等）。
-  - SQLite WAL 单文件存储、`PRAGMA user_version` 迁移（`0001_init.sql`）、迁移前自动 `pre-migrate-*` 备份、`Connection.backup()` 一致性备份、`pre-restore-*` 安全副本、WAL/SHM 清理。
-  - 集合（`kv` / `doc`，模式不可变）、记录、版本历史、墓碑、全局 `seq`、`record_versions`、幂等 `mutations`、客户端 Token（SHA-256 存储）、scrypt 管理员密码、管理会话。
+  - CLI：`init`（`--password-stdin` / `--reset-password`）、`serve`（`--host` / `--port`）、`backup`、`restore`（`--yes`）、`check`、`create-token`（支持 `--expires-in-days`）、`version`；全局 `--config` / `--data-dir`。
+  - 严格 TOML 配置校验（未知配置项拒绝、CORS 拒绝 `*`、TLS 证书/私钥成对校验、保留期约束、`[branding]` 名称/描述长度与控制字符校验等）。
+  - SQLite WAL 单文件存储、`PRAGMA user_version` 迁移（`0001_init.sql` + `0002_client_expiry.sql`）、迁移前自动 `pre-migrate-*` 备份、`Connection.backup()` 一致性备份、`pre-restore-*` 安全副本、WAL/SHM 清理。
+  - 集合（`kv` / `doc`，模式不可变）、记录、版本历史、墓碑、全局 `seq`、`record_versions`、幂等 `mutations`、客户端 Token（SHA-256 存储、`expires_at` 可选有效期）、scrypt 管理员密码、管理会话。
   - 同步协议 `/api/v1`：`health`、`meta`、`collections`、`PUT collections/{name}`、`changes`（固定 `until` 分页、`resync_required` 水位线）、`batch`（逐条独立事务、六种状态、冲突矩阵、幂等重放、校验错误逐条返回）。
-  - 管理 API `/api/admin`：未初始化 503 拦截、登录失败退避（5 次 / 30 秒）、会话 Cookie + CSRF、概览、集合、记录列表/详情/编辑/删除/版本/恢复、客户端 Token 创建/轮换/吊销、备份列表/创建/下载、只读设置。
+  - 公开与托管接口：`GET /api/branding`；`GET /api/admin/apps` 与 `PUT /api/admin/apps/{name}/metadata`（元数据校验、原子写入 `app.json`、保留未知字段）。
+  - 管理 API `/api/admin`：未初始化 503 拦截、登录失败退避（5 次 / 30 秒）、会话 Cookie + CSRF、概览、集合、记录列表/详情/编辑/删除/版本/恢复、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份列表/创建/下载、只读设置（含 `branding`）。
   - 安全中间件：TrustedHost、可选同步 API CORS、安全响应头、管理台 CSP、请求体大小双重检查（Content-Length + 实际读取）、请求 ID 与日志、静态资源与 `/apps/` 托管（路径穿越防护）。
   - 进程内维护任务：版本/墓碑/审计/幂等/会话清理（墓碑水位线）、24h 自动备份检查与备份轮转；RotatingFileHandler 日志（5 MiB × 5）。
   - 领域读请求/写请求全部通过 `run_in_threadpool` 执行；Uvicorn 纯运行时锁定（`asyncio` + `h11` + `ws=none` + 单 worker）。
 - **管理台（`frontend/admin/`，Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router + TanStack Query + CodeMirror 6）**
-  - 登录/未初始化提示、概览、集合管理、记录列表（URL query 同步筛选/分页）、记录详情（JSON 编辑、本地校验、稳定 `mutation_id`、409 冲突面板、diff、删除确认、墓碑恢复）、版本历史（分页、并排 diff、单版本查看、恢复）、客户端与 Token（一次性明文展示/复制/轮换/吊销/集合白名单）、备份（列表/创建/下载/恢复 CLI 提示）、只读设置。
+  - 登录/未初始化提示（平台标识来自 `/api/branding`）、概览（含托管应用快捷入口）、集合管理、记录列表（URL query 同步筛选/分页）、记录详情（JSON 编辑、本地校验、稳定 `mutation_id`、409 冲突面板、diff、删除确认、墓碑恢复）、版本历史（分页、并排 diff、单版本查看、恢复）、客户端与 Token（一次性明文展示/复制、有效期预设/自定义与修改、过期状态展示、轮换/吊销/删除已吊销客户端、集合白名单）、备份（列表/创建/下载/恢复 CLI 提示）、只读设置（平台标识表格与网络/目录/限制/保留期配置）。
   - 三种主题模式（浅色 / 深色 / 跟随系统，监听 `prefers-color-scheme` 并持久化偏好）、系统字体、内联 SVG 图标、无外部资源；构建产物输出到 `server/dataroost/web/admin/`。
   - 托管应用导航：侧边栏「托管应用」页与概览快捷入口自动列出 `apps/` 下包含 `index.html` 的合法应用（解析 `<title>` 与 `<meta name="description">`），支持搜索、复制地址与新标签页打开；对应 `GET /api/admin/apps`，仅管理台登录可见。
   - 托管应用元数据 `app.json`：支持 `title` / `description` / `category` / `tags` / `icon` / `accent` / `badge` / `featured` / `order`；前后端展示相应增强（分类与标签筛选、彩色图标与强调色卡片、精选标记、徽标、自定义排序），非法或部分非法字段回退并展示 `metadata_error` 提示；概览快捷入口同步展示图标、分类、精选与徽标；「托管应用」页提供「生成元数据」弹窗表单（含 JSON 实时预览、标签/排序校验、强调色颜色选择器：20 个预设颜色 2×10 排列、自定义取色与恢复自动），可一键下载 `app.json`；每个应用卡片支持「编辑元数据」预填并保存（`PUT /api/admin/apps/{name}/metadata`，原子写入 `apps/<name>/app.json`，保留已有未知字段）。
@@ -42,9 +43,9 @@
   - `tools/runtime_gate.py`：Python 版本、发布树扫描、SQLite WAL + backup、scrypt、ssl、最小 Starlette + Uvicorn 锁定服务 HTTP 实测、运行期模块追踪（非标准库模块必须来自 `.py`，禁止加速器/原生模块）、可写报告。
   - `tools/build_release.py`：组装纯文本发布目录、权限归一、自动扫描、生成可复现 `.tar.gz` 并解包复检。
 - **测试与工程化**
-  - pytest：配置、JSON 校验、冲突矩阵全表、同步 API、管理 API、存储/备份/迁移、维护清理、随机多客户端模型收敛、CLI、门禁与发布扫描。
-  - Vitest：管理台工具/HTTP 层/资源 API/会话与 UI store；SDK 适配器、状态与 SHA-256、扩展封装、真实后端集成测试（冲突、首次接入、幂等丢响应、离线、失败 mutation、重同步、IndexedDB/localStorage 持久化）。
-  - Playwright E2E：真实后端 + 构建后管理台 + 托管单 HTML 示例，覆盖登录、集合/记录/冲突/版本恢复/墓碑、Token 轮换吊销、备份下载与示例应用的离线队列与冲突副本。
+  - pytest：配置（含 branding）、JSON 校验、冲突矩阵全表、同步 API（含过期 Token）、管理 API（含托管应用扫描/元数据编辑、Token 有效期/修改/删除、品牌接口与设置）、存储/备份/迁移（0001→0002）、维护清理、随机多客户端模型收敛、CLI（含 `create-token --expires-in-days`）、门禁与发布扫描。
+  - Vitest：管理台工具/HTTP 层/资源 API（含 apps/clients 新接口）/会话、平台标识与 UI store；SDK 适配器、状态与 SHA-256、扩展封装、真实后端集成测试（冲突、首次接入、幂等丢响应、离线、失败 mutation、重同步、IndexedDB/localStorage 持久化）。
+  - Playwright E2E：真实后端 + 构建后管理台 + 托管单 HTML 示例，覆盖登录/主题、概览、托管应用菜单与搜索、元数据生成器（20 色 2×10 色板与 JSON 下载）与在线编辑保存、集合/记录/冲突/版本恢复/墓碑、Token 有效期/修改/轮换/吊销/删除、备份下载、只读设置与示例应用的离线队列与冲突副本。
   - 开源工程文件：README、CONTRIBUTING、SECURITY、CODE_OF_CONDUCT、CHANGELOG、MIT LICENSE、Issue/PR 模板、GitHub Actions CI、示例配置。
 
 ### Known limitations
@@ -52,6 +53,7 @@
 - 真实统信 UOS 实机验收与浏览器/扩展 API 实测需按 `docs/runbook.md` 在目标机器上执行并留存报告（开发环境已通过全部自动化测试、发布扫描与 `runtime_gate.py`）。
 - 单进程单用户模型；不提供在线恢复、多租户/RBAC、大文件、CRDT、全文检索、运行期加密。
 - 管理台与 `/apps/` 同源，`/apps/` 仅应放置可信自有 HTML 应用。
-- 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）。
+- 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
+- 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
 [0.1.0]: https://github.com/dataroost/dataroost/releases/tag/v0.1.0

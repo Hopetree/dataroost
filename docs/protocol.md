@@ -37,14 +37,16 @@
 | --- | --- | --- |
 | `invalid_request` | 400 / 415 | 字段缺失、类型错误、查询参数非法、`Content-Type` 非 JSON |
 | `invalid_json` | 400 | JSON 语法错误、重复键、NaN/Infinity、深度或 Unicode 非法 |
-| `unauthorized` | 401 | 缺少/无效/吊销的 Token，未登录或会话过期，密码错误 |
+| `unauthorized` | 401 | 缺少/无效/吊销/过期的 Token，未登录或会话过期，密码错误 |
 | `forbidden` | 403 | 集合白名单不允许（不泄露集合是否存在）、CSRF 校验失败 |
 | `not_found` | 404 | 集合、记录、版本、备份或客户端不存在 |
 | `method_not_allowed` | 405 | 路由存在但方法不允许 |
 | `collection_mode_mismatch` | 409 | 集合已存在且模式不同（模式创建后不可修改） |
 | `collection_exists` | 409 | 管理台创建集合时名称已存在 |
 | `rev_mismatch` | 409 | 管理端乐观锁失败，响应顶层附带 `current` |
-| `client_revoked` | 409 | 对已吊销客户端执行轮换 |
+| `client_revoked` | 409 | 对已吊销客户端执行轮换或修改有效期 |
+| `client_expired` | 409 | 对已过期客户端执行 Token 轮换（需先调整有效期） |
+| `client_not_revoked` | 409 | 删除尚未吊销的客户端（需先吊销） |
 | `payload_too_large` | 413 | 请求体或 payload 超过大小上限（批量单条超限时返回该条 `error`，HTTP 仍为 200） |
 | `rate_limited` | 429 | 管理员登录失败次数过多，响应头 `Retry-After` |
 | `not_initialized` | 503 | 管理员尚未初始化（所有 `/api/admin/*`） |
