@@ -169,7 +169,7 @@ const navItems: NavItem[] = [
   },
   {
     name: 'clients',
-    label: '客户端与 Token',
+    label: '客户端',
     icon: Key,
     to: { name: 'clients' },
     prefix: '/clients',
@@ -209,7 +209,7 @@ const pageTitle = computed(() => {
     records: `记录列表${route.params.name ? ` · ${String(route.params.name)}` : ''}`,
     'record-detail': '记录详情',
     'record-versions': '版本历史',
-    clients: '客户端与 Token',
+    clients: '客户端',
     backups: '备份',
     settings: '设置',
     'not-found': '页面不存在',

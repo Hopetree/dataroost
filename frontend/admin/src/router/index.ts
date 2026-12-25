@@ -60,7 +60,7 @@ const routes: RouteRecordRaw[] = [
         path: 'clients',
         name: 'clients',
         component: () => import('@/views/ClientsView.vue'),
-        meta: { title: '客户端与 Token' },
+        meta: { title: '客户端' },
       },
       {
         path: 'backups',

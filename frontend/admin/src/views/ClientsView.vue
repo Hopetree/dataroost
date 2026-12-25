@@ -2,7 +2,7 @@
   <div class="page">
     <div class="page-heading">
       <div>
-        <h1>客户端与 Token</h1>
+        <h1>客户端</h1>
         <p>每个浏览器扩展、单 HTML 应用或其他接入方使用独立 Token，并按需限制可访问的集合白名单。</p>
       </div>
       <div class="page-actions">

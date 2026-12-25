@@ -360,7 +360,7 @@ test('客户端 Token、备份与只读设置', async ({ page }) => {
   const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
   await loginViaApi(request)
   await page.goto('/admin/clients')
-  await expect(mainHeading('客户端与 Token')).toBeVisible()
+  await expect(mainHeading('客户端')).toBeVisible()
 
   await page.getByRole('button', { name: '新建客户端' }).first().click()
   const createDialog = page.getByRole('dialog', { name: '新建客户端' })

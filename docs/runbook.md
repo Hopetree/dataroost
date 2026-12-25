@@ -223,7 +223,7 @@ python3.12 -B -m dataroost serve
 
 ## 9. 接入应用与扩展
 
-- 管理台「客户端与 Token」为每个扩展/应用创建独立 Token，建议按需设置集合白名单与有效期；过期或吊销的 Token 无法调用同步 API，已吊销客户端可在列表中永久删除。
+- 管理台「客户端」为每个扩展/应用创建独立 Token，建议按需设置集合白名单与有效期；过期或吊销的 Token 无法调用同步 API，已吊销客户端可在列表中永久删除。
 - **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
   - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8654/apps/<name>/` 访问；
@@ -255,7 +255,7 @@ python3.12 -B -m dataroost serve
 | 客户端同步收到 `resync_required` | 墓碑已过保留期被清理或服务端从备份恢复导致游标失效；SDK 会自动全量重同步，本地未推送修改会保留为冲突副本，无需手工干预。检查 `tombstone_retention_days` 是否过短 |
 | 推送结果 `payload_too_large` | 单条 payload 规范化后超过 `max_payload_bytes`（默认 256 KiB）；SDK 会将其标记为失败并停止自动重试，拆分/压缩数据后重新编辑该记录即可替换失败项 |
 | 客户端 `strategy_required` | 本地与服务器都已有数据；必须在接入 UI 中显式选择 `merge` 或 `server-wins` |
-| 同步 API 返回 401 且提示“访问令牌已过期” | 客户端 Token 已超过 `expires_at`；在管理台「客户端与 Token」点击「有效期」延长或改为永不过期，或吊销后删除并新建客户端 |
+| 同步 API 返回 401 且提示“访问令牌已过期” | 客户端 Token 已超过 `expires_at`；在管理台「客户端」点击「有效期」延长或改为永不过期，或吊销后删除并新建客户端 |
 | 管理台 409 `client_expired` / `client_not_revoked` | 过期客户端不能轮换 Token，需先修改有效期；未吊销客户端不能删除，请先吊销再删除 |
 | 配置文件报 `branding.name` / `branding.description` 错误 | `name` ≤ 32 字符、`description` ≤ 80 字符，须为非空单行文本且不能包含控制字符 |
 | 首次接入后出现 `~conflict~` 记录 | `doc` 集合两侧都有不同修改时按协议生成冲突副本，属预期行为；核对内容后可在管理台删除不需要的副本 |

@@ -10,6 +10,10 @@
 
 - **部署模板**：新增 `Dockerfile`、`.dockerignore`、`docker-compose.yml`、`deploy/docker/config/config.toml.example`（Python 3.12 slim、非 root 用户 UID 10001、配置只读挂载、数据卷 `dataroost-data`、内置 `/api/v1/health` 健康检查与容器加固项）；新增 systemd 系统服务单元 `deploy/systemd/dataroost.service` 与配置模板 `deploy/systemd/config.example.toml`（专用 `dataroost` 用户、`StateDirectory`/`ConfigurationDirectory`、`ProtectSystem=strict` 等加固）；新增 `docs/deployment.md`（发布包内 `DEPLOYMENT.md`），发布包同步附带 `deploy/systemd/`。
 
+### Changed
+
+- 管理台侧边栏、页面标题与文档中的「客户端与 Token」统一更名为「客户端」。
+
 ## [0.1.0] - 2026-12-25
 
 首个公开版本：本地 JSON 数据同步服务 + 管理台 + 无框架同步 SDK + 运行环境门禁。
