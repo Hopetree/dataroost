@@ -140,6 +140,8 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
         (REPO_ROOT / "CHANGELOG.md", release_dir / "CHANGELOG.md"),
         (REPO_ROOT / "docs" / "runbook.md", release_dir / "RUNBOOK.md"),
         (REPO_ROOT / "docs" / "protocol.md", release_dir / "PROTOCOL.md"),
+        (REPO_ROOT / "docs" / "integration-extension.md", release_dir / "INTEGRATION_EXTENSION.md"),
+        (REPO_ROOT / "docs" / "integration-html.md", release_dir / "INTEGRATION_HTML.md"),
         (REPO_ROOT / "LICENSE", release_dir / "LICENSE.txt"),
     ]
     for source, target in single_files:
@@ -162,6 +164,8 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
         "README.md",
         "LICENSE.txt",
         "PROTOCOL.md",
+        "INTEGRATION_EXTENSION.md",
+        "INTEGRATION_HTML.md",
     ]
     for relative in required:
         if not (release_dir / relative).is_file():

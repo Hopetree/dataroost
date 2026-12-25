@@ -1,5 +1,7 @@
 # Roost Todo — DataRoost 单 HTML 示例
 
+> 通用接入说明、SDK 用法、托管与 CORS 配置见 [单 HTML 应用对接指南](../../../docs/integration-html.md)。
+
 一个无构建步骤、无外部资源的单 HTML 待办应用，演示通过 DataRoost 同步 SDK 实现离线可用与双向同步。
 
 ## 运行

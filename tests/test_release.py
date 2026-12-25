@@ -52,6 +52,8 @@ def test_build_release_archive_and_scan(tmp_path):
         "README.md",
         "RUNBOOK.md",
         "PROTOCOL.md",
+        "INTEGRATION_EXTENSION.md",
+        "INTEGRATION_HTML.md",
         "CHANGELOG.md",
         "LICENSE.txt",
     ):

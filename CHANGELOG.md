@@ -27,6 +27,9 @@
 - **同步 SDK（`frontend/sync-sdk/`，无框架 TypeScript，ESM + IIFE）**
   - `createClient`、`collection`（`initialize` / `sync` / `put` / `delete` / `get` / `list` / `stats` / `subscribe`）、`sync()` 多集合同步、冲突副本、首次接入策略（`merge` / `server-wins` / `strategy_required`）、`resync_required` 完整重同步、幂等传输重试与退避、协议版本检查、`X-Dataroost-SDK` 头。
   - 适配器：IndexedDB（单事务四对象仓库）、localStorage（单 key）、`chrome.storage.local`（单保留 key，callback/promise 双兼容）、memory；`createSyncedStorage` KV 门面（短 key `k_+base64url`、超长 key `h_+sha256` 透明编码）；`createExtensionSync` 扩展触发封装（安装/启动、`storage.onChanged` 防抖、`alarms`、手动同步、并发去重）。
+- **对接文档**
+  - `docs/integration-extension.md`（发布包 `INTEGRATION_EXTENSION.md`）：浏览器扩展对接指南（服务端准备、manifest/权限、SDK 打包、Service Worker 接入、KV/doc 用法、定时同步、首次接入策略、错误处理与验证清单）。
+  - `docs/integration-html.md`（发布包 `INTEGRATION_HTML.md`）：单 HTML 应用对接指南（`/apps/` 同源托管与自有来源 CORS、SDK 引入、IndexedDB 适配器、KV/doc 用法、首次接入策略、本地优先同步、验证清单与安全边界）。
 - **示例**
   - `frontend/examples/single-html/index.html`：Roost Todo 单 HTML 待办应用（IndexedDB、离线队列、首次接入策略选择、冲突提示、自动/手动同步）。
   - `frontend/examples/single-extension/`：唯一的 MV3 浏览器扩展示例（弹出显示页 + 管理页：全部配置、初始化策略、定时同步间隔、KV 数据管理；`chrome.alarms` 定时同步并维护 `syncCount` / `lastTimerTick` 心跳，用于验证定时同步）。

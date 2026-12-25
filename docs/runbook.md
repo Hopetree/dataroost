@@ -209,13 +209,15 @@ python3.12 -B -m dataroost serve
 ## 9. 接入应用与扩展
 
 - 管理台「客户端与 Token」为每个扩展/应用创建独立 Token，建议按需设置集合白名单。
+- **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
   - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8654/apps/<name>/` 访问；
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
   - 示例：`examples/single-html/index.html`（Roost Todo）复制为 `apps/todo/index.html`。
+  - 自有来源部署（非 `/apps/`）需在 `server.cors_allowed_origins` 配置确切来源，且不要用 `file://` 直接调用同步 API。
 - **自有浏览器扩展**：
   - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/single-extension/`，构建脚本会复制到 `vendor/`）；
-  - 使用 `adapters.chromeStorage` + `createSyncedStorage`（KV 门面）+ `createExtensionSync`；
+  - 使用 `adapters.chromeStorage` + `createSyncedStorage`（KV 门面）+ `createExtensionSync` 或顶层注册的 `chrome.alarms` 监听；
   - `host_permissions` 只申请实际 DataRoost 地址（默认 `http://127.0.0.1:8654/*`），不申请无关站点权限；
   - Token 由用户在扩展选项页填写并保存在 `chrome.storage.local`；
   - 首次接入如本地与服务器都有数据，选项页必须让用户显式选择「合并」或「以服务器为准」，不静默覆盖。

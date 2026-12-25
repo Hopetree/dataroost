@@ -247,6 +247,7 @@ controller.start()
 
 ## 单 HTML 应用与浏览器扩展
 
+- **对接文档**：[浏览器扩展对接指南](docs/integration-extension.md) · [单 HTML 应用对接指南](docs/integration-html.md)
 - **单 HTML 示例**：`frontend/examples/single-html/index.html`（Roost Todo，doc 模式 `demo.todo`，离线队列、手动同步、首次接入策略选择、冲突提示）。复制到数据目录即可同源访问：
 
   ```bash
@@ -303,7 +304,7 @@ dataroost/
 │       └── single-extension/    # MV3 浏览器扩展示例（显示页 + 管理页 + 定时同步）
 ├── tools/                       # runtime_gate.py / scan_release.py / build_release.py
 ├── tests/                       # pytest 单元、集成、模型收敛、CLI、门禁测试
-├── docs/                        # protocol.md / runbook.md / architecture.md / development.md
+├── docs/                        # protocol.md / runbook.md / architecture.md / integration-*.md 等
 ├── scripts/                     # build_frontend.sh / test_all.sh
 ├── pyproject.toml               # 开发期元数据（运行环境不依赖安装）
 ├── config.example.toml
@@ -340,11 +341,13 @@ SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并
 
 - [docs/architecture.md](docs/architecture.md) — 架构、数据模型、门禁、安全模型与设计取舍
 - [docs/protocol.md](docs/protocol.md) — 同步协议、冲突矩阵、管理 API 契约、错误码
+- [docs/integration-extension.md](docs/integration-extension.md) — 浏览器扩展对接指南（Service Worker、SDK、定时同步、初始化策略、错误处理）
+- [docs/integration-html.md](docs/integration-html.md) — 单 HTML 应用对接指南（`/apps/` 托管、CORS、SDK、本地优先同步、初始化策略）
 - [docs/runbook.md](docs/runbook.md) — 安装、启动、UOS 验收、备份恢复、局域网/TLS、排障
 - [docs/development.md](docs/development.md) — 开发环境、测试、构建、发布流程
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 - [SECURITY.md](SECURITY.md) — 安全模型与漏洞报告方式
-- 发布包内附带：`README.md`、`RUNBOOK.md`、`PROTOCOL.md`、`CHANGELOG.md`、`LICENSE.txt`、`config.example.toml`
+- 发布包内附带：`README.md`、`RUNBOOK.md`、`PROTOCOL.md`、`INTEGRATION_EXTENSION.md`、`INTEGRATION_HTML.md`、`CHANGELOG.md`、`LICENSE.txt`、`config.example.toml`
 
 ## 非目标
 
