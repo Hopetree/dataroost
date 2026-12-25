@@ -26,6 +26,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '概览' },
       },
       {
+        path: 'apps',
+        name: 'apps',
+        component: () => import('@/views/HostedAppsView.vue'),
+        meta: { title: '托管应用' },
+      },
+      {
         path: 'collections',
         name: 'collections',
         component: () => import('@/views/CollectionsView.vue'),

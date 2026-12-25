@@ -212,6 +212,7 @@ python3.12 -B -m dataroost serve
 - **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
   - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8654/apps/<name>/` 访问；
+  - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中（标题/描述读取页面 `<title>` 与 `<meta name="description">`）；
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
   - 示例：`examples/single-html/index.html`（Roost Todo）复制为 `apps/todo/index.html`。
   - 自有来源部署（非 `/apps/`）需在 `server.cors_allowed_origins` 配置确切来源，且不要用 `file://` 直接调用同步 API。

@@ -153,7 +153,8 @@ admin_session_ttl_hours = 24
 管理台位于 `/admin/`，由后端同源托管（静态产物在 `server/dataroost/web/admin/`），无需 CORS。页面清单：
 
 - **登录 / 未初始化提示**：表单登录；后端返回 `not_initialized` 时提示执行 `python3.12 -B -m dataroost init`。
-- **概览**：服务版本、数据库大小、集合/记录/墓碑/客户端数量、`head`、运行时长、最近备份。
+- **概览**：服务版本、数据库大小、集合/记录/墓碑/客户端数量、`head`、运行时长、最近备份、托管应用快捷入口。
+- **托管应用**：自动扫描数据目录 `apps/` 下包含 `index.html` 的合法应用目录，展示标题（解析页面 `<title>`）与描述（`<meta name="description">`），支持搜索、复制访问地址、新标签页打开。
 - **集合管理**：列表、新建集合（名称 / 模式 / schema_version）、修改 schema_version（模式不可改）。
 - **记录列表**：ID 前缀搜索、墓碑筛选（隐藏 / 包含 / 仅看）、分页；筛选与分页同步到 URL query。
 - **记录详情**：CodeMirror 6 JSON 编辑与本地校验；稳定 `mutation_id` 防重复提交；409 时显示「已变更」并提供加载最新、并排 diff、基于最新版本重新保存；删除二次确认；墓碑可显式恢复为存活记录。

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { listHostedApps } from '@/api/apps'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
 import { createClient, listClients, revokeClient, rotateClient } from '@/api/clients'
 import { createCollection, listCollections, updateSchemaVersion } from '@/api/collections'
@@ -108,5 +109,22 @@ describe('resource API modules', () => {
     expect(backupDownloadUrl('dataroost-20261225T080000Z.db')).toBe(
       '/api/admin/backups/dataroost-20261225T080000Z.db',
     )
+
+    fetchMock.mockResolvedValueOnce(
+      ok({
+        apps: [
+          {
+            name: 'todo',
+            title: 'Roost Todo',
+            description: '示例',
+            url: '/apps/todo/',
+            updated_at: '2026-12-25T08:00:00.000Z',
+          },
+        ],
+      }),
+    )
+    const apps = await listHostedApps()
+    expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0]).toBe('/api/admin/apps')
+    expect(apps.apps[0]?.name).toBe('todo')
   })
 })

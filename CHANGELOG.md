@@ -24,6 +24,7 @@
 - **管理台（`frontend/admin/`，Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router + TanStack Query + CodeMirror 6）**
   - 登录/未初始化提示、概览、集合管理、记录列表（URL query 同步筛选/分页）、记录详情（JSON 编辑、本地校验、稳定 `mutation_id`、409 冲突面板、diff、删除确认、墓碑恢复）、版本历史（分页、并排 diff、单版本查看、恢复）、客户端与 Token（一次性明文展示/复制/轮换/吊销/集合白名单）、备份（列表/创建/下载/恢复 CLI 提示）、只读设置。
   - 三种主题模式（浅色 / 深色 / 跟随系统，监听 `prefers-color-scheme` 并持久化偏好）、系统字体、内联 SVG 图标、无外部资源；构建产物输出到 `server/dataroost/web/admin/`。
+  - 托管应用导航：侧边栏「托管应用」页与概览快捷入口自动列出 `apps/` 下包含 `index.html` 的合法应用（解析 `<title>` 与 `<meta name="description">`），支持搜索、复制地址与新标签页打开；对应 `GET /api/admin/apps`，仅管理台登录可见。
 - **同步 SDK（`frontend/sync-sdk/`，无框架 TypeScript，ESM + IIFE）**
   - `createClient`、`collection`（`initialize` / `sync` / `put` / `delete` / `get` / `list` / `stats` / `subscribe`）、`sync()` 多集合同步、冲突副本、首次接入策略（`merge` / `server-wins` / `strategy_required`）、`resync_required` 完整重同步、幂等传输重试与退避、协议版本检查、`X-Dataroost-SDK` 头。
   - 适配器：IndexedDB（单事务四对象仓库）、localStorage（单 key）、`chrome.storage.local`（单保留 key，callback/promise 双兼容）、memory；`createSyncedStorage` KV 门面（短 key `k_+base64url`、超长 key `h_+sha256` 透明编码）；`createExtensionSync` 扩展触发封装（安装/启动、`storage.onChanged` 防抖、`alarms`、手动同步、并发去重）。

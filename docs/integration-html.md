@@ -26,6 +26,7 @@ cp myapp.html ~/.local/share/dataroost/apps/myapp/index.html
 - 直接通过 `/sdk/dataroost-sync.iife.js` 或 `/sdk/dataroost-sync.esm.js` 加载同源 SDK；
 - `createClient({ baseUrl: '' })` 即当前服务，无需配置 CORS；
 - 页面无需任何外部 CDN/远程资源，离线缓存也更容易；
+- **自动进入管理台导航**：放到 `apps/<name>/index.html` 后，管理台「托管应用」页与「概览」页会自动列出入口，无需注册；标题取自页面 `<title>`，描述取自 `<meta name="description" content="...">`（缺失时标题回退为目录名、描述显示为暂无）；
 - **安全边界**：`/apps/` 与管理台 `/admin/` 同源，只应托管你完全信任的自有页面，不要放置第三方 HTML 或用户上传的任意 HTML。
 
 ### 方式 B：部署在自己的 HTTP 来源

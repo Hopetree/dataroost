@@ -112,6 +112,18 @@ export interface OverviewData {
   instance_id: string
 }
 
+export interface HostedAppInfo {
+  name: string
+  title: string
+  description: string
+  url: string
+  updated_at: string
+}
+
+export interface HostedAppListResponse {
+  apps: HostedAppInfo[]
+}
+
 export interface SettingsData {
   server: {
     host: string

@@ -391,6 +391,7 @@ meta = { editSeq }
 | --- | --- | --- |
 | `GET` | `/api/admin/overview` | 服务/数据库/集合/记录/墓碑/客户端/head/水位线/备份/uptime |
 | `GET` | `/api/admin/settings` | 只读生效配置（`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
+| `GET` | `/api/admin/apps` | 托管应用列表 `{apps:[{name,title,description,url,updated_at}]}`：扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接；`title`/`description` 分别取自页面 `<title>` 与 `<meta name="description">`，无标题回退为目录名） |
 | `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`last_change_at`） |
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |
 | `PATCH` | `/api/admin/collections/{name}` | 仅允许 `{schema_version}`；携带 `mode` 或未知字段 → 400；返回 `{collection}` |

@@ -28,6 +28,7 @@ from ..domain.collections import (
     update_schema_version,
 )
 from ..domain.errors import DomainError, bad_request, not_found
+from ..domain.hosted_apps import list_hosted_apps
 from ..domain.records import (
     ADMIN_ACTOR,
     admin_delete_record,
@@ -221,6 +222,18 @@ async def get_settings(request: Request) -> JSONResponse:
     ctx = _ctx(request)
     await require_admin(request)
     return json_response({"settings": public_config(ctx.config)})
+
+
+# ---------------------------------------------------------------------------
+# hosted apps
+# ---------------------------------------------------------------------------
+
+
+async def admin_list_hosted_apps(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    apps = await run_in_threadpool(list_hosted_apps, ctx.config.paths.apps_dir)
+    return json_response({"apps": apps})
 
 
 # ---------------------------------------------------------------------------
@@ -552,6 +565,7 @@ def admin_routes() -> list[Route]:
         Route("/api/admin/logout", logout, methods=["POST"]),
         Route("/api/admin/overview", overview, methods=["GET"]),
         Route("/api/admin/settings", get_settings, methods=["GET"]),
+        Route("/api/admin/apps", admin_list_hosted_apps, methods=["GET"]),
         Route("/api/admin/collections", admin_list_collections, methods=["GET"]),
         Route("/api/admin/collections", admin_create_collection, methods=["POST"]),
         Route("/api/admin/collections/{name}", admin_patch_collection, methods=["PATCH"]),

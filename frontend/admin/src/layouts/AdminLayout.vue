@@ -119,6 +119,7 @@ import {
   Download,
   Expand,
   Fold,
+  Grid,
   Key,
   Monitor,
   Moon,
@@ -152,6 +153,7 @@ const appVersion = __APP_VERSION__
 
 const navItems: NavItem[] = [
   { name: 'overview', label: '概览', icon: Odometer, to: { name: 'overview' } },
+  { name: 'apps', label: '托管应用', icon: Grid, to: { name: 'apps' }, prefix: '/apps' },
   {
     name: 'collections',
     label: '集合管理',
@@ -196,6 +198,7 @@ function handleThemeCommand(command: string | number | object): void {
 const pageTitle = computed(() => {
   const map: Record<string, string> = {
     overview: '概览',
+    apps: '托管应用',
     collections: '集合管理',
     records: `记录列表${route.params.name ? ` · ${String(route.params.name)}` : ''}`,
     'record-detail': '记录详情',

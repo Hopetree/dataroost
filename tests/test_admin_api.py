@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 
@@ -14,6 +15,7 @@ def test_admin_api_returns_not_initialized_before_init(make_env):
         ("GET", "/api/admin/overview", None),
         ("GET", "/api/admin/collections", None),
         ("GET", "/api/admin/settings", None),
+        ("GET", "/api/admin/apps", None),
         ("GET", "/api/admin/unknown", None),
     ]:
         response = env.client.request(method, path, json=body)
@@ -148,6 +150,61 @@ def test_overview_and_settings(env):
     assert settings_data["server"]["host"] == "127.0.0.1"
     assert "password" not in str(settings_data).lower()
     assert "token" not in str(settings_data).lower()
+
+
+def test_hosted_apps_listing_filters_and_metadata(env, tmp_path):
+    assert env.client.get("/api/admin/apps").status_code == 401
+    headers = env.admin_client()
+
+    apps_dir = env.config.paths.apps_dir
+    todo = apps_dir / "todo"
+    todo.mkdir()
+    index = todo / "index.html"
+    index.write_text(
+        '<!doctype html><html><head>'
+        "<title>  Roost &amp; Todo  </title>"
+        '<meta content="待办 &amp; 清单" name="Description">'
+        "</head><body>todo</body></html>",
+        encoding="utf-8",
+    )
+    os.utime(index, (1_700_000_000, 1_700_000_000))
+
+    plain = apps_dir / "plain.app"
+    plain.mkdir()
+    (plain / "index.html").write_text("<html><body>no head</body></html>", encoding="utf-8")
+
+    (apps_dir / "no-index").mkdir()
+    (apps_dir / "no-index" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    bad = apps_dir / "BadName"
+    bad.mkdir()
+    (bad / "index.html").write_text("<title>bad</title>", encoding="utf-8")
+    hidden = apps_dir / ".hidden"
+    hidden.mkdir()
+    (hidden / "index.html").write_text("<title>hidden</title>", encoding="utf-8")
+    (apps_dir / "notdir").write_text("file", encoding="utf-8")
+
+    outside = tmp_path / "outside-app"
+    outside.mkdir()
+    (outside / "index.html").write_text("<title>outside</title>", encoding="utf-8")
+    try:
+        (apps_dir / "escape").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pass
+
+    response = env.client.get("/api/admin/apps", headers=headers)
+    assert response.status_code == 200
+    apps = response.json()["apps"]
+    assert [app["name"] for app in apps] == ["plain.app", "todo"]
+    assert apps[0]["title"] == "plain.app"
+    assert apps[0]["description"] == ""
+    assert apps[1] == {
+        "name": "todo",
+        "title": "Roost & Todo",
+        "description": "待办 & 清单",
+        "url": "/apps/todo/",
+        "updated_at": "2023-11-14T22:13:20.000Z",
+    }
+    assert str(apps_dir) not in response.text
 
 
 def test_collections_admin_create_patch_and_stats(env):

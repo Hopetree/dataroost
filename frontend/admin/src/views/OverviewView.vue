@@ -108,6 +108,47 @@
             </div>
           </div>
         </section>
+
+        <section class="panel hosted-panel">
+          <div class="panel-header">
+            <h2>
+              托管应用
+              <span class="muted hosted-count">共 {{ hostedApps.length }} 个</span>
+            </h2>
+            <el-button text type="primary" size="small" @click="$router.push({ name: 'apps' })">
+              全部应用
+              <el-icon><ArrowRight /></el-icon>
+            </el-button>
+          </div>
+          <div class="panel-body">
+            <div v-if="hostedError" class="empty-block compact">
+              加载托管应用失败：{{ errorMessage(hostedError) }}
+            </div>
+            <div v-else-if="!hostedAppsData" class="empty-block compact">
+              正在加载托管应用…
+            </div>
+            <div v-else-if="hostedApps.length === 0" class="empty-block compact">
+              还没有托管应用。把单 HTML 页面放到数据目录的
+              <code>apps/&lt;name&gt;/index.html</code> 即可自动出现。
+            </div>
+            <div v-else class="hosted-links">
+              <a
+                v-for="app in hostedApps.slice(0, 6)"
+                :key="app.name"
+                class="hosted-link"
+                :href="app.url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span class="hosted-link-title">{{ app.title }}</span>
+                <span class="hosted-link-name mono">{{ app.url }}</span>
+              </a>
+              <span v-if="hostedApps.length > 6" class="muted hosted-more">
+                还有 {{ hostedApps.length - 6 }} 个，点击「全部应用」查看
+              </span>
+            </div>
+          </div>
+        </section>
       </div>
     </template>
   </div>
@@ -130,6 +171,7 @@ import {
 import { useQuery } from '@tanstack/vue-query'
 import { computed, type Component } from 'vue'
 import { getOverview } from '@/api/admin'
+import { listHostedApps } from '@/api/apps'
 import { errorMessage } from '@/api/http'
 import { formatBytes, formatDateTime, formatDuration, formatNumber } from '@/utils/format'
 
@@ -147,6 +189,15 @@ const { data, isFetching, error, refetch } = useQuery({
   queryKey: ['overview'],
   queryFn: ({ signal }) => getOverview(signal),
 })
+
+const {
+  data: hostedAppsData,
+  error: hostedError,
+} = useQuery({
+  queryKey: ['hostedApps'],
+  queryFn: ({ signal }) => listHostedApps(signal),
+})
+const hostedApps = computed(() => hostedAppsData.value?.apps ?? [])
 
 const cards = computed<StatCard[]>(() => {
   const overview = data.value
@@ -325,6 +376,60 @@ const cards = computed<StatCard[]>(() => {
   border: 1px dashed var(--dr-border-strong);
   border-radius: 10px;
   font-size: 13px;
+}
+
+.hosted-panel {
+  grid-column: 1 / -1;
+}
+
+.hosted-count {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.hosted-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.hosted-link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dr-border);
+  border-radius: 9px;
+  background: var(--dr-surface-2);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.hosted-link:hover {
+  border-color: var(--dr-primary);
+  background: var(--dr-primary-soft);
+}
+
+.hosted-link-title {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hosted-link-name {
+  color: var(--dr-text-muted);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.hosted-more {
+  grid-column: 1 / -1;
+  font-size: 12px;
 }
 
 .error-panel {

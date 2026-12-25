@@ -75,6 +75,53 @@ test('长页面滚动时侧边栏保持固定', async ({ page }) => {
   expect(sidebarTop).toBe(0)
 })
 
+test('托管应用菜单：概览入口、列表、搜索与新标签打开', async ({ page, context }) => {
+  await loginViaApi(page.request)
+  await page.goto('/admin/')
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: '概览', exact: true }),
+  ).toBeVisible()
+
+  const overviewPanel = page.locator('.hosted-panel')
+  await expect(overviewPanel).toContainText('共 1 个')
+  await expect(overviewPanel.getByRole('link', { name: /Roost Todo/ })).toHaveAttribute(
+    'href',
+    '/apps/todo/',
+  )
+
+  await page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '托管应用' })
+    .click()
+  await expect(page).toHaveURL(/\/admin\/apps$/)
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: '托管应用', exact: true }),
+  ).toBeVisible()
+
+  const card = page.locator('.app-card')
+  await expect(card).toHaveCount(1)
+  await expect(card).toContainText('Roost Todo · DataRoost 单 HTML 示例')
+  await expect(card).toContainText('/apps/todo/')
+  await expect(card).toContainText('DataRoost 单 HTML 待办示例：离线可用与双向同步')
+
+  const search = page.getByPlaceholder('搜索名称、标题或描述')
+  await search.fill('todo')
+  await expect(card).toHaveCount(1)
+  await search.fill('不存在的应用')
+  await expect(card).toHaveCount(0)
+  await expect(page.getByText('没有匹配「不存在的应用」的托管应用。')).toBeVisible()
+  await page.getByRole('button', { name: '清空搜索' }).click()
+  await expect(card).toHaveCount(1)
+
+  const [newPage] = await Promise.all([
+    context.waitForEvent('page'),
+    card.getByRole('link', { name: /打开/ }).click(),
+  ])
+  await newPage.waitForLoadState('domcontentloaded')
+  expect(newPage.url()).toContain('/apps/todo/')
+  await newPage.close()
+})
+
 test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({ page }) => {
   const request = page.request
   const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
