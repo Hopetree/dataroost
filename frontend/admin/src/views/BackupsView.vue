@@ -50,7 +50,7 @@
             <el-tag :type="kindTagType(row.kind)" size="small" effect="light">{{ kindLabel(row.kind) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="大小" min-width="96" align="right">
+        <el-table-column label="大小" min-width="96">
           <template #default="{ row }">
             <span class="cell-nowrap">{{ formatBytes(row.size) }}</span>
           </template>

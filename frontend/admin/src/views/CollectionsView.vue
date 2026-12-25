@@ -37,15 +37,15 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="schema 版本" min-width="116" align="right">
+        <el-table-column label="schema 版本" min-width="116">
           <template #default="{ row }">
             <span class="mono">v{{ row.schema_version }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="存活记录" min-width="104" align="right">
+        <el-table-column label="存活记录" min-width="104">
           <template #default="{ row }">{{ formatNumber(row.record_count) }}</template>
         </el-table-column>
-        <el-table-column label="墓碑" min-width="84" align="right">
+        <el-table-column label="墓碑" min-width="84">
           <template #default="{ row }">
             <span :class="{ muted: row.tombstone_count === 0 }">{{ formatNumber(row.tombstone_count) }}</span>
           </template>

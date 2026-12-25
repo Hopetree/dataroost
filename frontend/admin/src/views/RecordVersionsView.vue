@@ -87,7 +87,7 @@
             />
           </template>
         </el-table-column>
-        <el-table-column label="rev" min-width="76" align="right">
+        <el-table-column label="rev" min-width="76">
           <template #default="{ row }">
             <span class="mono cell-nowrap">#{{ row.rev }}</span>
           </template>
@@ -103,7 +103,7 @@
             <span v-else class="muted">存活</span>
           </template>
         </el-table-column>
-        <el-table-column label="载荷大小" min-width="100" align="right">
+        <el-table-column label="载荷大小" min-width="100">
           <template #default="{ row }">
             <span :class="{ muted: row.deleted }" class="cell-nowrap">
               {{ row.deleted ? '—' : formatBytes(row.payload_bytes) }}

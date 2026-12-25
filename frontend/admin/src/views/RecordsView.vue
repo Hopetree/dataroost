@@ -91,10 +91,10 @@
             <el-tag v-else type="success" size="small" effect="light">存活</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="rev" min-width="76" align="right">
+        <el-table-column label="rev" min-width="76">
           <template #default="{ row }"><span class="mono cell-nowrap">#{{ row.rev }}</span></template>
         </el-table-column>
-        <el-table-column label="seq" min-width="86" align="right">
+        <el-table-column label="seq" min-width="86">
           <template #default="{ row }"><span class="mono muted cell-nowrap">#{{ row.seq }}</span></template>
         </el-table-column>
         <el-table-column label="最近更新" min-width="170">
