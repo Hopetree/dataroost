@@ -7,8 +7,8 @@
           <BrandMark :size="34" />
         </span>
         <div>
-          <h1>DataRoost</h1>
-          <p>本地 JSON 数据中枢 · 管理台</p>
+          <h1>{{ branding.name }}</h1>
+          <p>{{ branding.description }} · 管理台</p>
         </div>
       </header>
 
@@ -36,7 +36,7 @@
         type="error"
         :closable="false"
         show-icon
-        title="无法连接 DataRoost 服务"
+        :title="`无法连接 ${branding.name} 服务`"
       >
         <p class="alert-text">请确认服务已启动，并且通过当前地址访问（默认 http://127.0.0.1:8654/admin/）。</p>
         <el-button size="small" :loading="checking" @click="retryBootstrap">重试</el-button>
@@ -93,10 +93,12 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, errorMessage } from '@/api/http'
 import BrandMark from '@/components/BrandMark.vue'
+import { useBrandingStore } from '@/stores/branding'
 import { useSessionStore } from '@/stores/session'
 import { copyText } from '@/utils/clipboard'
 
 const store = useSessionStore()
+const branding = useBrandingStore()
 const route = useRoute()
 const router = useRouter()
 const password = ref('')
@@ -213,17 +215,23 @@ async function copyInitCommand(): Promise<void> {
   box-shadow: 0 14px 28px -14px rgba(8, 20, 38, 0.6);
 }
 
+.login-brand > div {
+  min-width: 0;
+}
+
 .login-brand h1 {
   margin: 0;
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .login-brand p {
   margin: 3px 0 0;
   font-size: 12.5px;
   color: var(--dr-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .login-form {

@@ -22,6 +22,27 @@
     </div>
 
     <template v-else-if="settings">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>平台标识</h2>
+          <span class="muted branding-hint">修改 config.toml 的 [branding] 段并重启服务后生效</span>
+        </div>
+        <div class="panel-body">
+          <dl class="kv-list">
+            <dt>平台名称</dt>
+            <dd>
+              {{ settings.branding.name }}
+              <span class="mono muted branding-key">branding.name</span>
+            </dd>
+            <dt>平台描述</dt>
+            <dd>
+              {{ settings.branding.description }}
+              <span class="mono muted branding-key">branding.description</span>
+            </dd>
+          </dl>
+        </div>
+      </section>
+
       <div class="settings-grid">
         <section class="panel">
           <div class="panel-header">
@@ -306,6 +327,15 @@ async function copyConfigHint(): Promise<void> {
 .value {
   font-size: 12.5px;
   font-weight: 600;
+}
+
+.branding-hint {
+  font-size: 12px;
+}
+
+.branding-key {
+  margin-left: 8px;
+  font-size: 11.5px;
 }
 
 @media (max-width: 1000px) {

@@ -26,6 +26,9 @@ def test_admin_api_returns_not_initialized_before_init(make_env):
         assert "dataroost init" in payload["error"]["message"]
 
     assert env.client.get("/api/v1/health").status_code == 200
+    branding = env.client.get("/api/branding")
+    assert branding.status_code == 200
+    assert branding.json() == {"name": "DataRoost", "description": "本地数据中枢"}
     assert env.client.get("/admin/").status_code in (200, 503)
 
 
@@ -286,6 +289,18 @@ def test_hosted_apps_listing_filters_and_metadata(env, tmp_path):
     for field in ("category", "tags", "accent", "featured", "order"):
         assert field in error
     assert str(apps_dir) not in response.text
+
+
+def test_branding_endpoint_and_settings(make_env):
+    env = make_env(branding={"name": "Acme Data", "description": "团队数据中枢"})
+    response = env.client.get("/api/branding")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"name": "Acme Data", "description": "团队数据中枢"}
+
+    headers = env.admin_client()
+    settings = env.client.get("/api/admin/settings", headers=headers).json()["settings"]
+    assert settings["branding"] == {"name": "Acme Data", "description": "团队数据中枢"}
 
 
 def test_collections_admin_create_patch_and_stats(env):

@@ -91,7 +91,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(0, 'network_error', '无法连接本地服务，请确认 DataRoost 正在运行')
+    throw new ApiError(0, 'network_error', '无法连接本地服务，请确认服务正在运行')
   }
 
   let payload: unknown = null

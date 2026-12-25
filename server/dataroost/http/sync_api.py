@@ -22,6 +22,11 @@ async def health(_: Request) -> JSONResponse:
     return json_response({"status": "ok", "version": __version__})
 
 
+async def branding(request: Request) -> JSONResponse:
+    brand = request.app.state.ctx.config.branding
+    return json_response({"name": brand.name, "description": brand.description})
+
+
 def _server_meta(db: Any) -> tuple[int, int]:
     with db.read() as conn:
         return get_head(conn), get_tombstone_watermark(conn)
@@ -145,6 +150,7 @@ async def post_batch(request: Request) -> JSONResponse:
 
 def sync_routes() -> list[Route]:
     return [
+        Route("/api/branding", branding, methods=["GET"]),
         Route("/api/v1/health", health, methods=["GET"]),
         Route("/api/v1/meta", meta, methods=["GET"]),
         Route("/api/v1/collections", list_accessible_collections, methods=["GET"]),

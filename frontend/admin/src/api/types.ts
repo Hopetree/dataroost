@@ -132,7 +132,13 @@ export interface HostedAppListResponse {
   apps: HostedAppInfo[]
 }
 
+export interface BrandingInfo {
+  name: string
+  description: string
+}
+
 export interface SettingsData {
+  branding: BrandingInfo
   server: {
     host: string
     port: number

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getBranding } from '@/api/admin'
 import { listHostedApps } from '@/api/apps'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
 import { createClient, listClients, revokeClient, rotateClient } from '@/api/clients'
@@ -134,5 +135,10 @@ describe('resource API modules', () => {
     const apps = await listHostedApps()
     expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0]).toBe('/api/admin/apps')
     expect(apps.apps[0]?.name).toBe('todo')
+
+    fetchMock.mockResolvedValueOnce(ok({ name: 'Acme Data', description: '团队数据中枢' }))
+    const branding = await getBranding()
+    expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0]).toBe('/api/branding')
+    expect(branding).toEqual({ name: 'Acme Data', description: '团队数据中枢' })
   })
 })

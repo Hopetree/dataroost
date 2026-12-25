@@ -61,6 +61,10 @@ maintenance_interval_hours = 1.5
 
 [auth]
 admin_session_ttl_hours = 12
+
+[branding]
+name = "  Acme Data  "
+description = " 团队数据中枢 "
 """,
         encoding="utf-8",
     )
@@ -72,6 +76,8 @@ admin_session_ttl_hours = 12
     assert config.retention.versions_per_record == 5
     assert config.retention.maintenance_interval_hours == 1.5
     assert config.auth.admin_session_ttl_hours == 12.0
+    assert config.branding.name == "Acme Data"
+    assert config.branding.description == "团队数据中枢"
     assert config.config_file_exists is True
 
 
@@ -94,6 +100,12 @@ admin_session_ttl_hours = 12
             "不得小于",
         ),
         ("[auth]\nadmin_session_ttl_hours = 0\n", "大于 0"),
+        ('[branding]\nname = ""\n', "branding.name"),
+        ('[branding]\nname = 123\n', "字符串"),
+        ('[branding]\nname = "' + "x" * 33 + '"\n', "不能超过 32"),
+        ('[branding]\ndescription = "' + "x" * 81 + '"\n', "不能超过 80"),
+        ('[branding]\ndescription = "line1\\nline2"\n', "控制字符"),
+        ("[branding]\nunknown = 1\n", "未知配置项"),
     ],
 )
 def test_invalid_config_rejected(toml_text, message):
@@ -111,6 +123,7 @@ def test_with_overrides_and_public_config(tmp_path):
     assert public["limits"]["max_payload_bytes"] == 262144
     assert public["retention"]["backup_keep"] == 14
     assert public["server"]["tls_enabled"] is False
+    assert public["branding"] == {"name": "DataRoost", "description": "本地数据中枢"}
     assert "password" not in str(public).lower()
 
 
@@ -118,4 +131,6 @@ def test_example_config_is_valid():
     repo_root = Path(__file__).resolve().parents[1]
     config = load_config(repo_root / "config.example.toml")
     assert config.config_file_exists
+    assert config.branding.name == "DataRoost"
+    assert config.branding.description == "本地数据中枢"
     assert config.server.port == 8654

@@ -31,6 +31,7 @@ def build_config(
     limits: dict[str, Any] | None = None,
     retention: dict[str, Any] | None = None,
     auth: dict[str, Any] | None = None,
+    branding: dict[str, Any] | None = None,
 ) -> AppConfig:
     base = default_config(root / "data")
     return replace(
@@ -39,6 +40,7 @@ def build_config(
         limits=replace(base.limits, **limits) if limits else base.limits,
         retention=replace(base.retention, **retention) if retention else base.retention,
         auth=replace(base.auth, **auth) if auth else base.auth,
+        branding=replace(base.branding, **branding) if branding else base.branding,
     )
 
 
@@ -173,6 +175,7 @@ def make_env(tmp_path: Path):
         limits: dict[str, Any] | None = None,
         retention: dict[str, Any] | None = None,
         auth: dict[str, Any] | None = None,
+        branding: dict[str, Any] | None = None,
         init_admin: bool = True,
         run_maintenance: bool = False,
         password: str = ADMIN_PASSWORD,
@@ -183,6 +186,7 @@ def make_env(tmp_path: Path):
             limits=limits,
             retention=retention,
             auth=auth,
+            branding=branding,
         )
         paths = config.paths
         ensure_data_dirs(paths.data_dir, paths.backups_dir, paths.apps_dir, paths.logs_dir)

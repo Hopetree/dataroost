@@ -34,3 +34,9 @@ maintenance_interval_hours = 24
 
 [auth]
 admin_session_ttl_hours = 24
+
+[branding]
+# Display name and description shown in the admin console (login page, sidebar, browser title).
+# Both are single-line text; name <= 32 chars, description <= 80 chars.
+name = "DataRoost"
+description = "本地数据中枢"

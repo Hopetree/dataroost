@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { useBrandingStore } from '@/stores/branding'
 import { useSessionStore } from '@/stores/session'
 
 declare module 'vue-router' {
@@ -105,7 +106,8 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  const title = to.meta.title ? `${to.meta.title} · DataRoost` : 'DataRoost 管理台'
+  const branding = useBrandingStore()
+  const title = to.meta.title ? `${to.meta.title} · ${branding.name}` : `${branding.name} 管理台`
   document.title = title
 })
 

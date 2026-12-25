@@ -26,6 +26,7 @@ Starlette 应用（Uvicorn: loop=asyncio, http=h11, ws=none, workers=1, reload=F
   ├─ AdminGuardMiddleware       /api/admin/* 未初始化 → 503 not_initialized
   ├─ 路由与异常映射             DomainError / HTTPException / 500 JSON
   ├─ 静态路由                   /admin/*（SPA fallback + CSP）、/sdk/*、/apps/*、/ → /admin/
+  ├─ 公开信息                   GET /api/branding（平台名称/描述）
   ├─ 同步 API /api/v1/*         health、meta、collections、changes、batch
   ├─ 管理 API /api/admin/*      login/session/logout、overview、collections、records、versions、
   │                             restore、clients、backups、settings

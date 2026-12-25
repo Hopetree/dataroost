@@ -142,9 +142,14 @@ maintenance_interval_hours = 24
 
 [auth]
 admin_session_ttl_hours = 24
+
+[branding]
+name = "DataRoost"                  # 管理台显示的平台名称（≤ 32 字符）
+description = "本地数据中枢"         # 管理台显示的平台描述（≤ 80 字符）
 ```
 
 - 配置校验严格：未知配置项、非法类型/范围、`cors_allowed_origins = ["*"]`、只配置 TLS 证书或私钥之一等都会直接报错。
+- `[branding]` 控制管理台登录页、侧边栏、浏览器标题与设置页显示的平台名称和描述；修改后需重启服务生效。未配置时默认 `DataRoost` / `本地数据中枢`。
 - 默认仅监听 `127.0.0.1`。局域网访问需要显式修改 `host` 与 `allowed_hosts`，建议同时配置 TLS；详见 [docs/runbook.md](docs/runbook.md)。
 - 数据目录默认为 `$XDG_DATA_HOME/dataroost` 或 `~/.local/share/dataroost`。
 
@@ -161,7 +166,7 @@ admin_session_ttl_hours = 24
 - **版本历史与对比**：分页加载历史版本、勾选两个版本并排 diff、查看单版本 JSON、从历史版本恢复（生成新 rev，不改写历史）。
 - **客户端与 Token**：创建（一次性显示明文 Token + 复制）、按集合白名单授权、轮换（旧 Token 立即失效）、吊销。
 - **备份**：列表、立即备份、下载；恢复需停服后通过 CLI 执行。
-- **设置（只读）**：生效的网络/目录/限制/保留期/会话配置。
+- **设置（只读）**：生效的平台标识（名称/描述）、网络/目录/限制/保留期/会话配置。
 
 ## 同步 SDK
 

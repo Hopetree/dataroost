@@ -120,6 +120,20 @@ python3.12 -B -m dataroost --config /etc/dataroost/config.toml --data-dir /var/l
 
 ## 5. 配置
 
+### 平台名称与描述（`[branding]`）
+
+在配置文件 `~/.config/dataroost/config.toml`（或 `--config` 指定文件）中增加：
+
+```toml
+[branding]
+name = "DataRoost"
+description = "本地数据中枢"
+```
+
+- `name` ≤ 32 字符、`description` ≤ 80 字符，非空单行文本；未配置时使用默认值；
+- 修改后重启服务生效，管理台登录页、侧边栏、浏览器标题与「设置」页的平台标识会同步更新；
+- 管理台可通过公开只读接口 `GET /api/branding` 获取当前名称与描述；完整生效配置仍可在「设置」页查看。
+
 将 `config.example.toml` 复制到 `~/.config/dataroost/config.toml` 后按需修改。所有项校验严格，修改后先执行：
 
 ```bash

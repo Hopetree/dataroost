@@ -1,0 +1,1 @@
+import{a1 as e}from"./index-BGWJ8iVl.js";function i(o){return e("/api/admin/collections",{signal:o})}function c(o){return e("/api/admin/collections",{method:"POST",body:o})}function a(o,n){return e(`/api/admin/collections/${encodeURIComponent(o)}`,{method:"PATCH",body:{schema_version:n}})}export{c,i as l,a as u};

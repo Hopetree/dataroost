@@ -1,13 +1,17 @@
 <template>
   <div class="admin-shell" :class="{ 'is-collapsed': ui.sidebarCollapsed }">
     <aside class="sidebar">
-      <router-link class="brand" :to="{ name: 'overview' }" aria-label="DataRoost 管理台">
+      <router-link
+        class="brand"
+        :to="{ name: 'overview' }"
+        :aria-label="`${branding.name} 管理台`"
+      >
         <span class="brand-mark" aria-hidden="true">
           <BrandMark :size="23" />
         </span>
         <span class="brand-text">
-          <span class="brand-name">DataRoost</span>
-          <span class="brand-sub">本地数据中枢</span>
+          <span class="brand-name" :title="branding.name">{{ branding.name }}</span>
+          <span class="brand-sub" :title="branding.description">{{ branding.description }}</span>
         </span>
       </router-link>
 
@@ -132,6 +136,7 @@ import { ElMessage } from 'element-plus'
 import { computed, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/components/BrandMark.vue'
+import { useBrandingStore } from '@/stores/branding'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore, type ThemeMode } from '@/stores/ui'
 
@@ -148,6 +153,7 @@ const route = useRoute()
 const router = useRouter()
 const ui = useUiStore()
 const session = useSessionStore()
+const branding = useBrandingStore()
 const loggingOut = ref(false)
 const appVersion = __APP_VERSION__
 
@@ -208,7 +214,7 @@ const pageTitle = computed(() => {
     settings: '设置',
     'not-found': '页面不存在',
   }
-  return map[String(route.name ?? '')] ?? 'DataRoost 管理台'
+  return map[String(route.name ?? '')] ?? `${branding.name} 管理台`
 })
 
 async function handleLogout(): Promise<void> {
@@ -282,8 +288,15 @@ async function handleLogout(): Promise<void> {
 .brand-text {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   line-height: 1.2;
   white-space: nowrap;
+}
+
+.brand-name,
+.brand-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-name {

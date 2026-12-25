@@ -1,5 +1,9 @@
 import { apiFetch } from './http'
-import type { OverviewData, SessionInfo, SettingsData } from './types'
+import type { BrandingInfo, OverviewData, SessionInfo, SettingsData } from './types'
+
+export function getBranding(signal?: AbortSignal): Promise<BrandingInfo> {
+  return apiFetch<BrandingInfo>('/api/branding', { signal })
+}
 
 export function login(password: string): Promise<SessionInfo> {
   return apiFetch<SessionInfo>('/api/admin/login', {

@@ -390,7 +390,7 @@ meta = { editSeq }
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/api/admin/overview` | 服务/数据库/集合/记录/墓碑/客户端/head/水位线/备份/uptime |
-| `GET` | `/api/admin/settings` | 只读生效配置（`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
+| `GET` | `/api/admin/settings` | 只读生效配置（`branding`/`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
 | `GET` | `/api/admin/apps` | 托管应用列表 `{apps:[{name,title,description,category,tags,icon,accent,badge,featured,order,url,updated_at,metadata_error}]}`：扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接）；可选 `app.json` 覆盖/补充展示元数据，缺省回退页面 `<title>`/`<meta name="description">` 与目录名；按 `featured` 优先、`order` 升序、`name` 升序排列；`metadata_error` 在 `app.json` 非法时给出提示并回退 |
 | `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`last_change_at`） |
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |
@@ -427,6 +427,7 @@ meta = { editSeq }
 
 | 路径 | 行为 |
 | --- | --- |
+| `/api/branding` | 公开只读平台标识：`{"name":"...","description":"..."}`（来自配置 `[branding]`，`Cache-Control: no-store`，无需鉴权，用于管理台登录页与侧边栏） |
 | `/` | 302 → `/admin/` |
 | `/admin`、`/admin/`、`/admin/<spa-route>` | 管理台 SPA；`/admin/*` 非文件路径回退 `index.html`；看起来像缺失文件（最后一段含 `.`）返回 404；`assets/*` 长缓存（immutable），`index.html` `no-cache` + CSP |
 | `/sdk/{filename}` | 仅允许 `dataroost-sync.esm.js`、`dataroost-sync.iife.js`；`Cache-Control: no-cache`、`Access-Control-Allow-Origin: *` |

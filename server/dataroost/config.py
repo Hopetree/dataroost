@@ -16,6 +16,10 @@ from typing import Any
 APP_NAME = "dataroost"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8654
+DEFAULT_BRAND_NAME = "DataRoost"
+DEFAULT_BRAND_DESCRIPTION = "本地数据中枢"
+BRAND_NAME_MAX_LENGTH = 32
+BRAND_DESCRIPTION_MAX_LENGTH = 80
 
 
 class ConfigError(ValueError):
@@ -100,12 +104,19 @@ class AuthConfig:
 
 
 @dataclass(frozen=True)
+class BrandingConfig:
+    name: str = DEFAULT_BRAND_NAME
+    description: str = DEFAULT_BRAND_DESCRIPTION
+
+
+@dataclass(frozen=True)
 class AppConfig:
     server: ServerConfig = ServerConfig()
     paths: PathsConfig = PathsConfig(data_dir=Path("."))
     limits: LimitsConfig = LimitsConfig()
     retention: RetentionConfig = RetentionConfig()
     auth: AuthConfig = AuthConfig()
+    branding: BrandingConfig = BrandingConfig()
     config_path: Path | None = None
     config_file_exists: bool = False
 
@@ -182,11 +193,32 @@ def _parse_origins(value: Any) -> tuple[str, ...]:
     return tuple(origins)
 
 
+def _parse_brand_text(
+    table: dict[str, Any],
+    key: str,
+    *,
+    default: str,
+    max_length: int,
+) -> str:
+    if key not in table:
+        return default
+    value = table[key]
+    _expect_type(value, str, f"branding.{key}")
+    cleaned = value.strip()
+    if not cleaned:
+        raise ConfigError(f"配置项 branding.{key} 不能为空")
+    if len(cleaned) > max_length:
+        raise ConfigError(f"配置项 branding.{key} 长度不能超过 {max_length} 个字符")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        raise ConfigError(f"配置项 branding.{key} 不能包含控制字符")
+    return cleaned
+
+
 def parse_config_data(raw: dict[str, Any], *, base_dir: Path | None = None) -> AppConfig:
     """Validate a parsed TOML document and build an :class:`AppConfig`."""
     if not isinstance(raw, dict):
         raise ConfigError("配置文件顶层必须是表")
-    _reject_unknown(raw, {"server", "paths", "limits", "retention", "auth"}, "")
+    _reject_unknown(raw, {"server", "paths", "limits", "retention", "auth", "branding"}, "")
 
     # [server]
     server_raw = _as_table(raw, "server")
@@ -291,7 +323,32 @@ def parse_config_data(raw: dict[str, Any], *, base_dir: Path | None = None) -> A
         raise ConfigError("auth.admin_session_ttl_hours 必须大于 0")
     auth = AuthConfig(admin_session_ttl_hours=float(ttl))
 
-    return AppConfig(server=server, paths=paths, limits=limits, retention=retention, auth=auth)
+    # [branding]
+    branding_raw = _as_table(raw, "branding")
+    _reject_unknown(branding_raw, {"name", "description"}, "branding")
+    branding = BrandingConfig(
+        name=_parse_brand_text(
+            branding_raw,
+            "name",
+            default=DEFAULT_BRAND_NAME,
+            max_length=BRAND_NAME_MAX_LENGTH,
+        ),
+        description=_parse_brand_text(
+            branding_raw,
+            "description",
+            default=DEFAULT_BRAND_DESCRIPTION,
+            max_length=BRAND_DESCRIPTION_MAX_LENGTH,
+        ),
+    )
+
+    return AppConfig(
+        server=server,
+        paths=paths,
+        limits=limits,
+        retention=retention,
+        auth=auth,
+        branding=branding,
+    )
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> AppConfig:
@@ -368,5 +425,9 @@ def public_config(config: AppConfig) -> dict[str, Any]:
         },
         "auth": {
             "admin_session_ttl_hours": config.auth.admin_session_ttl_hours,
+        },
+        "branding": {
+            "name": config.branding.name,
+            "description": config.branding.description,
         },
     }

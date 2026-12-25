@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { ApiError } from '@/api/http'
 import * as adminApi from '@/api/admin'
+import { useBrandingStore } from '@/stores/branding'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore, type ThemeMode } from '@/stores/ui'
 
@@ -12,6 +13,7 @@ vi.mock('@/api/admin', () => ({
   logout: vi.fn(),
   getOverview: vi.fn(),
   getSettings: vi.fn(),
+  getBranding: vi.fn(),
 }))
 
 const sessionPayload = {
@@ -208,5 +210,37 @@ describe('ui store', () => {
     expect(window.localStorage.getItem('dataroost.ui.theme')).toBe('system')
     const validModes: ThemeMode[] = ['light', 'dark', 'system']
     expect(validModes).toContain(fallback.themeMode)
+  })
+})
+
+describe('branding store', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('loads configured branding and trims values', async () => {
+    vi.mocked(adminApi.getBranding).mockResolvedValue({
+      name: '  Acme Data ',
+      description: ' 团队数据中枢 ',
+    })
+    const store = useBrandingStore()
+    expect(store.name).toBe('DataRoost')
+    expect(store.description).toBe('本地数据中枢')
+    expect(store.loaded).toBe(false)
+
+    await store.load()
+    expect(store.name).toBe('Acme Data')
+    expect(store.description).toBe('团队数据中枢')
+    expect(store.loaded).toBe(true)
+  })
+
+  it('keeps built-in defaults when branding endpoint fails', async () => {
+    vi.mocked(adminApi.getBranding).mockRejectedValue(new ApiError(500, 'internal_error', 'boom'))
+    const store = useBrandingStore()
+    await store.load()
+    expect(store.name).toBe('DataRoost')
+    expect(store.description).toBe('本地数据中枢')
+    expect(store.loaded).toBe(true)
   })
 })

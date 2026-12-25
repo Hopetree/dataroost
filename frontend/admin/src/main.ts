@@ -9,6 +9,7 @@ import './styles/main.css'
 import { ApiError, setCsrfProvider, setUnauthorizedHandler } from './api/http'
 import App from './App.vue'
 import router from './router'
+import { useBrandingStore } from './stores/branding'
 import { useSessionStore } from './stores/session'
 import { useUiStore } from './stores/ui'
 
@@ -32,7 +33,6 @@ const queryClient = new QueryClient({
   },
 })
 app.use(VueQueryPlugin, { queryClient })
-app.use(router)
 app.use(ElementPlus, { locale: zhCn })
 
 setCsrfProvider(() => useSessionStore().csrfToken)
@@ -47,4 +47,8 @@ setUnauthorizedHandler(() => {
 
 useUiStore(pinia).applyTheme()
 
-app.mount('#app')
+const branding = useBrandingStore(pinia)
+void branding.load().finally(() => {
+  app.use(router)
+  app.mount('#app')
+})

@@ -11,6 +11,7 @@
 ### Added
 
 - **品牌名称**：平台展示名称统一为 **DataRoost**（内部命令 `dataroost`、Python 包名、路径、storage key、Token 前缀与备份文件名保持小写兼容）。
+- **可配置平台标识**：新增 `[branding]` 配置段（`name` ≤ 32 字符、`description` ≤ 80 字符，默认 `DataRoost` / `本地数据中枢`），管理台登录页、侧边栏、浏览器标题与只读设置页同步展示；新增公开只读接口 `GET /api/branding`，`/api/admin/settings` 增加 `branding` 字段。
 - **后端服务（纯 Python：标准库 + starlette 1.10 + uvicorn 0.58）**
   - CLI：`init`（`--password-stdin` / `--reset-password`）、`serve`（`--host` / `--port`）、`backup`、`restore`（`--yes`）、`check`、`create-token`、`version`；全局 `--config` / `--data-dir`。
   - 严格 TOML 配置校验（未知配置项拒绝、CORS 拒绝 `*`、TLS 证书/私钥成对校验、保留期约束等）。
