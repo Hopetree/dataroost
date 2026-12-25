@@ -61,13 +61,12 @@
         width: 38px;
         height: 38px;
         border-radius: 11px;
-        background: linear-gradient(135deg, #38bdf8, #2f5bea);
+        background: linear-gradient(150deg, #1b3560, #081426);
+        border: 1px solid rgba(255, 255, 255, 0.12);
         display: grid;
         place-items: center;
-        color: #fff;
-        font-weight: 800;
-        font-size: 18px;
-        box-shadow: 0 10px 22px -10px rgba(47, 91, 234, 0.7);
+        color: #f3f7fd;
+        box-shadow: 0 10px 22px -12px rgba(8, 20, 38, 0.55);
       }
 
       .brand h1 {
@@ -388,7 +387,16 @@
     <div class="shell">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">R</div>
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 120 120" width="24" height="24" focusable="false">
+              <g fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M32 100 V26" />
+                <path d="M32 26 H57 C77 26 90 37 90 53 C90 69 77 80 57 80 H32" />
+                <path d="M60 80 L90 100" />
+              </g>
+              <circle cx="61" cy="53" r="9.5" fill="#ffb547" />
+            </svg>
+          </div>
           <div>
             <h1>Roost Todo</h1>
             <small>dataroost 单 HTML 示例 · 离线可用 · 双向同步</small>

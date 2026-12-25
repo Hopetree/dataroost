@@ -10,6 +10,7 @@
 - `config.js`：服务地址、客户端 Token、集合名、定时间隔（本地生成，已加入 `.gitignore`）
 - `background.js`：Service Worker：初始化 KV 门面、创建 alarm、定时/启动/手动同步
 - `popup.html` / `popup.css` / `popup.js`：点击扩展图标弹出的状态面板
+- `icons/`：归栖 R 标识生成的 16/32/48/128px 扩展图标
 - `vendor/dataroost-sync.esm.js`：同步 SDK ESM 文本产物
 
 ## 加载与验证

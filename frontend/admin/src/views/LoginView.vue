@@ -4,26 +4,7 @@
     <main class="login-card">
       <header class="login-brand">
         <span class="login-mark" aria-hidden="true">
-          <svg viewBox="0 0 64 64" width="40" height="40">
-            <defs>
-              <linearGradient id="login-g" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#38bdf8" />
-                <stop offset="1" stop-color="#2f5bea" />
-              </linearGradient>
-            </defs>
-            <rect width="64" height="64" rx="14" fill="url(#login-g)" />
-            <path d="M14 40c0-9 8-16 18-16s18 7 18 16v6H14z" fill="#0f172a" />
-            <circle cx="24" cy="36" r="2.6" fill="#e2e8f0" />
-            <circle cx="40" cy="36" r="2.6" fill="#e2e8f0" />
-            <path
-              d="M28 46l4 6 4-6"
-              fill="none"
-              stroke="#fbbf24"
-              stroke-width="3"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <BrandMark :size="34" />
         </span>
         <div>
           <h1>dataroost</h1>
@@ -111,6 +92,7 @@ import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, errorMessage } from '@/api/http'
+import BrandMark from '@/components/BrandMark.vue'
 import { useSessionStore } from '@/stores/session'
 import { copyText } from '@/utils/clipboard'
 
@@ -221,8 +203,14 @@ async function copyInitCommand(): Promise<void> {
 .login-mark {
   display: grid;
   place-items: center;
-  border-radius: 12px;
-  box-shadow: 0 12px 26px -10px rgba(47, 91, 234, 0.65);
+  flex: none;
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  background: linear-gradient(150deg, #1b3560, #081426);
+  color: #f3f7fd;
+  --brand-amber: #ffb547;
+  box-shadow: 0 14px 28px -14px rgba(8, 20, 38, 0.6);
 }
 
 .login-brand h1 {

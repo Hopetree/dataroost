@@ -3,26 +3,7 @@
     <aside class="sidebar">
       <router-link class="brand" :to="{ name: 'overview' }" aria-label="dataroost 管理台">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 64 64" width="30" height="30">
-            <defs>
-              <linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#38bdf8" />
-                <stop offset="1" stop-color="#2f5bea" />
-              </linearGradient>
-            </defs>
-            <rect width="64" height="64" rx="14" fill="url(#brand-g)" />
-            <path d="M14 40c0-9 8-16 18-16s18 7 18 16v6H14z" fill="#0f172a" />
-            <circle cx="24" cy="36" r="2.6" fill="#e2e8f0" />
-            <circle cx="40" cy="36" r="2.6" fill="#e2e8f0" />
-            <path
-              d="M28 46l4 6 4-6"
-              fill="none"
-              stroke="#fbbf24"
-              stroke-width="3"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <BrandMark :size="23" />
         </span>
         <span class="brand-text">
           <span class="brand-name">dataroost</span>
@@ -149,6 +130,7 @@ import {
 import { ElMessage } from 'element-plus'
 import { computed, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import BrandMark from '@/components/BrandMark.vue'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore, type ThemeMode } from '@/stores/ui'
 
@@ -282,8 +264,14 @@ async function handleLogout(): Promise<void> {
   display: grid;
   place-items: center;
   flex: none;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
-  box-shadow: 0 8px 20px -8px rgba(56, 189, 248, 0.6);
+  background: linear-gradient(150deg, #1b3560, #081426);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #f3f7fd;
+  --brand-amber: #ffb547;
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.7);
 }
 
 .brand-text {

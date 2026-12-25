@@ -45,9 +45,10 @@ body {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  font-weight: 800;
-  color: #fff;
-  background: linear-gradient(135deg, #38bdf8, #2f5bea);
+  color: #f3f7fd;
+  background: linear-gradient(150deg, #1b3560, #081426);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 20px -12px rgba(8, 20, 38, 0.55);
 }
 
 .hero h1 {

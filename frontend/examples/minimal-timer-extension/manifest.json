@@ -5,12 +5,22 @@
   "description": "最简单的 dataroost 定时同步验证插件：每 30 秒通过 chrome.alarms 自动同步一次。",
   "permissions": ["storage", "alarms"],
   "host_permissions": ["http://127.0.0.1:8654/*"],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
   "action": {
     "default_title": "dataroost 定时同步验证",
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   }
 }
