@@ -256,6 +256,7 @@ controller.start()
   ```
 
 - **浏览器扩展示例**：`frontend/examples/extension/`（MV3 Service Worker + 选项页）。构建前端后运行 `./scripts/build_frontend.sh` 会更新 `vendor/dataroost-sync.esm.js`；在 Chromium 系浏览器“加载已解压的扩展程序”选择该目录。`manifest.json` 只申请 `http://127.0.0.1:8654/*` 主机权限与 `storage` / `alarms` 权限。
+- **最简定时同步验证插件**：`frontend/examples/minimal-timer-extension/`（MV3，无配置页；每 30 秒由 `chrome.alarms` 自动执行一次 KV 同步并更新 `syncCount` / `lastTimerTick`），用于快速验证定时同步；配置与加载步骤见该目录 `README.md`。
 - `/apps/` 下的页面与管理员同源，**必须视为可信自有代码**，不要在 `apps/` 放置不可信的第三方 HTML。每个扩展/应用使用独立 Token 并按需限制集合白名单。
 
 ## 运行环境二进制门禁

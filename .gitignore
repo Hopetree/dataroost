@@ -29,6 +29,9 @@ data/
 *.db-wal
 *.db-shm
 
+# Local verification extension config (contains a local client token)
+frontend/examples/minimal-timer-extension/config.js
+
 # OS / editors
 .DS_Store
 Thumbs.db
