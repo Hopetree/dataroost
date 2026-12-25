@@ -282,6 +282,9 @@
               <div class="accent-row">
                 <el-color-picker
                   v-model="accentPickerValue"
+                  class="accent-color-picker"
+                  :class="{ 'is-auto': !metaForm.accent }"
+                  popper-class="hosted-accent-picker"
                   :predefine="HOSTED_APP_ACCENT_PALETTE"
                   color-format="hex"
                   aria-label="强调色"

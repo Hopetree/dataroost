@@ -156,6 +156,26 @@ test('托管应用元数据生成器：表单、预览与下载 app.json', async
   await dialog.getByPlaceholder('例如 🏯 或单个字符').fill('🧪')
   await dialog.locator('.el-color-picker__trigger').click()
   const colorPanel = page.locator('.el-color-picker__panel')
+  const swatches = colorPanel.locator('.el-color-predefine__color-selector')
+  await expect(swatches).toHaveCount(20)
+  await expect
+    .poll(() =>
+      swatches.evaluateAll((elements) =>
+        elements.map((el) => Math.round(el.getBoundingClientRect().height)),
+      ),
+    )
+    .toEqual(Array(20).fill(20))
+  const swatchPositions = await swatches.evaluateAll((elements) =>
+    elements.map((el) => {
+      const rect = el.getBoundingClientRect()
+      return { x: Math.round(rect.x), y: Math.round(rect.y) }
+    }),
+  )
+  expect(new Set(swatchPositions.slice(0, 10).map((item) => item.y)).size).toBe(1)
+  expect(new Set(swatchPositions.slice(0, 10).map((item) => item.x)).size).toBe(10)
+  expect(new Set(swatchPositions.slice(10).map((item) => item.y)).size).toBe(1)
+  expect(new Set(swatchPositions.slice(10).map((item) => item.x)).size).toBe(10)
+  expect(swatchPositions[10]?.y).toBeGreaterThan(swatchPositions[0]?.y ?? 0)
   await colorPanel.getByRole('button', { name: '选择 #7c3aed 作为颜色' }).click()
   await colorPanel.getByRole('button', { name: '确定' }).click()
   await expect(dialog.locator('.accent-value')).toHaveText('#7c3aed')
