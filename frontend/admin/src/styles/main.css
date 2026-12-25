@@ -190,6 +190,7 @@ pre,
 }
 
 .panel {
+  overflow: hidden;
   background: var(--dr-surface);
   border: 1px solid var(--dr-border);
   border-radius: var(--dr-radius);
