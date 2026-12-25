@@ -22,27 +22,6 @@
     </div>
 
     <template v-else-if="settings">
-      <section class="panel">
-        <div class="panel-header">
-          <h2>平台标识</h2>
-          <span class="muted branding-hint">修改 config.toml 的 [branding] 段并重启服务后生效</span>
-        </div>
-        <div class="panel-body">
-          <dl class="kv-list">
-            <dt>平台名称</dt>
-            <dd>
-              {{ settings.branding.name }}
-              <span class="mono muted branding-key">branding.name</span>
-            </dd>
-            <dt>平台描述</dt>
-            <dd>
-              {{ settings.branding.description }}
-              <span class="mono muted branding-key">branding.description</span>
-            </dd>
-          </dl>
-        </div>
-      </section>
-
       <div class="settings-grid">
         <section class="panel">
           <div class="panel-header">
@@ -146,6 +125,28 @@
             <el-table-column prop="value" label="生效值" width="170">
               <template #default="{ row }">
                 <span class="mono value cell-nowrap">{{ row.value }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="hint" label="说明" min-width="260" />
+          </el-table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>平台标识</h2>
+        </div>
+        <div class="panel-body no-pad">
+          <el-table :data="brandingRows" style="width: 100%">
+            <el-table-column prop="label" label="配置项" min-width="180" />
+            <el-table-column prop="key" label="配置键" min-width="240">
+              <template #default="{ row }">
+                <span class="mono muted cell-nowrap">{{ row.key }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="value" label="生效值" min-width="240">
+              <template #default="{ row }">
+                <span class="value">{{ row.value }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="hint" label="说明" min-width="260" />
@@ -289,6 +290,25 @@ const retentionRows = computed<SettingRow[]>(() => {
   ]
 })
 
+const brandingRows = computed<SettingRow[]>(() => {
+  const branding = settings.value?.branding
+  if (!branding) return []
+  return [
+    {
+      label: '平台名称',
+      key: 'branding.name',
+      value: branding.name,
+      hint: '显示在登录页、侧边栏与浏览器标题；修改配置并重启服务后生效',
+    },
+    {
+      label: '平台描述',
+      key: 'branding.description',
+      value: branding.description,
+      hint: '显示在登录页与侧边栏；修改配置并重启服务后生效',
+    },
+  ]
+})
+
 async function copyConfigHint(): Promise<void> {
   const ok = await copyText('~/.config/dataroost/config.toml')
   if (ok) ElMessage.success('已复制默认配置路径')
@@ -327,15 +347,6 @@ async function copyConfigHint(): Promise<void> {
 .value {
   font-size: 12.5px;
   font-weight: 600;
-}
-
-.branding-hint {
-  font-size: 12px;
-}
-
-.branding-key {
-  margin-left: 8px;
-  font-size: 11.5px;
 }
 
 @media (max-width: 1000px) {
