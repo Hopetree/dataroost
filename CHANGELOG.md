@@ -11,6 +11,7 @@
 ### Added
 
 - **品牌名称**：平台展示名称统一为 **DataRoost**（内部命令 `dataroost`、Python 包名、路径、storage key、Token 前缀与备份文件名保持小写兼容）。
+- **客户端 Token 有效期与删除**：`clients.expires_at`（schema `0002_client_expiry.sql`）；创建/CLI 支持设置有效期（`expires_at` / `--expires-in-days`），管理台支持预设或自定义到期时间并在列表中修改；过期 Token 返回 401、不可轮换、可在调整有效期后恢复使用；已吊销客户端支持永久删除（`DELETE /api/admin/clients/{id}`，未吊销 409）；概览活跃数排除过期客户端；客户端列表展示状态（正常/已过期/已吊销）与有效期。
 - **可配置平台标识**：新增 `[branding]` 配置段（`name` ≤ 32 字符、`description` ≤ 80 字符，默认 `DataRoost` / `本地数据中枢`），管理台登录页、侧边栏、浏览器标题与只读设置页同步展示；新增公开只读接口 `GET /api/branding`，`/api/admin/settings` 增加 `branding` 字段。
 - **后端服务（纯 Python：标准库 + starlette 1.10 + uvicorn 0.58）**
   - CLI：`init`（`--password-stdin` / `--reset-password`）、`serve`（`--host` / `--port`）、`backup`、`restore`（`--yes`）、`check`、`create-token`、`version`；全局 `--config` / `--data-dir`。

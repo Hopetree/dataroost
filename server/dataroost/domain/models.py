@@ -65,6 +65,7 @@ class Client:
     created_at: str
     revoked_at: str | None
     last_seen_at: str | None
+    expires_at: str | None
 
     @property
     def revoked(self) -> bool:
@@ -80,6 +81,7 @@ class Client:
             "created_at": self.created_at,
             "revoked_at": self.revoked_at,
             "last_seen_at": self.last_seen_at,
+            "expires_at": self.expires_at,
         }
 
 
@@ -179,4 +181,5 @@ def row_to_client(row: sqlite3.Row) -> Client:
         created_at=row["created_at"],
         revoked_at=row["revoked_at"],
         last_seen_at=row["last_seen_at"],
+        expires_at=row["expires_at"],
     )

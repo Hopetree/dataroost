@@ -42,9 +42,11 @@ from ..domain.records import (
 )
 from ..domain.tokens import (
     create_client,
+    delete_client,
     list_clients,
     revoke_client,
     rotate_client,
+    update_client_expiry,
 )
 from ..maintenance import create_backup_and_record
 from ..storage.backups import (
@@ -515,6 +517,7 @@ async def admin_create_client(request: Request) -> JSONResponse:
         name=body.get("name"),
         kind=body.get("kind"),
         collections=body.get("collections"),
+        expires_at=body.get("expires_at"),
     )
     return json_response({"client": client.to_dict(), "token": token}, status_code=201)
 
@@ -533,6 +536,33 @@ async def admin_rotate_client(request: Request) -> JSONResponse:
         rotate_client, ctx.db, request.path_params["client_id"]
     )
     return json_response({"client": client.to_dict(), "token": token})
+
+
+async def admin_update_client_expiry(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict) or "expires_at" not in body:
+        raise bad_request("缺少 expires_at 字段", field="expires_at")
+    client = await run_in_threadpool(
+        update_client_expiry,
+        ctx.db,
+        request.path_params["client_id"],
+        body.get("expires_at"),
+    )
+    return json_response({"client": client.to_dict()})
+
+
+async def admin_delete_client(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    client_id = request.path_params["client_id"]
+    await run_in_threadpool(delete_client, ctx.db, client_id)
+    return json_response({"ok": True, "client_id": client_id})
 
 
 # ---------------------------------------------------------------------------
@@ -620,8 +650,14 @@ def admin_routes() -> list[Route]:
         ),
         Route("/api/admin/clients", admin_list_clients, methods=["GET"]),
         Route("/api/admin/clients", admin_create_client, methods=["POST"]),
+        Route("/api/admin/clients/{client_id}", admin_delete_client, methods=["DELETE"]),
         Route("/api/admin/clients/{client_id}/revoke", admin_revoke_client, methods=["POST"]),
         Route("/api/admin/clients/{client_id}/rotate", admin_rotate_client, methods=["POST"]),
+        Route(
+            "/api/admin/clients/{client_id}/expiry",
+            admin_update_client_expiry,
+            methods=["PATCH"],
+        ),
         Route("/api/admin/backups", admin_list_backups, methods=["GET"]),
         Route("/api/admin/backups", admin_create_backup, methods=["POST"]),
         Route("/api/admin/backups/{filename}", admin_download_backup, methods=["GET"]),

@@ -366,6 +366,7 @@ test('客户端 Token、备份与只读设置', async ({ page }) => {
   const createDialog = page.getByRole('dialog', { name: '新建客户端' })
   await createDialog.getByPlaceholder('例如 页面滚动按钮扩展 / 待办单页应用').fill('E2E 客户端')
   await createDialog.getByText('单 HTML 应用', { exact: true }).click()
+  await createDialog.getByText('7 天', { exact: true }).click()
   await createDialog.getByRole('button', { name: '创建并生成 Token' }).click()
 
   const tokenDialog = page.getByRole('dialog', { name: '客户端已创建' })
@@ -379,6 +380,16 @@ test('客户端 Token、备份与只读设置', async ({ page }) => {
   await expect(row).toBeVisible()
   await expect(row.getByText('正常', { exact: true })).toBeVisible()
   await expect(row.getByText('全部集合', { exact: true })).toBeVisible()
+  await expect(row.locator('.expiry-text')).toContainText('至 ')
+
+  // Update expiry to never expires.
+  await row.getByRole('button', { name: '有效期' }).click()
+  const expiryDialog = page.getByRole('dialog', { name: '修改有效期' })
+  await expect(expiryDialog).toBeVisible()
+  await expiryDialog.getByText('永不过期', { exact: true }).click()
+  await expiryDialog.getByRole('button', { name: '保存有效期' }).click()
+  await expect(expiryDialog).toBeHidden()
+  await expect(row.locator('.expiry-text')).toHaveText('永不过期')
 
   // Rotate issues a new token.
   await row.getByRole('button', { name: '轮换 Token' }).click()
@@ -390,16 +401,22 @@ test('客户端 Token、备份与只读设置', async ({ page }) => {
   expect(token2).not.toBe(token1)
   await rotateDialog.getByRole('button', { name: '我已保存' }).click()
 
-  // Revoke disables actions and changes the status.
+  // Revoke changes status and exposes delete for the revoked client.
   await row.getByRole('button', { name: '吊销', exact: true }).click()
   await page.getByRole('dialog', { name: '吊销客户端' }).getByRole('button', { name: '确认吊销' }).click()
   await expect(row.getByText('已吊销', { exact: true })).toBeVisible()
-  await expect(row.getByRole('button', { name: '轮换 Token' })).toBeDisabled()
-  await expect(row.getByRole('button', { name: '吊销', exact: true })).toBeDisabled()
+  await expect(row.getByRole('button', { name: '轮换 Token' })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: '吊销', exact: true })).toHaveCount(0)
 
   // Old token is rejected by the sync API.
   const denied = await request.get('/api/v1/meta', { headers: { Authorization: `Bearer ${token1}` } })
   expect(denied.status()).toBe(401)
+
+  // Delete the revoked client permanently.
+  await row.getByRole('button', { name: '删除', exact: true }).click()
+  await page.getByRole('dialog', { name: '删除客户端' }).getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('客户端已删除')).toBeVisible()
+  await expect(row).toHaveCount(0)
 
   // Backups.
   await page.goto('/admin/backups')

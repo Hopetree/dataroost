@@ -57,6 +57,7 @@ python3.12 -B -m dataroost serve
 ```bash
 printf '%s\n' "$ADMIN_PASSWORD" | python3.12 -B -m dataroost init --password-stdin
 python3.12 -B -m dataroost create-token --name demo --kind app --collection todo.tasks
+# 可选设置有效期（天）：--expires-in-days 30
 ```
 
 `--password-stdin` 与 `create-token` 便于初始化脚本；注意不要在命令行参数、日志或 shell 历史中明文保存密码/Token（上面仅作示例，建议使用受控环境变量或交互输入）。
@@ -222,7 +223,7 @@ python3.12 -B -m dataroost serve
 
 ## 9. 接入应用与扩展
 
-- 管理台「客户端与 Token」为每个扩展/应用创建独立 Token，建议按需设置集合白名单。
+- 管理台「客户端与 Token」为每个扩展/应用创建独立 Token，建议按需设置集合白名单与有效期；过期或吊销的 Token 无法调用同步 API，已吊销客户端可在列表中永久删除。
 - **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
   - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8654/apps/<name>/` 访问；

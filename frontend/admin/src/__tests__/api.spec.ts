@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getBranding } from '@/api/admin'
 import { listHostedApps, saveHostedAppMetadata } from '@/api/apps'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
-import { createClient, listClients, revokeClient, rotateClient } from '@/api/clients'
+import {
+  createClient,
+  deleteClient,
+  listClients,
+  revokeClient,
+  rotateClient,
+  updateClientExpiry,
+} from '@/api/clients'
 import { createCollection, listCollections, updateSchemaVersion } from '@/api/collections'
 import {
   deleteRecord,
@@ -94,16 +101,36 @@ describe('resource API modules', () => {
     expect(JSON.parse(fetchMock.mock.calls[4][1].body)).toEqual({ schema_version: 2 })
 
     await listClients()
-    await createClient({ name: 'x', kind: 'app', collections: null })
+    await createClient({
+      name: 'x',
+      kind: 'app',
+      collections: null,
+      expires_at: '2099-01-01T00:00:00.000Z',
+    })
     await revokeClient('cl_1')
     await rotateClient('cl_1')
+    await updateClientExpiry('cl_1', '2099-01-01T00:00:00.000Z')
+    await deleteClient('cl_1')
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(
       expect.arrayContaining([
         '/api/admin/clients',
         '/api/admin/clients/cl_1/revoke',
         '/api/admin/clients/cl_1/rotate',
+        '/api/admin/clients/cl_1/expiry',
+        '/api/admin/clients/cl_1',
       ]),
     )
+    const expiryCall = fetchMock.mock.calls.find(
+      (call) => call[0] === '/api/admin/clients/cl_1/expiry',
+    )
+    expect(expiryCall?.[1].method).toBe('PATCH')
+    expect(JSON.parse(expiryCall?.[1].body)).toEqual({
+      expires_at: '2099-01-01T00:00:00.000Z',
+    })
+    const deleteCall = fetchMock.mock.calls.find(
+      (call) => call[0] === '/api/admin/clients/cl_1' && call[1].method === 'DELETE',
+    )
+    expect(deleteCall).toBeTruthy()
 
     await listBackups()
     await createBackup()

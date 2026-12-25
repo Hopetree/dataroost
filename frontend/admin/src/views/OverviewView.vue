@@ -263,7 +263,7 @@ const cards = computed<StatCard[]>(() => {
     {
       label: '客户端',
       value: formatNumber(overview.clients_total ?? overview.clients_count),
-      sub: `活跃 ${formatNumber(overview.clients_count)} · 已吊销 ${formatNumber((overview.clients_total ?? overview.clients_count) - overview.clients_count)}`,
+      sub: `可用 ${formatNumber(overview.clients_count)} · 总计 ${formatNumber(overview.clients_total ?? overview.clients_count)}`,
       icon: Key,
       color: '#d97706',
       soft: 'rgba(217, 119, 6, 0.12)',

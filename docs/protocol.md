@@ -90,7 +90,7 @@
 ## 3. 客户端认证（同步 API）
 
 - 请求头：`Authorization: Bearer dr_<random>`。Token 由管理 API/CLI 创建，至少 256 位随机熵；服务端只保存 SHA-256 十六进制摘要与前 10 位 `token_hint`。
-- 吊销或轮换后旧 Token 立即返回 `401 unauthorized`。
+- 吊销、轮换、过期或删除后旧 Token 立即返回 `401 unauthorized`（过期时错误消息为“访问令牌已过期”）。
 - 客户端可选集合白名单：`collections = null` 表示全部集合，或集合名数组。**白名单检查先于集合存在性检查**，白名单外的任何集合操作（含 `changes`、`batch` 的单条）一律返回 `403 forbidden`，不泄露集合是否存在。
 - `last_seen_at` 在鉴权请求时限频更新（最多每 60 秒一次）。
 - SDK 每个请求附带 `X-Dataroost-SDK: 0.1.0`，便于服务端排查。
@@ -403,16 +403,18 @@ meta = { editSeq }
 | `GET` | `/api/admin/collections/{name}/records/{id}/versions` | `before_rev`(可选，仅返回 `rev < before_rev`) / `limit`；返回 `{items, has_more}`，元数据含 `payload_bytes`，不含完整载荷，按 rev 降序 |
 | `GET` | `/api/admin/collections/{name}/records/{id}/versions/{rev}` | 指定版本完整内容：`{version}`（墓碑 `payload:null, deleted:true`） |
 | `POST` | `/api/admin/collections/{name}/records/{id}/restore` | `{version_rev, base_rev, mutation_id}`；严格乐观锁；生成新 `rev/seq`，`op=restore`；版本为墓碑 → 400；版本不存在 → 404 |
-| `GET` | `/api/admin/clients` | 客户端列表 `{clients:[...]}`（不含 Token 明文/哈希） |
-| `POST` | `/api/admin/clients` | `{name, kind: extension\|app\|other, collections: null\|[...]}` → 201 `{client, token}`；明文 Token 仅此一次 |
+| `GET` | `/api/admin/clients` | 客户端列表 `{clients:[...]}`（含 `expires_at`，不含 Token 明文/哈希） |
+| `POST` | `/api/admin/clients` | `{name, kind: extension\|app\|other, collections: null\|[...], expires_at?: ISO-8601\|null}` → 201 `{client, token}`；`expires_at` 必须晚于当前时间，缺省/null 永不过期；明文 Token 仅此一次 |
+| `PATCH` | `/api/admin/clients/{id}/expiry` | `{expires_at: ISO-8601\|null}`：修改有效期（null 为永不过期，非空必须晚于当前时间）；已吊销 → 409 `client_revoked`；返回 `{client}` |
+| `DELETE` | `/api/admin/clients/{id}` | 删除客户端记录；仅已吊销客户端可删除，未吊销 → 409 `client_not_revoked`；成功返回 `{ok:true, client_id}` |
 | `POST` | `/api/admin/clients/{id}/revoke` | 吊销（幂等）；返回 `{client}` |
-| `POST` | `/api/admin/clients/{id}/rotate` | 生成新 Token 并返回一次 `{client, token}`；旧 Token 立即失效；已吊销 → 409 `client_revoked` |
+| `POST` | `/api/admin/clients/{id}/rotate` | 生成新 Token 并返回一次 `{client, token}`；旧 Token 立即失效；已吊销 → 409 `client_revoked`；已过期 → 409 `client_expired` |
 | `GET` | `/api/admin/backups` | `{backups:[{filename,kind,size,created_at}]}`，按时间新到旧；仅白名单文件名且非符号链接 |
 | `POST` | `/api/admin/backups` | 创建一致性备份并返回 201 `{backup}`；同时更新 `last_backup_at`、按 `backup_keep` 清理常规备份 |
 | `GET` | `/api/admin/backups/{filename}` | 下载备份（`Content-Disposition: attachment`，`Cache-Control: no-store`）；文件名必须匹配白名单正则，否则 404 |
 | `POST` | `/api/admin/login` / `logout`；`GET` `/api/admin/session` | 见 7.1 |
 
-`overview` 响应字段：`version, server_version, protocol_version, database_size_bytes, database_file_size_bytes, database_wal_size_bytes, collections_count, records_count, tombstones_count, clients_count(活跃), clients_total, head, tombstone_watermark, backups_count, latest_backup, uptime_seconds, started_at, initialized_at, instance_id`。
+`overview` 响应字段：`version, server_version, protocol_version, database_size_bytes, database_file_size_bytes, database_wal_size_bytes, collections_count, records_count, tombstones_count, clients_count(可用：未吊销且未过期), clients_total, head, tombstone_watermark, backups_count, latest_backup, uptime_seconds, started_at, initialized_at, instance_id`。
 
 ### 7.3 备份文件名白名单
 

@@ -7,6 +7,7 @@ import getpass
 import sys
 import tempfile
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 from . import __version__
@@ -17,6 +18,7 @@ from .domain.admin import (
     set_admin_password,
     validate_new_password,
 )
+from .domain.timeutil import format_iso, utc_now
 from .domain.tokens import create_client
 from .gatecheck import scan_package
 from .http.static import ADMIN_DIR, SDK_DIR, SDK_FILES
@@ -100,6 +102,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=None,
         help="允许访问的集合名，可重复指定；不指定表示允许所有集合",
+    )
+    p_token.add_argument(
+        "--expires-in-days",
+        type=int,
+        default=None,
+        help="Token 有效期天数（正整数）；不指定表示永不过期",
     )
     _add_data_options(p_token, suppress=True)
     return parser
@@ -281,10 +289,22 @@ def _cmd_create_token(args: argparse.Namespace) -> int:
             "管理员尚未初始化，请先运行: python3.12 -B -m dataroost init",
             EXIT_NOT_READY,
         )
+    expires_at = None
+    if args.expires_in_days is not None:
+        if args.expires_in_days <= 0:
+            return _fatal("--expires-in-days 必须是正整数")
+        expires_at = format_iso(utc_now() + timedelta(days=args.expires_in_days))
     collections = args.collection  # None means all collections
-    client, token = create_client(db, name=args.name, kind=args.kind, collections=collections)
+    client, token = create_client(
+        db,
+        name=args.name,
+        kind=args.kind,
+        collections=collections,
+        expires_at=expires_at,
+    )
     print(f"客户端 ID: {client.id}")
     print(f"Token（仅显示一次，请妥善保存）: {token}")
+    print(f"到期时间（UTC）: {client.expires_at or '永不过期'}")
     return EXIT_OK
 
 

@@ -820,6 +820,7 @@ def test_client_management(env):
     assert client["collections"] == ["todo.tasks"]
     assert client["token_hint"] == token[:10]
     assert client["revoked_at"] is None
+    assert client["expires_at"] is None
 
     # Token is hashed in the database, never stored in plaintext.
     with env.db.read() as conn:
@@ -882,6 +883,127 @@ def test_client_management(env):
 
     assert env.client.post("/api/admin/clients/cl_missing/revoke", headers=headers).status_code == 404
     assert env.client.post("/api/admin/clients/cl_missing/rotate", headers=headers).status_code == 404
+
+
+def test_client_expiry_update_and_delete_revoked(env):
+    headers = env.admin_client()
+    created = env.client.post(
+        "/api/admin/clients",
+        json={
+            "name": "临时客户端",
+            "kind": "app",
+            "collections": None,
+            "expires_at": "2099-01-01T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()
+    client = data["client"]
+    token = data["token"]
+    assert client["expires_at"] == "2099-01-01T00:00:00.000Z"
+    assert env.client.get("/api/v1/meta", headers=env.auth(token)).status_code == 200
+
+    for bad in ("not-a-date", "2000-01-01T00:00:00Z", "", 123):
+        invalid = env.client.post(
+            "/api/admin/clients",
+            json={"name": "bad", "kind": "app", "collections": None, "expires_at": bad},
+            headers=headers,
+        )
+        assert invalid.status_code == 400, bad
+
+    patched = env.client.patch(
+        f"/api/admin/clients/{client['id']}/expiry",
+        json={"expires_at": "2099-05-06T07:08:09Z"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["client"]["expires_at"] == "2099-05-06T07:08:09.000Z"
+    missing_field = env.client.patch(
+        f"/api/admin/clients/{client['id']}/expiry", json={}, headers=headers
+    )
+    assert missing_field.status_code == 400
+    past_update = env.client.patch(
+        f"/api/admin/clients/{client['id']}/expiry",
+        json={"expires_at": "2000-01-01T00:00:00Z"},
+        headers=headers,
+    )
+    assert past_update.status_code == 400
+
+    # Force the token into the past to verify auth rejection and status reporting.
+    with env.db.write() as conn:
+        conn.execute(
+            "UPDATE clients SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?",
+            (client["id"],),
+        )
+    expired_auth = env.client.get("/api/v1/meta", headers=env.auth(token))
+    assert expired_auth.status_code == 401
+    assert "过期" in expired_auth.json()["error"]["message"]
+    overview = env.client.get("/api/admin/overview", headers=headers).json()
+    assert overview["clients_count"] == 0
+    assert overview["clients_total"] == 1
+    rotate_expired = env.client.post(
+        f"/api/admin/clients/{client['id']}/rotate", headers=headers
+    )
+    assert rotate_expired.status_code == 409
+    assert rotate_expired.json()["error"]["code"] == "client_expired"
+
+    # Extending the expiry makes the existing token usable again.
+    extended = env.client.patch(
+        f"/api/admin/clients/{client['id']}/expiry",
+        json={"expires_at": "2099-01-01T00:00:00Z"},
+        headers=headers,
+    )
+    assert extended.status_code == 200
+    assert env.client.get("/api/v1/meta", headers=env.auth(token)).status_code == 200
+    cleared = env.client.patch(
+        f"/api/admin/clients/{client['id']}/expiry",
+        json={"expires_at": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["client"]["expires_at"] is None
+
+    # Active clients cannot be deleted; revoked clients can.
+    delete_active = env.client.delete(
+        f"/api/admin/clients/{client['id']}", headers=headers
+    )
+    assert delete_active.status_code == 409
+    assert delete_active.json()["error"]["code"] == "client_not_revoked"
+    assert (
+        env.client.post(f"/api/admin/clients/{client['id']}/revoke", headers=headers).status_code
+        == 200
+    )
+    patch_revoked = env.client.patch(
+        f"/api/admin/clients/{client['id']}/expiry",
+        json={"expires_at": None},
+        headers=headers,
+    )
+    assert patch_revoked.status_code == 409
+    assert patch_revoked.json()["error"]["code"] == "client_revoked"
+    wrong_csrf = env.client.delete(
+        f"/api/admin/clients/{client['id']}",
+        headers={"X-CSRF-Token": "wrong"},
+    )
+    assert wrong_csrf.status_code == 403
+    deleted = env.client.delete(
+        f"/api/admin/clients/{client['id']}", headers=headers
+    )
+    assert deleted.status_code == 200
+    assert deleted.json() == {"ok": True, "client_id": client["id"]}
+    listed_ids = [
+        item["id"]
+        for item in env.client.get("/api/admin/clients", headers=headers).json()["clients"]
+    ]
+    assert client["id"] not in listed_ids
+    assert (
+        env.client.delete(f"/api/admin/clients/{client['id']}", headers=headers).status_code
+        == 404
+    )
+    assert (
+        env.client.delete("/api/admin/clients/cl_missing", headers=headers).status_code
+        == 404
+    )
 
 
 def test_backups_api_create_list_download_and_validation(env):

@@ -49,12 +49,12 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 | `records` | `PK(collection,id)`，`payload`（规范化 JSON 文本或 NULL）、`rev`、`seq`、`deleted`、`updated_at`、`updated_by` | 索引 `(collection, seq)`、`(collection, deleted)` |
 | `change_log` | `seq INTEGER PK AUTOINCREMENT`、`collection, record_id, rev, op(put/delete/restore), actor, created_at` | 全局 `seq` 唯一来源与审计；保留期后可清理，不影响 `seq` 递增 |
 | `record_versions` | `PK(collection,record_id,rev)`，`payload, deleted, op, updated_at, updated_by` | 每次接受写入追加新状态；恢复旧版本生成新 `rev` 而非改写历史 |
-| `clients` | `id PK, name, kind, token_hash UNIQUE, token_hint, collections_json, created_at, revoked_at, last_seen_at` | 不存 Token 明文；`collections_json` 为 `"null"` 或 JSON 数组 |
+| `clients` | `id PK, name, kind, token_hash UNIQUE, token_hint, collections_json, created_at, revoked_at, last_seen_at, expires_at` | 不存 Token 明文；`collections_json` 为 `"null"` 或 JSON 数组；`expires_at` 为可空 UTC 到期时间（`0002_client_expiry.sql`） |
 | `mutations` | `PK(client_id, mutation_id)`，`status, result_json, created_at` | 幂等结果（含冲突/错误结果）；`client_id` 为客户端 ID 或 `admin` |
 | `admin` | 单行 `id=1`，`password_hash, salt, params_json, updated_at` | scrypt 参数与盐/哈希 |
 | `admin_sessions` | `session_hash PK, csrf_token, created_at, expires_at, last_seen_at` | 只存随机会话 Token 的 SHA-256 |
 
-迁移：纯 SQL 文件按 `0001_...` 连续编号；启动/`init`/`check` 时按 `PRAGMA user_version` 在显式事务中逐个应用（不使用 `executescript`，避免隐式提交）；已有非空数据库迁移前先生成 `pre-migrate-*` 备份；版本高于程序支持范围时报错拒绝启动。
+迁移：纯 SQL 文件按 `0001_...`、`0002_...` 连续编号；启动/`init`/`check` 时按 `PRAGMA user_version` 在显式事务中逐个应用（不使用 `executescript`，避免隐式提交）；已有非空数据库迁移前先生成 `pre-migrate-*` 备份；版本高于程序支持范围时报错拒绝启动。
 
 ## 4. 同步协议实现要点
 

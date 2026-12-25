@@ -39,7 +39,11 @@ def _fresh(tmp_path: Path):
 def test_init_database_creates_schema_wal_meta_and_permissions(tmp_path):
     data_dir, backups_dir, db_path = _fresh(tmp_path)
     result = init_database(db_path, backups_dir)
-    assert result == {"previous_version": 0, "schema_version": 1, "applied": 1}
+    assert result == {
+        "previous_version": 0,
+        "schema_version": latest_schema_version(),
+        "applied": latest_schema_version(),
+    }
     assert (data_dir.stat().st_mode & 0o777) == 0o700
     assert (db_path.stat().st_mode & 0o777) == 0o600
 
@@ -56,6 +60,7 @@ def test_init_database_creates_schema_wal_meta_and_permissions(tmp_path):
             row[0]
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
+        client_columns = {row[1] for row in conn.execute("PRAGMA table_info(clients)")}
     finally:
         conn.close()
     assert meta["last_seq"] == "0"
@@ -73,6 +78,7 @@ def test_init_database_creates_schema_wal_meta_and_permissions(tmp_path):
         "admin_sessions",
         "meta",
     } <= tables
+    assert "expires_at" in client_columns
 
 
 def test_init_database_is_idempotent(tmp_path):
@@ -170,7 +176,10 @@ def test_backup_creation_listing_and_whitelist(tmp_path):
     assert first.name.startswith("dataroost-") and first.name.endswith("Z.db")
     assert second.name.endswith("-1.db")
     assert (first.stat().st_mode & 0o777) == 0o600
-    assert validate_backup_file(first, latest_schema_version())["schema_version"] == 1
+    assert (
+        validate_backup_file(first, latest_schema_version())["schema_version"]
+        == latest_schema_version()
+    )
 
     pre = create_backup(db_path, backups_dir, prefix="pre-migrate", now=now)
     items = list_backups(backups_dir)
@@ -268,7 +277,7 @@ def test_restore_database_snapshots_current_and_removes_sidecars(tmp_path):
         sconn.close()
 
     # Restoring the safety backup brings the newer value back.
-    restore_database(db_path, safety, backups_dir, expected_schema_version=1)
+    restore_database(db_path, safety, backups_dir, expected_schema_version=latest_schema_version())
     conn = sqlite3.connect(db_path)
     try:
         assert conn.execute("SELECT value FROM meta WHERE key='probe'").fetchone()[0] == "after-backup"

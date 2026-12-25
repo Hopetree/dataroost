@@ -901,8 +901,10 @@ def overall_stats(db: Database) -> dict[str, Any]:
         ).fetchone()
         clients_row = conn.execute(
             "SELECT COUNT(*) AS total, "
-            "COALESCE(SUM(CASE WHEN revoked_at IS NULL THEN 1 ELSE 0 END), 0) AS active "
-            "FROM clients"
+            "COALESCE(SUM(CASE WHEN revoked_at IS NULL "
+            "AND (expires_at IS NULL OR expires_at > ?) THEN 1 ELSE 0 END), 0) AS active "
+            "FROM clients",
+            (now_iso(),),
         ).fetchone()
         return {
             "collections_count": collections_count,

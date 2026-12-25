@@ -14,7 +14,7 @@ from conftest import BASE_URL, build_config
 from dataroost.app import create_app
 from dataroost.cli import main
 from dataroost.domain.admin import is_admin_initialized, verify_admin_password
-from dataroost.storage.db import Database, ensure_data_dirs, init_database
+from dataroost.storage.db import Database, ensure_data_dirs, init_database, latest_schema_version
 
 
 def _config_for(data_dir: Path):
@@ -259,10 +259,52 @@ def test_create_token_command(tmp_path, monkeypatch, capsys):
     assert json.loads(row[1]) == ["todo.tasks", "kv.items"]
     assert row[2] == token[:10]
 
+    assert "到期时间" in out
     app = create_app(_config_for(data_dir), run_maintenance=False)
     with TestClient(app, base_url=BASE_URL) as http:
         response = http.get("/api/v1/meta", headers={"Authorization": f"Bearer {token}"})
         assert response.status_code == 200
+
+    # CLI can also set an expiry in days.
+    assert (
+        main(
+            [
+                "--data-dir",
+                str(data_dir),
+                "create-token",
+                "--name",
+                "临时脚本客户端",
+                "--expires-in-days",
+                "7",
+            ]
+        )
+        == 0
+    )
+    expiring_out = capsys.readouterr().out
+    expiring_match = re.search(r"cl_[0-9a-f]+", expiring_out)
+    assert expiring_match
+    assert "到期时间（UTC）: 20" in expiring_out
+    conn = sqlite3.connect(data_dir / "dataroost.db")
+    expires_at = conn.execute(
+        "SELECT expires_at FROM clients WHERE id = ?", (expiring_match.group(0),)
+    ).fetchone()[0]
+    conn.close()
+    assert expires_at is not None and expires_at.endswith("Z")
+    assert (
+        main(
+            [
+                "--data-dir",
+                str(data_dir),
+                "create-token",
+                "--name",
+                "bad",
+                "--expires-in-days",
+                "0",
+            ]
+        )
+        == 1
+    )
+    assert "正整数" in capsys.readouterr().err
 
 
 def test_serve_validates_initialization_and_locks_uvicorn(tmp_path, monkeypatch, capsys):
@@ -328,4 +370,4 @@ def test_init_database_directly_for_restore_helpers(tmp_path):
     data_dir = tmp_path / "direct"
     ensure_data_dirs(data_dir, data_dir / "backups", data_dir / "apps", data_dir / "logs")
     result = init_database(data_dir / "dataroost.db", data_dir / "backups")
-    assert result["schema_version"] == 1
+    assert result["schema_version"] == latest_schema_version()
