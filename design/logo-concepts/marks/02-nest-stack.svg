@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="dataroost 叠巢">
+  <g fill="none" stroke-linecap="round">
+    <path d="M18 48 C20 78 38 96 60 96 C82 96 100 78 102 48" stroke="#4CC9F0" stroke-width="10"/>
+    <path d="M31 46 C33 70 45 84 60 84 C75 84 87 70 89 46" stroke="#F3F7FD" stroke-width="9"/>
+    <path d="M44 44 C45 58 51 68 60 68 C69 68 75 58 76 44" stroke="#4CC9F0" stroke-width="8"/>
+  </g>
+  <circle cx="60" cy="33" r="11" fill="#FFB547"/>
+</svg>

@@ -1,0 +1,1329 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>dataroost · 品牌标识概念提案</title>
+    <style>
+      :root {
+        --paper: #eef1f6;
+        --surface: #ffffff;
+        --ink: #091426;
+        --ink-soft: #3b4a61;
+        --muted: #6c7c93;
+        --line: #d9e1ec;
+        --navy: #081426;
+        --navy-2: #10223f;
+        --cyan: #4cc9f0;
+        --cobalt: #3b6ef5;
+        --amber: #ffb547;
+        --amber-deep: #f59e0b;
+        --display: 'Avenir Next', 'SF Pro Display', 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei',
+          sans-serif;
+        --body: -apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', 'PingFang SC',
+          'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        --mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--body);
+        font-size: 15px;
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .wrap {
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 0 28px;
+      }
+
+      /* ---------- header ---------- */
+      .hero {
+        padding: 34px 0 40px;
+      }
+
+      .topline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding-bottom: 26px;
+        border-bottom: 1px solid rgba(9, 20, 38, 0.12);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        font-size: 16px;
+      }
+
+      .brand-tag {
+        padding: 5px 11px;
+        border-radius: 999px;
+        border: 1px solid rgba(9, 20, 38, 0.16);
+        font-size: 12px;
+        color: var(--ink-soft);
+        font-weight: 500;
+      }
+
+      .hero-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+        gap: 40px;
+        align-items: end;
+        padding-top: 42px;
+      }
+
+      .hero h1 {
+        margin: 0;
+        font-family: var(--display);
+        font-size: clamp(38px, 5.3vw, 64px);
+        line-height: 1.1;
+        letter-spacing: -0.045em;
+        font-weight: 700;
+      }
+
+      .hero h1 span {
+        display: block;
+      }
+
+      .hero h1 .soft {
+        color: #7d8da5;
+        font-weight: 600;
+      }
+
+      .hero-side {
+        padding-bottom: 6px;
+      }
+
+      .hero-side p {
+        margin: 0 0 14px;
+        color: var(--ink-soft);
+        font-size: 14.5px;
+        line-height: 1.8;
+      }
+
+      .meaning-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .meaning-row span {
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        font-size: 12.5px;
+        color: var(--ink-soft);
+      }
+
+      /* ---------- overview strip ---------- */
+      .overview {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 10px;
+        margin: 26px 0 8px;
+      }
+
+      .overview a {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 16px 8px 13px;
+        border-radius: 14px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        transition:
+          transform 0.16s ease,
+          border-color 0.16s ease;
+      }
+
+      .overview a:hover {
+        transform: translateY(-2px);
+        border-color: #b9c7db;
+      }
+
+      .overview svg {
+        width: 46px;
+        height: 46px;
+      }
+
+      .overview strong {
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .overview small {
+        font-size: 11px;
+        color: var(--muted);
+        text-align: center;
+        line-height: 1.4;
+      }
+
+      /* ---------- concept blocks ---------- */
+      .concept {
+        display: grid;
+        grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+        gap: 30px;
+        padding: 52px 0 54px;
+        border-top: 1px solid rgba(9, 20, 38, 0.12);
+      }
+
+      .concept:first-of-type {
+        border-top: 0;
+      }
+
+      .specimen {
+        position: relative;
+        min-height: 478px;
+        border-radius: 22px;
+        overflow: hidden;
+        background:
+          radial-gradient(360px 260px at 50% 38%, color-mix(in srgb, var(--glow, #4cc9f0) 24%, transparent), transparent 72%),
+          linear-gradient(155deg, #122746 0%, #0a162b 52%, #07111f 100%);
+        color: #f3f7fd;
+        --mark-accent: #ffb547;
+        --mark-secondary: #4cc9f0;
+        --mark-deep: #5b84ff;
+        --mark-ink: #07111f;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 20px 22px 20px;
+      }
+
+      .specimen::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+        background-size: 32px 32px;
+        mask-image: radial-gradient(ellipse at 50% 40%, black, transparent 78%);
+        pointer-events: none;
+      }
+
+      .specimen-top {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        font-size: 12px;
+        color: rgba(230, 239, 250, 0.62);
+      }
+
+      .specimen-top .num {
+        font-family: var(--mono);
+        letter-spacing: 0.04em;
+      }
+
+      .mark-stage {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        place-items: center;
+        padding: 4px 0;
+      }
+
+      .mark-stage svg {
+        width: min(248px, 60%);
+        height: auto;
+        filter: drop-shadow(0 24px 34px rgba(0, 0, 0, 0.28));
+      }
+
+      .specimen-foot {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 14px;
+      }
+
+      .icon-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .app-icon {
+        display: grid;
+        place-items: center;
+        border-radius: 22%;
+        width: 54px;
+        height: 54px;
+        background: linear-gradient(150deg, #1b3560, #0a162b);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #f3f7fd;
+        --mark-accent: #ffb547;
+        --mark-secondary: #4cc9f0;
+        --mark-deep: #5b84ff;
+        --mark-ink: #081426;
+      }
+
+      .app-icon svg {
+        width: 64%;
+        height: 64%;
+      }
+
+      .app-icon.light {
+        background: linear-gradient(150deg, #ffffff, #e8eef8);
+        border-color: #d7e0ee;
+        color: #091426;
+        --mark-secondary: #1e8fd8;
+        --mark-accent: #f59e0b;
+        --mark-deep: #3b6ef5;
+        --mark-ink: #ffffff;
+      }
+
+      .favicons {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 12px;
+        background: rgba(244, 247, 252, 0.94);
+        color: #091426;
+        --mark-secondary: #1e8fd8;
+        --mark-accent: #f59e0b;
+        --mark-deep: #3b6ef5;
+        --mark-ink: #ffffff;
+      }
+
+      .favicons svg {
+        display: block;
+      }
+
+      .favicons .s24 {
+        width: 24px;
+        height: 24px;
+      }
+
+      .favicons .s18 {
+        width: 18px;
+        height: 18px;
+      }
+
+      .favicons .s14 {
+        width: 14px;
+        height: 14px;
+      }
+
+      .concept-info {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding-top: 4px;
+      }
+
+      .kicker {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .concept h2 {
+        margin: 0;
+        font-family: var(--display);
+        font-size: 30px;
+        line-height: 1.15;
+        letter-spacing: -0.035em;
+        font-weight: 700;
+      }
+
+      .concept h2 em {
+        font-style: normal;
+        font-family: var(--mono);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--muted);
+        letter-spacing: 0;
+        margin-left: 10px;
+        white-space: nowrap;
+      }
+
+      .tagline {
+        margin: 0;
+        font-size: 16.5px;
+        font-weight: 600;
+        color: #16263f;
+        letter-spacing: -0.01em;
+      }
+
+      .rationale {
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: 14px;
+        line-height: 1.85;
+      }
+
+      .translation {
+        display: grid;
+        gap: 8px;
+        margin: 2px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .translation li {
+        display: grid;
+        grid-template-columns: 112px minmax(0, 1fr);
+        gap: 12px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        font-size: 13px;
+        line-height: 1.6;
+      }
+
+      .translation b {
+        font-weight: 650;
+        color: var(--ink);
+      }
+
+      .translation span {
+        color: var(--ink-soft);
+      }
+
+      .meta-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+        gap: 12px;
+        margin-top: 2px;
+      }
+
+      .lockup-card {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 11px;
+        min-height: 78px;
+        padding: 12px 16px;
+        border-radius: 14px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        color: #091426;
+        --mark-accent: #f59e0b;
+        --mark-secondary: #1e8fd8;
+        --mark-deep: #3b6ef5;
+        --mark-ink: #ffffff;
+      }
+
+      .lockup-card svg {
+        width: 38px;
+        height: 38px;
+        flex: none;
+      }
+
+      .lockup-word {
+        font-family: var(--display);
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.045em;
+        line-height: 1;
+      }
+
+      .lockup-word span {
+        color: var(--amber-deep);
+      }
+
+      .lockup-card.dark {
+        background: #0b172c;
+        border-color: #172a48;
+        color: #f3f7fd;
+        --mark-accent: #ffb547;
+        --mark-secondary: #4cc9f0;
+        --mark-deep: #5b84ff;
+        --mark-ink: #081426;
+      }
+
+      .palette {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+      }
+
+      .swatches {
+        display: flex;
+        gap: 6px;
+      }
+
+      .swatch {
+        flex: 1;
+        height: 24px;
+        border-radius: 7px;
+        border: 1px solid rgba(9, 20, 38, 0.08);
+      }
+
+      .hex-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 4px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--muted);
+      }
+
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+
+      .tags span {
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: rgba(59, 110, 245, 0.08);
+        color: #274fbf;
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      /* ---------- recommendation ---------- */
+      .closing {
+        margin-top: 12px;
+        padding: 50px 0 64px;
+        border-top: 1px solid rgba(9, 20, 38, 0.12);
+      }
+
+      .closing h2 {
+        margin: 0 0 8px;
+        font-family: var(--display);
+        font-size: clamp(26px, 3.2vw, 36px);
+        letter-spacing: -0.04em;
+        line-height: 1.2;
+      }
+
+      .closing > p {
+        margin: 0 0 26px;
+        color: var(--ink-soft);
+        max-width: 760px;
+      }
+
+      .rec-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .rec-card {
+        position: relative;
+        padding: 20px 20px 18px;
+        border-radius: 16px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+      }
+
+      .rec-card.primary {
+        background: linear-gradient(155deg, #10223f, #081426);
+        border-color: #10223f;
+        color: #f3f7fd;
+      }
+
+      .rec-card.primary p {
+        color: rgba(226, 236, 249, 0.76);
+      }
+
+      .rec-card.primary .rec-label {
+        color: var(--amber);
+      }
+
+      .rec-label {
+        display: inline-block;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--cobalt);
+        margin-bottom: 10px;
+      }
+
+      .rec-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+
+      .rec-head svg {
+        width: 34px;
+        height: 34px;
+        flex: none;
+        --mark-accent: #f59e0b;
+        --mark-secondary: #1e8fd8;
+        --mark-deep: #3b6ef5;
+        --mark-ink: #ffffff;
+        color: #091426;
+      }
+
+      .rec-card.primary .rec-head svg {
+        --mark-accent: #ffb547;
+        --mark-secondary: #4cc9f0;
+        --mark-deep: #5b84ff;
+        --mark-ink: #081426;
+        color: #f3f7fd;
+      }
+
+      .rec-head h3 {
+        margin: 0;
+        font-family: var(--display);
+        font-size: 20px;
+        letter-spacing: -0.03em;
+      }
+
+      .rec-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.75;
+        color: var(--ink-soft);
+      }
+
+      .next-steps {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 14px;
+        margin-top: 16px;
+      }
+
+      .next-card {
+        padding: 18px 20px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.62);
+        border: 1px solid var(--line);
+      }
+
+      .next-card h4 {
+        margin: 0 0 6px;
+        font-size: 14px;
+        font-weight: 650;
+      }
+
+      .next-card p {
+        margin: 0;
+        font-size: 13px;
+        color: var(--ink-soft);
+        line-height: 1.75;
+      }
+
+      footer {
+        padding: 22px 0 36px;
+        color: var(--muted);
+        font-size: 12px;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      /* ---------- color helpers for inline svg ---------- */
+      .on-dark {
+        color: #f3f7fd;
+        --mark-accent: #ffb547;
+        --mark-secondary: #4cc9f0;
+        --mark-deep: #5b84ff;
+        --mark-ink: #081426;
+      }
+
+      .on-light {
+        color: #091426;
+        --mark-accent: #f59e0b;
+        --mark-secondary: #1e8fd8;
+        --mark-deep: #3b6ef5;
+        --mark-ink: #ffffff;
+      }
+
+      .mono-ink {
+        color: #0b1526;
+        --mark-accent: currentColor;
+        --mark-secondary: currentColor;
+        --mark-deep: currentColor;
+        --mark-ink: #ffffff;
+      }
+
+      @media (max-width: 980px) {
+        .hero-grid {
+          grid-template-columns: 1fr;
+          gap: 22px;
+          align-items: start;
+        }
+
+        .overview {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        .concept {
+          grid-template-columns: 1fr;
+          gap: 20px;
+          padding: 40px 0;
+        }
+
+        .specimen {
+          min-height: 420px;
+        }
+
+        .rec-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .next-steps {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 620px) {
+        .wrap {
+          padding: 0 16px;
+        }
+
+        .topline {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+
+        .overview {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .meta-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .translation li {
+          grid-template-columns: 1fr;
+          gap: 2px;
+        }
+
+        .specimen-foot {
+          flex-wrap: wrap;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+
+        .overview a {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- shared symbol definitions (all marks use a 120×120 viewBox) -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <!-- 01 Roost Monogram -->
+        <symbol id="mark-roost-r" viewBox="0 0 120 120">
+          <g fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M32 100 V26" />
+            <path d="M32 26 H57 C77 26 90 37 90 53 C90 69 77 80 57 80 H32" />
+            <path d="M60 80 L90 100" />
+          </g>
+          <circle cx="61" cy="53" r="9.5" fill="var(--mark-accent, #ffb547)" />
+        </symbol>
+
+        <!-- 02 Nest Stack -->
+        <symbol id="mark-nest" viewBox="0 0 120 120">
+          <g fill="none" stroke-linecap="round">
+            <path
+              d="M18 48 C20 78 38 96 60 96 C82 96 100 78 102 48"
+              stroke="var(--mark-secondary, #4cc9f0)"
+              stroke-width="10"
+            />
+            <path
+              d="M31 46 C33 70 45 84 60 84 C75 84 87 70 89 46"
+              stroke="currentColor"
+              stroke-width="9"
+            />
+            <path
+              d="M44 44 C45 58 51 68 60 68 C69 68 75 58 76 44"
+              stroke="var(--mark-secondary, #4cc9f0)"
+              stroke-width="8"
+            />
+          </g>
+          <circle cx="60" cy="33" r="11" fill="var(--mark-accent, #ffb547)" />
+        </symbol>
+
+        <!-- 03 Home Brace -->
+        <symbol id="mark-home-brace" viewBox="0 0 120 120">
+          <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path
+              d="M48 20 C39 20 36 26 36 33 V47 C36 54 32 58 25 60 C32 62 36 66 36 73 V87 C36 94 39 100 48 100"
+              stroke="currentColor"
+              stroke-width="9"
+            />
+            <path
+              d="M72 20 C81 20 84 26 84 33 V47 C84 54 88 58 95 60 C88 62 84 66 84 73 V87 C84 94 81 100 72 100"
+              stroke="currentColor"
+              stroke-width="9"
+            />
+            <path
+              d="M46 64 L60 45 L74 64"
+              stroke="var(--mark-secondary, #4cc9f0)"
+              stroke-width="8"
+            />
+          </g>
+          <circle cx="60" cy="76" r="8.5" fill="var(--mark-accent, #ffb547)" />
+        </symbol>
+
+        <!-- 04 Perch Line -->
+        <symbol id="mark-perch" viewBox="0 0 120 120">
+          <path
+            d="M13 86 C34 76 86 76 107 86"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="9"
+            stroke-linecap="round"
+          />
+          <circle cx="37" cy="68" r="10" fill="var(--mark-secondary, #4cc9f0)" />
+          <circle cx="61" cy="60" r="14.5" fill="currentColor" />
+          <circle cx="86" cy="65" r="11" fill="var(--mark-accent, #ffb547)" />
+        </symbol>
+
+        <!-- 05 Origami Roost -->
+        <symbol id="mark-origami" viewBox="0 0 120 120">
+          <path
+            d="M12 98 C34 90 82 88 108 96"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="7"
+            stroke-linecap="round"
+          />
+          <!-- tail -->
+          <polygon points="14,85 46,72 39,92" fill="var(--mark-deep, #5b84ff)" />
+          <!-- body / belly -->
+          <polygon points="46,72 84,58 92,72 74,88 39,92" fill="currentColor" />
+          <!-- folded wing -->
+          <polygon points="46,72 65,30 82,58 59,71" fill="var(--mark-secondary, #4cc9f0)" />
+          <!-- head -->
+          <polygon points="82,58 96,49 103,62 92,72" fill="currentColor" />
+          <!-- beak -->
+          <polygon points="99,52 113,56 98,63" fill="var(--mark-accent, #ffb547)" />
+          <circle cx="92" cy="59" r="2.5" fill="var(--mark-ink, #081426)" />
+        </symbol>
+
+        <!-- 06 r· Terminal -->
+        <symbol id="mark-r-dot" viewBox="0 0 120 120">
+          <g fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M38 94 V40" />
+            <path d="M38 60 C38 44 52 38 66 38 H70" />
+          </g>
+          <circle cx="84" cy="38" r="12" fill="var(--mark-accent, #ffb547)" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="wrap">
+      <header class="hero">
+        <div class="topline">
+          <div class="brand">
+            <svg width="26" height="26" class="on-dark" style="color: #091426; --mark-accent: #f59e0b; --mark-secondary: #2f6fd6; --mark-deep: #3b6ef5; --mark-ink: #ffffff" aria-hidden="true">
+              <use href="#mark-nest" />
+            </svg>
+            <span>dataroost</span>
+          </div>
+          <span class="brand-tag">品牌标识概念提案 · 6 个方向</span>
+        </div>
+
+        <div class="hero-grid">
+          <h1>
+            <span>把数据，</span>
+            <span class="soft">安放在自己的栖所。</span>
+          </h1>
+          <div class="hero-side">
+            <p>
+              dataroost = <b>data</b> + <b>roost</b>（栖木、栖息处）。它是一款纯内网、本地自用的 JSON
+              数据中枢：让浏览器扩展与单 HTML 应用的数据回到本机、安全留存，并在多个客户端之间有序同步。
+            </p>
+            <div class="meaning-row">
+              <span>数据归巢</span>
+              <span>多端群栖</span>
+              <span>版本层积</span>
+              <span>本地边界</span>
+            </div>
+          </div>
+        </div>
+
+        <nav class="overview" aria-label="概念速览">
+          <a href="#c1">
+            <svg class="on-light" aria-hidden="true"><use href="#mark-roost-r" /></svg>
+            <strong>归栖 R</strong>
+            <small>R 字腔里的数据点</small>
+          </a>
+          <a href="#c2">
+            <svg class="on-light" aria-hidden="true"><use href="#mark-nest" /></svg>
+            <strong>叠巢</strong>
+            <small>层积的巢，托住种子</small>
+          </a>
+          <a href="#c3">
+            <svg class="on-light" aria-hidden="true"><use href="#mark-home-brace" /></svg>
+            <strong>栖屋</strong>
+            <small>JSON 括号成了屋檐</small>
+          </a>
+          <a href="#c4">
+            <svg class="on-light" aria-hidden="true"><use href="#mark-perch" /></svg>
+            <strong>群栖</strong>
+            <small>多端落在同一条栖线</small>
+          </a>
+          <a href="#c5">
+            <svg class="on-light" aria-hidden="true"><use href="#mark-origami" /></svg>
+            <strong>折纸栖鸟</strong>
+            <small>数据折面，归巢之鸟</small>
+          </a>
+          <a href="#c6">
+            <svg class="on-light" aria-hidden="true"><use href="#mark-r-dot" /></svg>
+            <strong>r· 栖点</strong>
+            <small>小写 r 肩头的数据点</small>
+          </a>
+        </nav>
+      </header>
+
+      <!-- ============ 01 ============ -->
+      <section class="concept" id="c1" style="--glow: #4cc9f0">
+        <div class="specimen">
+          <div class="specimen-top">
+            <span class="num">01 / 06</span>
+            <span>ROOST MONOGRAM</span>
+          </div>
+          <div class="mark-stage">
+            <svg class="on-dark" aria-hidden="true"><use href="#mark-roost-r" /></svg>
+          </div>
+          <div class="specimen-foot">
+            <div class="icon-row">
+              <div class="app-icon">
+                <svg aria-hidden="true"><use href="#mark-roost-r" /></svg>
+              </div>
+              <div class="app-icon light">
+                <svg aria-hidden="true"><use href="#mark-roost-r" /></svg>
+              </div>
+              <div class="favicons" aria-hidden="true">
+                <svg class="s24"><use href="#mark-roost-r" /></svg>
+                <svg class="s18"><use href="#mark-roost-r" /></svg>
+                <svg class="s14"><use href="#mark-roost-r" /></svg>
+              </div>
+            </div>
+            <svg class="mono-ink" width="46" height="46" style="--mark-accent: #f59e0b" aria-hidden="true">
+              <use href="#mark-roost-r" />
+            </svg>
+          </div>
+        </div>
+        <div class="concept-info">
+          <div class="kicker"><span>01</span><span>·</span><span>字母标识 / 稳重直接</span></div>
+          <h2>归栖 R <em>Roost Monogram</em></h2>
+          <p class="tagline">字母 R 是一根栖木，也是一处把数据收拢在怀里的容器。</p>
+          <p class="rationale">
+            直接用大写 R 锚定项目名 dataroost，降低记忆成本；R 的字腔自然形成一个半围合的空间，琥珀色圆点像一枚归巢的数据种子停在其中。它不画鸟、不画云，用最克制的几何关系表达「本地留存」与「数据归处」，在文档、管理台侧栏与中小尺寸图标中都很稳。
+          </p>
+          <ul class="translation">
+            <li><b>R 字形</b><span>Roost / dataroost 的首字母，品牌名与符号强绑定。</span></li>
+            <li><b>字腔圆点</b><span>每一条记录、每一个 JSON 文档，被安全地包裹在本地。</span></li>
+            <li><b>圆头等宽笔画</b><span>温和、可靠、有手工感，避免冷硬的纯科技线条。</span></li>
+          </ul>
+          <div class="meta-grid">
+            <div class="lockup-card">
+              <svg class="on-light" aria-hidden="true"><use href="#mark-roost-r" /></svg>
+              <span class="lockup-word">dataroost</span>
+            </div>
+            <div class="palette">
+              <div class="swatches">
+                <div class="swatch" style="background: #0b1526"></div>
+                <div class="swatch" style="background: #f3f7fd"></div>
+                <div class="swatch" style="background: #ffb547"></div>
+              </div>
+              <div class="hex-row"><span>#0B1526</span><span>#F3F7FD</span><span>#FFB547</span></div>
+            </div>
+          </div>
+          <div class="tags"><span># 名称识别</span><span># 企业感</span><span># 头像 / 文档图标</span></div>
+        </div>
+      </section>
+
+      <!-- ============ 02 ============ -->
+      <section class="concept" id="c2" style="--glow: #4cc9f0">
+        <div class="specimen">
+          <div class="specimen-top">
+            <span class="num">02 / 06</span>
+            <span>NEST STACK</span>
+          </div>
+          <div class="mark-stage">
+            <svg class="on-dark" aria-hidden="true"><use href="#mark-nest" /></svg>
+          </div>
+          <div class="specimen-foot">
+            <div class="icon-row">
+              <div class="app-icon">
+                <svg aria-hidden="true"><use href="#mark-nest" /></svg>
+              </div>
+              <div class="app-icon light">
+                <svg aria-hidden="true"><use href="#mark-nest" /></svg>
+              </div>
+              <div class="favicons" aria-hidden="true">
+                <svg class="s24"><use href="#mark-nest" /></svg>
+                <svg class="s18"><use href="#mark-nest" /></svg>
+                <svg class="s14"><use href="#mark-nest" /></svg>
+              </div>
+            </div>
+            <svg class="mono-ink" width="46" height="46" aria-hidden="true">
+              <use href="#mark-nest" />
+            </svg>
+          </div>
+        </div>
+        <div class="concept-info">
+          <div class="kicker"><span>02</span><span>·</span><span>抽象符号 / 图标识别</span></div>
+          <h2>叠巢 <em>Nest Stack</em></h2>
+          <p class="tagline">一层层托住数据的巢，也是一圈圈沉淀下来的历史。</p>
+          <p class="rationale">
+            三道由外向内收拢的碗形弧线既像鸟巢，也像同步的往返轨迹与版本历史的层积；顶端暖色圆点是被稳稳托住的「数据种子」。碗形开口向上，表达接纳与归巢，而不是把数据射向云端；青蓝与琥珀的冷暖对比，让「本地核心」在远处也能被一眼认出。
+          </p>
+          <ul class="translation">
+            <li><b>三层弧线</b><span>版本历史、多端同步与本地备份的层叠保障。</span></li>
+            <li><b>向上开口</b><span>接住数据，而不是上传/外发；呼应本地优先。</span></li>
+            <li><b>琥珀圆点</b><span>数据核心：体积最小，却是整个系统存在的理由。</span></li>
+          </ul>
+          <div class="meta-grid">
+            <div class="lockup-card dark">
+              <svg class="on-dark" aria-hidden="true"><use href="#mark-nest" /></svg>
+              <span class="lockup-word">dataroost<span>.</span></span>
+            </div>
+            <div class="palette">
+              <div class="swatches">
+                <div class="swatch" style="background: #081426"></div>
+                <div class="swatch" style="background: #4cc9f0"></div>
+                <div class="swatch" style="background: #ffb547"></div>
+              </div>
+              <div class="hex-row"><span>#081426</span><span>#4CC9F0</span><span>#FFB547</span></div>
+            </div>
+          </div>
+          <div class="tags"><span># 图标识别度最高</span><span># 抽象耐看</span><span># favicon 友好</span></div>
+        </div>
+      </section>
+
+      <!-- ============ 03 ============ -->
+      <section class="concept" id="c3" style="--glow: #3b6ef5">
+        <div class="specimen">
+          <div class="specimen-top">
+            <span class="num">03 / 06</span>
+            <span>HOME BRACE</span>
+          </div>
+          <div class="mark-stage">
+            <svg class="on-dark" aria-hidden="true"><use href="#mark-home-brace" /></svg>
+          </div>
+          <div class="specimen-foot">
+            <div class="icon-row">
+              <div class="app-icon">
+                <svg aria-hidden="true"><use href="#mark-home-brace" /></svg>
+              </div>
+              <div class="app-icon light">
+                <svg aria-hidden="true"><use href="#mark-home-brace" /></svg>
+              </div>
+              <div class="favicons" aria-hidden="true">
+                <svg class="s24"><use href="#mark-home-brace" /></svg>
+                <svg class="s18"><use href="#mark-home-brace" /></svg>
+                <svg class="s14"><use href="#mark-home-brace" /></svg>
+              </div>
+            </div>
+            <svg class="mono-ink" width="46" height="46" style="--mark-secondary: #0b1526" aria-hidden="true">
+              <use href="#mark-home-brace" />
+            </svg>
+          </div>
+        </div>
+        <div class="concept-info">
+          <div class="kicker"><span>03</span><span>·</span><span>语义结合 / 开发者一眼懂</span></div>
+          <h2>栖屋 <em>Home Brace</em></h2>
+          <p class="tagline">JSON 的花括号，成了遮风避雨的屋檐。</p>
+          <p class="rationale">
+            花括号 <code>{ }</code> 是 JSON 的天然符号，在这里被拉成一座小房子的左右墙与屋脊；屋檐下是琥珀色的数据点。它把「JSON 数据的本地家园」讲得最直白——数据不是被托管在别人的云上，而是有一个随时可以回去的本地容器；左右围合的结构也天然表达边界与保护。
+          </p>
+          <ul class="translation">
+            <li><b>花括号 { }</b><span>JSON 数据格式，开发者零解释成本。</span></li>
+            <li><b>屋脊与墙体</b><span>本地自宅 / 自托管，不是云端租户。</span></li>
+            <li><b>暖色圆点</b><span>被庇护的数据本身，是屋檐下的家的重心。</span></li>
+          </ul>
+          <div class="meta-grid">
+            <div class="lockup-card">
+              <svg class="on-light" aria-hidden="true"><use href="#mark-home-brace" /></svg>
+              <span class="lockup-word">dataroost</span>
+            </div>
+            <div class="palette">
+              <div class="swatches">
+                <div class="swatch" style="background: #0b1526"></div>
+                <div class="swatch" style="background: #4cc9f0"></div>
+                <div class="swatch" style="background: #ffb547"></div>
+              </div>
+              <div class="hex-row"><span>#0B1526</span><span>#4CC9F0</span><span>#FFB547</span></div>
+            </div>
+          </div>
+          <div class="tags"><span># 语义直白</span><span># JSON + 本地</span><span># 启动页 / 文档</span></div>
+        </div>
+      </section>
+
+      <!-- ============ 04 ============ -->
+      <section class="concept" id="c4" style="--glow: #5b84ff">
+        <div class="specimen">
+          <div class="specimen-top">
+            <span class="num">04 / 06</span>
+            <span>PERCH LINE</span>
+          </div>
+          <div class="mark-stage">
+            <svg class="on-dark" aria-hidden="true"><use href="#mark-perch" /></svg>
+          </div>
+          <div class="specimen-foot">
+            <div class="icon-row">
+              <div class="app-icon">
+                <svg aria-hidden="true"><use href="#mark-perch" /></svg>
+              </div>
+              <div class="app-icon light">
+                <svg aria-hidden="true"><use href="#mark-perch" /></svg>
+              </div>
+              <div class="favicons" aria-hidden="true">
+                <svg class="s24"><use href="#mark-perch" /></svg>
+                <svg class="s18"><use href="#mark-perch" /></svg>
+                <svg class="s14"><use href="#mark-perch" /></svg>
+              </div>
+            </div>
+            <svg class="mono-ink" width="46" height="46" aria-hidden="true">
+              <use href="#mark-perch" />
+            </svg>
+          </div>
+        </div>
+        <div class="concept-info">
+          <div class="kicker"><span>04</span><span>·</span><span>关系拓扑 / 生动叙事</span></div>
+          <h2>群栖 <em>Perch Line</em></h2>
+          <p class="tagline">多端如鸟，落在同一条栖线上。</p>
+          <p class="rationale">
+            浏览器扩展、单 HTML 应用与其他客户端是大小不一的节点，最终都停栖在同一条弧形栖木上。弧线既像一条同步信道，也像全局序号 <code>seq</code> 串起的时间线；暖色主节点是本地数据中枢，其余节点向它靠拢。它把「多客户端 → 一个本地中心」的拓扑关系，用非常轻盈的方式表达出来。
+          </p>
+          <ul class="translation">
+            <li><b>弧形栖线</b><span>同步信道 / 全局 seq 时间线，也可看作一张弓形栖木。</span></li>
+            <li><b>三个节点</b><span>扩展、单 HTML 应用与其他数据源，多端共栖。</span></li>
+            <li><b>暖色主节点</b><span>本地数据中枢 hub，不高高在上，只是中间最稳定的那一个。</span></li>
+          </ul>
+          <div class="meta-grid">
+            <div class="lockup-card">
+              <svg class="on-light" aria-hidden="true"><use href="#mark-perch" /></svg>
+              <span class="lockup-word">dataroost</span>
+            </div>
+            <div class="palette">
+              <div class="swatches">
+                <div class="swatch" style="background: #0b1526"></div>
+                <div class="swatch" style="background: #4cc9f0"></div>
+                <div class="swatch" style="background: #ffb547"></div>
+              </div>
+              <div class="hex-row"><span>#0B1526</span><span>#4CC9F0</span><span>#FFB547</span></div>
+            </div>
+          </div>
+          <div class="tags"><span># 多端同步</span><span># 拓扑关系</span><span># 介绍页 / 架构图</span></div>
+        </div>
+      </section>
+
+      <!-- ============ 05 ============ -->
+      <section class="concept" id="c5" style="--glow: #3b6ef5">
+        <div class="specimen">
+          <div class="specimen-top">
+            <span class="num">05 / 06</span>
+            <span>ORIGAMI ROOST</span>
+          </div>
+          <div class="mark-stage">
+            <svg class="on-dark" aria-hidden="true"><use href="#mark-origami" /></svg>
+          </div>
+          <div class="specimen-foot">
+            <div class="icon-row">
+              <div class="app-icon">
+                <svg aria-hidden="true"><use href="#mark-origami" /></svg>
+              </div>
+              <div class="app-icon light">
+                <svg aria-hidden="true"><use href="#mark-origami" /></svg>
+              </div>
+              <div class="favicons" aria-hidden="true">
+                <svg class="s24"><use href="#mark-origami" /></svg>
+                <svg class="s18"><use href="#mark-origami" /></svg>
+                <svg class="s14"><use href="#mark-origami" /></svg>
+              </div>
+            </div>
+            <svg class="mono-ink" width="46" height="46" style="--mark-accent: #f59e0b; --mark-secondary: #0b1526; --mark-deep: #0b1526" aria-hidden="true">
+              <use href="#mark-origami" />
+            </svg>
+          </div>
+        </div>
+        <div class="concept-info">
+          <div class="kicker"><span>05</span><span>·</span><span>叙事温度 / 可延展插画</span></div>
+          <h2>折纸栖鸟 <em>Origami Roost</em></h2>
+          <p class="tagline">用几片折面，折出一只归巢的鸟。</p>
+          <p class="rationale">
+            折纸由平面的「面」折叠成有生命的形体，就像一条条 JSON 记录组成可用的应用；停栖在枝头的鸟呼应 roost 最原始的意象——鸟归巢。相比纯抽象几何，它更有温度和故事性，适合个人自用产品的气质，也能自然延展为空状态、示例应用与插画系统里的主角。
+          </p>
+          <ul class="translation">
+            <li><b>多面折纸</b><span>结构化数据 / 多边形折面，理性与手工感并存。</span></li>
+            <li><b>枝头栖鸟</b><span>roost 的原始画面：飞出去的数据，最终回到自己的枝头。</span></li>
+            <li><b>琥珀色喙与眼</b><span>点睛的暖色，与深蓝、青蓝形成稳定的三色体系。</span></li>
+          </ul>
+          <div class="meta-grid">
+            <div class="lockup-card">
+              <svg class="on-light" aria-hidden="true"><use href="#mark-origami" /></svg>
+              <span class="lockup-word">dataroost</span>
+            </div>
+            <div class="palette">
+              <div class="swatches">
+                <div class="swatch" style="background: #0b1526"></div>
+                <div class="swatch" style="background: #3b6ef5"></div>
+                <div class="swatch" style="background: #4cc9f0"></div>
+                <div class="swatch" style="background: #ffb547"></div>
+              </div>
+              <div class="hex-row"><span>#0B1526</span><span>#3B6EF5</span><span>#4CC9F0</span><span>#FFB547</span></div>
+            </div>
+          </div>
+          <div class="tags"><span># 有温度</span><span># 故事性强</span><span># 吉祥物 / 插画延展</span></div>
+        </div>
+      </section>
+
+      <!-- ============ 06 ============ -->
+      <section class="concept" id="c6" style="--glow: #4cc9f0">
+        <div class="specimen">
+          <div class="specimen-top">
+            <span class="num">06 / 06</span>
+            <span>ROOST TERMINAL</span>
+          </div>
+          <div class="mark-stage">
+            <svg class="on-dark" aria-hidden="true"><use href="#mark-r-dot" /></svg>
+          </div>
+          <div class="specimen-foot">
+            <div class="icon-row">
+              <div class="app-icon">
+                <svg aria-hidden="true"><use href="#mark-r-dot" /></svg>
+              </div>
+              <div class="app-icon light">
+                <svg aria-hidden="true"><use href="#mark-r-dot" /></svg>
+              </div>
+              <div class="favicons" aria-hidden="true">
+                <svg class="s24"><use href="#mark-r-dot" /></svg>
+                <svg class="s18"><use href="#mark-r-dot" /></svg>
+                <svg class="s14"><use href="#mark-r-dot" /></svg>
+              </div>
+            </div>
+            <svg class="mono-ink" width="46" height="46" style="--mark-accent: #f59e0b" aria-hidden="true">
+              <use href="#mark-r-dot" />
+            </svg>
+          </div>
+        </div>
+        <div class="concept-info">
+          <div class="kicker"><span>06</span><span>·</span><span>极简字标搭档 / 开发者气质</span></div>
+          <h2>r· 栖点 <em>Roost Terminal</em></h2>
+          <p class="tagline">一枚小写 r，肩头停着数据点。</p>
+          <p class="rationale">
+            小写几何 r 像一根立起的栖木，伸出的肩部是一截枝桠，琥珀圆点像一个终端节点停在上面。它把「r」与「数据点」压缩到极简，和 dataroost 小写字标可以直接融合成一体；气质克制、现代，适合命令行、开发者工具与文档页，也适合作为管理台的小尺寸标记。
+          </p>
+          <ul class="translation">
+            <li><b>小写 r</b><span>roost 的首字母，比大写 R 更轻、更贴近开发者工具。</span></li>
+            <li><b>肩部弧线</b><span>伸出的栖木 / 同步通道，把数据送到该去的地方。</span></li>
+            <li><b>末端圆点</b><span>数据节点；也像 JSON object 结束时的那个「句点」。</span></li>
+          </ul>
+          <div class="meta-grid">
+            <div class="lockup-card dark">
+              <svg class="on-dark" aria-hidden="true"><use href="#mark-r-dot" /></svg>
+              <span class="lockup-word">dataroost</span>
+            </div>
+            <div class="palette">
+              <div class="swatches">
+                <div class="swatch" style="background: #081426"></div>
+                <div class="swatch" style="background: #f3f7fd"></div>
+                <div class="swatch" style="background: #ffb547"></div>
+              </div>
+              <div class="hex-row"><span>#081426</span><span>#F3F7FD</span><span>#FFB547</span></div>
+            </div>
+          </div>
+          <div class="tags"><span># 极简</span><span># 字标融合</span><span># CLI / 文档 / 管理台</span></div>
+        </div>
+      </section>
+
+      <!-- ============ recommendation ============ -->
+      <section class="closing">
+        <h2>怎么选：三个优先方向</h2>
+        <p>
+          如果希望标识既抽象耐看、又能在 16px 的 favicon 里保持识别，优先考虑<strong>叠巢</strong>；如果更看重品牌名与符号的直接绑定、希望传递稳重的本地服务感，优先考虑<strong>归栖 R</strong>；如果希望品牌更有温度、便于做示例应用与插画延展，<strong>折纸栖鸟</strong>会更有表现空间。其余三个方向分别覆盖「JSON + 家」的直白语义、多端同步的拓扑关系，以及极简字标搭档。
+        </p>
+        <div class="rec-grid">
+          <article class="rec-card primary">
+            <span class="rec-label">首选 · 抽象主标</span>
+            <div class="rec-head">
+              <svg class="on-dark" aria-hidden="true"><use href="#mark-nest" /></svg>
+              <h3>02 叠巢</h3>
+            </div>
+            <p>
+              巢、版本层积、同步往返三层含义叠在一个极简符号里；冷暖色对比鲜明，16px 仍能读出「巢托着一点」，最适合作为 App Icon、favicon 与产品主标。
+            </p>
+          </article>
+          <article class="rec-card">
+            <span class="rec-label">稳健 · 名称绑定</span>
+            <div class="rec-head">
+              <svg class="on-light" aria-hidden="true"><use href="#mark-roost-r" /></svg>
+              <h3>01 归栖 R</h3>
+            </div>
+            <p>
+              与 dataroost 名称一一对应，R 字腔包裹数据点，稳重、正式、经得起长期使用；适合管理台、文档、发布包等偏正式的场景。
+            </p>
+          </article>
+          <article class="rec-card">
+            <span class="rec-label">温度 · 故事延展</span>
+            <div class="rec-head">
+              <svg class="on-light" aria-hidden="true"><use href="#mark-origami" /></svg>
+              <h3>05 折纸栖鸟</h3>
+            </div>
+            <p>
+              折面来自 JSON 的结构感，栖鸟来自 roost 的画面感；更有记忆点，适合示例应用、空状态、启动页与个人用户向的传播素材。
+            </p>
+          </article>
+        </div>
+        <div class="next-steps">
+          <div class="next-card">
+            <h4>还可以这样组合</h4>
+            <p>
+              主标用<strong>叠巢</strong>的包覆结构与暖色数据点，字标用<strong>r· 栖点</strong>的轻量气质，示例应用/文档插画使用<strong>折纸栖鸟</strong>——既保持系统一致性，也让不同触点各有性格。
+            </p>
+          </div>
+          <div class="next-card">
+            <h4>定稿后可继续细化</h4>
+            <p>
+              选定方向后，我可以继续做：1）按网格精修曲线与比例；2）输出 16/24/32px 简化版 favicon 与深色/浅色/单色规范；3）输出独立 SVG 与使用说明；4）替换管理台侧边栏、登录页、favicon、扩展示例与文档中的现有标识。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <span>dataroost · logo concept board</span>
+        <span>所有图形均为原创 SVG 方案；字标字体为系统字体的示意排版，定稿可转为定制字形。</span>
+      </footer>
+    </div>
+  </body>
+</html>

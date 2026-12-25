@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="dataroost 归栖 R">
+  <g fill="none" stroke="#F3F7FD" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 100 V26"/>
+    <path d="M32 26 H57 C77 26 90 37 90 53 C90 69 77 80 57 80 H32"/>
+    <path d="M60 80 L90 100"/>
+  </g>
+  <circle cx="61" cy="53" r="9.5" fill="#FFB547"/>
+</svg>

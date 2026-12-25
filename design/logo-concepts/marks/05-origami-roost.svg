@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="dataroost 折纸栖鸟">
+  <path d="M12 98 C34 90 82 88 108 96" fill="none" stroke="#F3F7FD" stroke-width="7" stroke-linecap="round"/>
+  <polygon points="14,85 46,72 39,92" fill="#5B84FF"/>
+  <polygon points="46,72 84,58 92,72 74,88 39,92" fill="#F3F7FD"/>
+  <polygon points="46,72 65,30 82,58 59,71" fill="#4CC9F0"/>
+  <polygon points="82,58 96,49 103,62 92,72" fill="#F3F7FD"/>
+  <polygon points="99,52 113,56 98,63" fill="#FFB547"/>
+  <circle cx="92" cy="59" r="2.5" fill="#081426"/>
+</svg>
