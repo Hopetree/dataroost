@@ -1,7 +1,7 @@
 # DataRoost 同步协议与 API 契约
 
-- 协议版本：`protocol_version = 1`（SDK 版本 `0.1.0`）
-- 适用服务版本：`0.1.0`
+- 协议版本：`protocol_version = 1`（SDK 版本 `0.1.1`）
+- 适用服务版本：`0.1.1`
 - 所有接口均为同源相对路径；默认地址 `http://127.0.0.1:8654`
 
 ## 1. 通用约定
@@ -95,13 +95,13 @@
 - 吊销、轮换、过期或删除后旧 Token 立即返回 `401 unauthorized`（过期时错误消息为“访问令牌已过期”）。
 - 客户端可选集合白名单：`collections = null` 表示全部集合，或集合名数组。**白名单检查先于集合存在性检查**，白名单外的任何集合操作（含 `changes`、`batch` 的单条）一律返回 `403 forbidden`，不泄露集合是否存在。
 - `last_seen_at` 在鉴权请求时限频更新（最多每 60 秒一次）。
-- SDK 每个请求附带 `X-Dataroost-SDK: 0.1.0`，便于服务端排查。
+- SDK 每个请求附带 `X-Dataroost-SDK: 0.1.1`，便于服务端排查。
 
 ## 4. 同步 API `/api/v1`
 
 ### 4.1 `GET /api/v1/health`
 
-无需鉴权，仅返回 `{"status":"ok","version":"0.1.0"}`。不暴露数据库路径、Token 或内部配置。
+无需鉴权，仅返回 `{"status":"ok","version":"0.1.1"}`。不暴露数据库路径、Token 或内部配置。
 
 ### 4.2 `GET /api/v1/meta`
 
@@ -110,7 +110,7 @@ Bearer 鉴权。
 ```json
 {
   "protocol_version": 1,
-  "server_version": "0.1.0",
+  "server_version": "0.1.1",
   "head": 42,
   "tombstone_watermark": 0,
   "limits": {

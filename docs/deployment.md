@@ -29,8 +29,8 @@ sudo useradd --system --user-group --home-dir /var/lib/dataroost \
   --no-create-home --shell /usr/sbin/nologin dataroost
 
 # 2) 解压发布包并建立稳定入口 /opt/dataroost
-sudo tar -xzf dataroost-0.1.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.1.0 /opt/dataroost
+sudo tar -xzf dataroost-0.1.1.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.1.1 /opt/dataroost
 
 # 3) 准备数据目录、配置目录与配置模板
 sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
@@ -142,7 +142,7 @@ sudo systemctl disable --now dataroost
 sudo rm -f /etc/systemd/system/dataroost.service
 sudo systemctl daemon-reload
 # 确认不再需要后，可再删除：
-# sudo rm -rf /etc/dataroost /var/lib/dataroost /opt/dataroost-0.1.0 /opt/dataroost
+# sudo rm -rf /etc/dataroost /var/lib/dataroost /opt/dataroost-0.1.1 /opt/dataroost
 # sudo userdel dataroost; sudo groupdel dataroost
 ```
 
@@ -208,7 +208,7 @@ curl http://127.0.0.1:8654/api/v1/health
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `DATAROOST_VERSION` | `0.1.0` | 镜像标签 `dataroost:<version>` |
+| `DATAROOST_VERSION` | `0.1.1` | 镜像标签 `dataroost:<version>` |
 | `DATAROOST_PORT` | `8654` | 宿主机回环映射端口（容器内始终监听 8654） |
 | `DATAROOST_CONFIG_DIR` | `./deploy/docker/config` | 宿主机配置目录，挂载到 `/config/dataroost:ro` |
 | `DATAROOST_VOLUME_NAME` | `dataroost-data` | 持久化数据卷名 |

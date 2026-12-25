@@ -59,8 +59,8 @@ RUN_E2E=1 PLAYWRIGHT_CHANNEL=chrome ./scripts/test_all.sh
 python3.12 -B tools/build_release.py
 
 # 单独扫描目录 / 运行期门禁
-python3.12 -B tools/scan_release.py --root dist/dataroost-0.1.0
-python3.12 -B tools/runtime_gate.py --root dist/dataroost-0.1.0 --report gate-report.txt
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.1.1
+python3.12 -B tools/runtime_gate.py --root dist/dataroost-0.1.1 --report gate-report.txt
 ```
 
 SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileSync`/`spawn` 启动真实后端：优先使用仓库根目录 `.venv/bin/python`，否则使用环境变量 `PYTHON_BIN` 或 `python3.12`。该 Python 环境必须能导入 `starlette` 与 `uvicorn`。E2E 使用随机临时数据目录并自动初始化管理员、托管 `examples/single-html/index.html` 到 `/apps/todo/`，退出时清理；默认监听 `127.0.0.1:8899`（可用 `E2E_PORT` 覆盖）。若未设置 `PLAYWRIGHT_CHANNEL=chrome`，需要先运行 `pnpm exec playwright install chromium`。
@@ -123,11 +123,11 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 ## 6. 发布流程
 
-1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.1.0`）；更新 `CHANGELOG.md`。
+1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.1.1`）；更新 `CHANGELOG.md`。
 2. 运行 `./scripts/test_all.sh` 与 `./scripts/build_frontend.sh`。
-3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 会在所有测试通过后重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release` artifact 上传。
+3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 仅在推送 `v*` tag 时运行（需全部测试通过）：重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release-<tag>` artifact 上传。
 4. 在目标零安装 Python 3.12 环境中按 `docs/runbook.md` §3 执行验收并留存 `runtime-gate-report.txt`。
-5. 打标签（`v<version>`）并发布 GitHub Release（附 tar.gz 与门禁报告）。
+5. 推送 `v<version>` tag 触发 CI 构建 `dataroost-release-<tag>` artifact，可按需下载并发布 GitHub Release（附 tar.gz 与门禁报告）。
 
 ## 7. 调试技巧
 

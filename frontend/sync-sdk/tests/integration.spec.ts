@@ -78,7 +78,7 @@ describe('client handshake and configuration', () => {
     const { client } = await makeClient(collection, 'doc', { fetch: wrappedFetch })
     expect(headersSeen.length).toBeGreaterThanOrEqual(1)
     expect(headersSeen[0].Authorization).toBe(`Bearer ${token}`)
-    expect(headersSeen[0]['X-Dataroost-SDK']).toBe('0.1.0')
+    expect(headersSeen[0]['X-Dataroost-SDK']).toBe('0.1.1')
     const meta = await client.meta()
     expect(meta.protocol_version).toBe(1)
     expect(typeof meta.server_version).toBe('string')

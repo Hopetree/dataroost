@@ -77,8 +77,8 @@
 发布包内只有白名单文本文件（`.py/.html/.css/.js/.json/.svg/.toml/.md/.txt/.sql/.service`），解压即用，不需要 `pip install`、Node、虚拟环境或任何编译步骤：
 
 ```bash
-tar -xzf dataroost-0.1.0.tar.gz
-cd dataroost-0.1.0
+tar -xzf dataroost-0.1.1.tar.gz
+cd dataroost-0.1.1
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
@@ -133,8 +133,8 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 ```bash
 sudo useradd --system --user-group --home-dir /var/lib/dataroost \
   --no-create-home --shell /usr/sbin/nologin dataroost
-sudo tar -xzf dataroost-0.1.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.1.0 /opt/dataroost
+sudo tar -xzf dataroost-0.1.1.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.1.1 /opt/dataroost
 sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
 sudo install -d -o root -g root -m 0755 /etc/dataroost
 sudo install -o root -g dataroost -m 0640 \
@@ -347,7 +347,7 @@ controller.start()
 python3.12 -B tools/build_release.py
 
 # 仅扫描任意目录
-python3.12 -B tools/scan_release.py --root dist/dataroost-0.1.0
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.1.1
 
 # 在目标机器上执行完整运行期门禁
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt

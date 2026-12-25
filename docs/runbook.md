@@ -14,7 +14,7 @@
 发布包命名 `dataroost-<version>.tar.gz`，解压后的目录只包含白名单文本文件：
 
 ```text
-dataroost-0.1.0/
+dataroost-0.1.1/
 ├── dataroost/            # Python 包（含 web/admin 与 web/sdk 静态文本产物）
 ├── tools/
 │   ├── runtime_gate.py
@@ -33,8 +33,8 @@ dataroost-0.1.0/
 ```
 
 ```bash
-tar -xzf dataroost-0.1.0.tar.gz
-cd dataroost-0.1.0
+tar -xzf dataroost-0.1.1.tar.gz
+cd dataroost-0.1.1
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report-$(date +%Y%m%d).txt
@@ -206,7 +206,7 @@ python3.12 -B -m dataroost serve
   - 检查并执行自动备份、清理超出保留份数的常规备份。
 - 失败只记日志，不终止服务，下个周期或下次启动重试。服务未运行期间不会执行维护任务，可手动 `backup` 或在长时间停机后启动让服务补做清理。
 - 日志输出到控制台与 `数据目录/logs/dataroost.log`（轮转：单文件 5 MiB × 5 份），记录请求方法/路径/状态码/耗时/request_id/client_id，**不记录** Token 明文、密码、Cookie 值。
-- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.1.0"}`。
+- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.1.1"}`。
 - `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
 
 ## 8. 升级

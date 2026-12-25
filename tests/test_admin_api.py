@@ -137,7 +137,7 @@ def test_overview_and_settings(env):
     overview = env.client.get("/api/admin/overview", headers=headers)
     assert overview.status_code == 200
     data = overview.json()
-    assert data["version"] == "0.1.0"
+    assert data["version"] == "0.1.1"
     assert data["protocol_version"] == 1
     assert data["collections_count"] == 1
     assert data["clients_count"] == 1 and data["clients_total"] == 1

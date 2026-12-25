@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   define: {
-    __SDK_VERSION__: JSON.stringify('0.1.0'),
+    __SDK_VERSION__: JSON.stringify('0.1.1'),
   },
   build: {
     outDir: '../../server/dataroost/web/sdk',

@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
 ### Added
 
 - **部署模板**：新增 `Dockerfile`、`.dockerignore`、`docker-compose.yml`、`deploy/docker/config/config.toml.example`（Python 3.12 slim、非 root 用户 UID 10001、配置只读挂载、数据卷 `dataroost-data`、内置 `/api/v1/health` 健康检查与容器加固项）；新增 systemd 系统服务单元 `deploy/systemd/dataroost.service` 与配置模板 `deploy/systemd/config.example.toml`（专用 `dataroost` 用户、`StateDirectory`/`ConfigurationDirectory`、`ProtectSystem=strict` 等加固）；新增 `docs/deployment.md`（发布包内 `DEPLOYMENT.md`），发布包同步附带 `deploy/systemd/`。
@@ -13,7 +15,7 @@
 ### Changed
 
 - 管理台侧边栏、页面标题与文档中的「客户端与 Token」统一更名为「客户端」。
-- GitHub Actions 新增 `release` job：全部测试通过后重新构建管理台与 SDK，执行发布包构建与扫描，并上传整个 `dist/` 为 `dataroost-release` artifact。
+- GitHub Actions 新增 `release` job：仅在推送 `v*` tag 时运行（需全部测试通过），重新构建管理台与 SDK、执行发布包构建与扫描，并上传整个 `dist/` 为 `dataroost-release-<tag>` artifact。
 - 文档统一使用「零安装 Python 3.12 环境」表述，不再限定特定操作系统发行版。
 
 ## [0.1.0] - 2026-12-25
@@ -68,5 +70,6 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.0

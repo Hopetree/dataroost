@@ -48,7 +48,7 @@
 - `fix(admin): show current record on rev_mismatch`
 - `docs(protocol): clarify resync watermark semantics`
 - `test(sdk): cover lost-response idempotency retry`
-- `chore(release): prepare 0.1.0`
+- `chore(release): prepare 0.1.1`
 
 常用 type：`feat`、`fix`、`docs`、`test`、`refactor`、`perf`、`build`、`ci`、`chore`。
 

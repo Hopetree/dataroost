@@ -5,7 +5,7 @@ standard library, ``starlette`` and ``uvicorn``.  See ``docs/architecture.md``
 for the runtime binary gate that this constraint protects.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 SERVER_VERSION = __version__
 PROTOCOL_VERSION = 1
 
