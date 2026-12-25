@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>dataroost 定时同步验证</title>
+    <title>dataroost 同步助手</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
@@ -21,21 +21,27 @@
             </svg>
           </span>
           <div>
-            <h1>dataroost 定时同步</h1>
-            <p class="sub">最简验证插件 · chrome.alarms</p>
+            <h1>dataroost 同步助手</h1>
+            <p class="sub">显示页 · 定时双向同步</p>
           </div>
         </div>
         <span id="status-pill" class="pill">加载中</span>
       </header>
 
-      <section class="card summary">
+      <section id="setup-card" class="card setup" hidden>
+        <h2>尚未配置同步</h2>
+        <p>请在管理页填写服务地址、客户端 Token、集合和定时同步间隔。保存后这里会自动拉取服务端数据并开始定时同步。</p>
+        <button id="setup-open-options" type="button" class="primary block">打开管理页</button>
+      </section>
+
+      <section id="summary-card" class="card summary">
         <div class="big-row">
           <div>
             <div class="label">定时同步次数</div>
             <div id="sync-count" class="big">0</div>
           </div>
           <div class="right-meta">
-            <div><span class="label">同步周期</span><strong id="interval">每 30 秒</strong></div>
+            <div><span class="label">同步周期</span><strong id="interval">—</strong></div>
             <div><span class="label">上次同步</span><strong id="last-sync">—</strong></div>
           </div>
         </div>
@@ -46,7 +52,7 @@
         <div id="error-box" class="error" hidden></div>
       </section>
 
-      <section class="card">
+      <section id="entries-card" class="card">
         <div class="section-head">
           <h2>当前数据（本地已同步）</h2>
           <span id="collection-name" class="mono"></span>
@@ -54,13 +60,13 @@
         <div id="records" class="records"></div>
       </section>
 
-      <div class="actions">
+      <div id="actions-row" class="actions">
         <button id="sync-now" type="button" class="primary">立即同步一次</button>
-        <button id="refresh" type="button">刷新状态</button>
+        <button id="open-options" type="button">打开管理页</button>
       </div>
 
       <p class="hint">
-        定时同步在后台运行，关闭弹窗也会继续。修改管理台的 <code>serverNote</code>，等待下一次定时同步即可看到更新；<code>syncCount</code> / <code>lastTimerTick</code> 每 30 秒自动 +1 并上传。
+        定时同步由 <code>chrome.alarms</code> 在后台执行，关闭弹窗也会继续。配置修改、初始化策略与 KV 数据管理都在管理页完成。
       </p>
     </main>
     <script src="popup.js"></script>

@@ -46,9 +46,9 @@ echo "==> Sync SDK: typecheck, unit + integration tests, build"
 )
 
 echo "==> Refresh extension example vendor bundle"
-mkdir -p "$ROOT/frontend/examples/extension/vendor"
+mkdir -p "$ROOT/frontend/examples/single-extension/vendor"
 cp "$ROOT/server/dataroost/web/sdk/dataroost-sync.esm.js" \
-  "$ROOT/frontend/examples/extension/vendor/dataroost-sync.esm.js"
+  "$ROOT/frontend/examples/single-extension/vendor/dataroost-sync.esm.js"
 
 if [ "${RUN_E2E:-0}" = "1" ]; then
   echo "==> Playwright E2E (admin + single-HTML demo)"

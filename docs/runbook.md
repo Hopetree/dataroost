@@ -214,7 +214,7 @@ python3.12 -B -m dataroost serve
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
   - 示例：`examples/single-html/index.html`（Roost Todo）复制为 `apps/todo/index.html`。
 - **自有浏览器扩展**：
-  - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/extension/`，构建脚本会复制到 `vendor/`）；
+  - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/single-extension/`，构建脚本会复制到 `vendor/`）；
   - 使用 `adapters.chromeStorage` + `createSyncedStorage`（KV 门面）+ `createExtensionSync`；
   - `host_permissions` 只申请实际 dataroost 地址（默认 `http://127.0.0.1:8654/*`），不申请无关站点权限；
   - Token 由用户在扩展选项页填写并保存在 `chrome.storage.local`；

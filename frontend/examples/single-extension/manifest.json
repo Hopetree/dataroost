@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "dataroost Sync Example",
-  "version": "0.1.0",
-  "description": "dataroost 浏览器扩展示例：通过 chrome.storage 适配器与 KV 门面同步扩展设置。",
+  "name": "dataroost 同步助手",
+  "version": "1.0.0",
+  "description": "dataroost 单扩展示例：弹出显示页 + 管理页，按配置的间隔通过 chrome.alarms 定时双向同步。",
   "permissions": ["storage", "alarms"],
   "host_permissions": ["http://127.0.0.1:8654/*"],
   "icons": {
@@ -17,7 +17,8 @@
   },
   "options_page": "options.html",
   "action": {
-    "default_title": "dataroost Sync 设置",
+    "default_title": "dataroost 同步助手",
+    "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"

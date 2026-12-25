@@ -29,13 +29,10 @@ echo "==> Building sync SDK (ESM + IIFE)"
   "$PNPM" run build
 )
 
-echo "==> Refreshing extension example vendor bundles"
-mkdir -p "$ROOT/frontend/examples/extension/vendor"
+echo "==> Refreshing extension example vendor bundle"
+mkdir -p "$ROOT/frontend/examples/single-extension/vendor"
 cp "$ROOT/server/dataroost/web/sdk/dataroost-sync.esm.js" \
-  "$ROOT/frontend/examples/extension/vendor/dataroost-sync.esm.js"
-mkdir -p "$ROOT/frontend/examples/minimal-timer-extension/vendor"
-cp "$ROOT/server/dataroost/web/sdk/dataroost-sync.esm.js" \
-  "$ROOT/frontend/examples/minimal-timer-extension/vendor/dataroost-sync.esm.js"
+  "$ROOT/frontend/examples/single-extension/vendor/dataroost-sync.esm.js"
 
 echo "==> Done"
 echo "    admin: $ROOT/server/dataroost/web/admin"

@@ -1,9 +1,14 @@
 ;(function () {
   'use strict'
 
-  const STATUS_KEY = 'dataroost:minimal-timer:status'
+  const STATUS_KEY = 'dataroost:single:status'
   const els = {
     pill: document.getElementById('status-pill'),
+    setupCard: document.getElementById('setup-card'),
+    setupOpen: document.getElementById('setup-open-options'),
+    summaryCard: document.getElementById('summary-card'),
+    entriesCard: document.getElementById('entries-card'),
+    actionsRow: document.getElementById('actions-row'),
     syncCount: document.getElementById('sync-count'),
     interval: document.getElementById('interval'),
     lastSync: document.getElementById('last-sync'),
@@ -12,11 +17,10 @@
     collection: document.getElementById('collection-name'),
     records: document.getElementById('records'),
     syncNow: document.getElementById('sync-now'),
-    refresh: document.getElementById('refresh'),
+    openOptions: document.getElementById('open-options'),
   }
 
   let busy = false
-  let currentStatus = null
 
   function escapeHtml(text) {
     return String(text)
@@ -51,6 +55,14 @@
     })
   }
 
+  function openOptionsPage() {
+    try {
+      chrome.runtime.openOptionsPage()
+    } catch {
+      // ignore
+    }
+  }
+
   function intervalText(minutes) {
     if (!minutes) return '—'
     if (minutes < 1) return `每 ${Math.round(minutes * 60)} 秒`
@@ -61,29 +73,46 @@
     const map = {
       timer: '定时触发',
       manual: '手动触发',
-      wake: '后台唤醒',
+      config: '保存配置',
       install: '安装时',
       startup: '浏览器启动',
     }
     return map[trigger] || trigger || '—'
   }
 
+  function isUnconfigured(status) {
+    return !status || status.configured === false || status.state === 'unconfigured'
+  }
+
   function render(status) {
     if (!status) return
-    currentStatus = status
+    const unconfigured = isUnconfigured(status)
+    els.setupCard.hidden = !unconfigured
+    els.summaryCard.hidden = unconfigured
+    els.entriesCard.hidden = unconfigured
+    els.actionsRow.hidden = unconfigured
+
     els.pill.className = 'pill'
     let pillText = '等待同步'
-    if (status.state === 'synced') {
+    if (unconfigured) {
+      els.pill.classList.add('warn')
+      pillText = '未配置'
+    } else if (status.state === 'synced') {
       els.pill.classList.add('ok')
       pillText = '已同步'
     } else if (status.state === 'syncing' || status.state === 'starting') {
       els.pill.classList.add('busy')
       pillText = status.state === 'syncing' ? '同步中…' : '启动中…'
+    } else if (status.state === 'needs_init') {
+      els.pill.classList.add('warn')
+      pillText = '待初始化'
     } else if (status.state === 'error') {
       els.pill.classList.add('err')
       pillText = '同步异常'
     }
     els.pill.textContent = pillText
+    if (unconfigured) return
+
     els.syncCount.textContent = String(status.syncCount ?? 0)
     els.interval.textContent = intervalText(status.intervalMinutes)
     els.lastSync.textContent = status.lastSyncAt
@@ -92,11 +121,18 @@
     els.lastTick.textContent = status.lastTimerTick || '—'
     els.collection.textContent = status.collection || ''
 
-    if (status.lastError) {
+    if (status.state === 'needs_init') {
       els.errorBox.hidden = false
+      els.errorBox.className = 'error warn'
+      els.errorBox.textContent =
+        '本地与服务器都已有数据，需要显式选择初始化策略。请打开管理页选择「合并」或「以服务器为准」。'
+    } else if (status.lastError) {
+      els.errorBox.hidden = false
+      els.errorBox.className = 'error'
       els.errorBox.textContent = `${status.lastError.code}: ${status.lastError.message}`
     } else {
       els.errorBox.hidden = true
+      els.errorBox.className = 'error'
       els.errorBox.textContent = ''
     }
 
@@ -129,12 +165,14 @@
 
   async function refresh() {
     try {
-      const response = await send({ type: 'dataroost-timer:get-state' })
+      const response = await send({ type: 'dataroost-single:get-state' })
       render(response.status)
     } catch (error) {
       els.pill.className = 'pill err'
       els.pill.textContent = '未连接'
+      els.summaryCard.hidden = false
       els.errorBox.hidden = false
+      els.errorBox.className = 'error'
       els.errorBox.textContent = error.message || '读取状态失败，请刷新重试'
     }
   }
@@ -145,11 +183,12 @@
     els.syncNow.disabled = true
     els.syncNow.textContent = '同步中…'
     try {
-      const response = await send({ type: 'dataroost-timer:sync-now' })
+      const response = await send({ type: 'dataroost-single:sync-now' })
       render(response.status)
     } catch (error) {
       await refresh()
       els.errorBox.hidden = false
+      els.errorBox.className = 'error'
       els.errorBox.textContent = error.message || '同步失败'
     } finally {
       busy = false
@@ -159,7 +198,8 @@
   }
 
   els.syncNow.addEventListener('click', syncNow)
-  els.refresh.addEventListener('click', refresh)
+  els.openOptions.addEventListener('click', openOptionsPage)
+  els.setupOpen.addEventListener('click', openOptionsPage)
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return
@@ -168,7 +208,6 @@
     }
   })
 
-  // 弹窗打开时主动拉取最新状态；轮询只用于兜底，正常更新走 storage.onChanged。
   refresh()
   window.setInterval(refresh, 5000)
 })()

@@ -28,7 +28,7 @@
   - 适配器：IndexedDB（单事务四对象仓库）、localStorage（单 key）、`chrome.storage.local`（单保留 key，callback/promise 双兼容）、memory；`createSyncedStorage` KV 门面（短 key `k_+base64url`、超长 key `h_+sha256` 透明编码）；`createExtensionSync` 扩展触发封装（安装/启动、`storage.onChanged` 防抖、`alarms`、手动同步、并发去重）。
 - **示例**
   - `frontend/examples/single-html/index.html`：Roost Todo 单 HTML 待办应用（IndexedDB、离线队列、首次接入策略选择、冲突提示、自动/手动同步）。
-  - `frontend/examples/extension/`：MV3 浏览器扩展示例（Service Worker + 选项页 + KV 门面 + Token 配置 + 合并/服务器优先选择）。
+  - `frontend/examples/single-extension/`：唯一的 MV3 浏览器扩展示例（弹出显示页 + 管理页：全部配置、初始化策略、定时同步间隔、KV 数据管理；`chrome.alarms` 定时同步并维护 `syncCount` / `lastTimerTick` 心跳，用于验证定时同步）。
 - **门禁与发布工具**
   - `tools/scan_release.py`：发布目录白名单文本扩展名、二进制 magic/NUL/UTF-8、可执行位/符号链接/隐藏项、Python AST 导入与禁用调用扫描、前端外部资源/字体/WASM/source map 扫描。
   - `tools/runtime_gate.py`：Python 版本、发布树扫描、SQLite WAL + backup、scrypt、ssl、最小 Starlette + Uvicorn 锁定服务 HTTP 实测、运行期模块追踪（非标准库模块必须来自 `.py`，禁止加速器/原生模块）、可写报告。

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>dataroost 同步助手 · 管理页</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <div class="brand">
+          <span class="mark" aria-hidden="true">
+            <svg viewBox="0 0 120 120" width="24" height="24" focusable="false">
+              <g fill="none" stroke="#f3f7fd" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M32 100 V26" />
+                <path d="M32 26 H57 C77 26 90 37 90 53 C90 69 77 80 57 80 H32" />
+                <path d="M60 80 L90 100" />
+              </g>
+              <circle cx="61" cy="53" r="9.5" fill="#ffb547" />
+            </svg>
+          </span>
+          <div>
+            <h1>dataroost 同步助手</h1>
+            <p>管理页 · 连接配置、首次初始化、定时同步与数据管理</p>
+          </div>
+        </div>
+        <span id="status-pill" class="pill">加载中</span>
+      </header>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>连接与定时配置</h2>
+          <span id="alarm-state" class="muted mono">—</span>
+        </div>
+        <p class="muted">
+          配置保存在当前浏览器扩展的 <code>chrome.storage.local</code> 中。保存后插件会重置定时器并立即连接同步；
+          Token 通过客户端白名单限制在下方集合内。
+        </p>
+        <form id="config-form" class="grid">
+          <label>
+            <span>服务地址 baseUrl</span>
+            <input id="base-url" type="text" placeholder="http://127.0.0.1:8654" spellcheck="false" />
+          </label>
+          <label>
+            <span>客户端 Token</span>
+            <div class="token-row">
+              <input id="token" type="password" placeholder="dr_..." autocomplete="off" spellcheck="false" />
+              <button id="toggle-token" type="button" class="mini">显示</button>
+            </div>
+          </label>
+          <label>
+            <span>集合名 collection</span>
+            <input id="collection" type="text" placeholder="ext.timer.demo" spellcheck="false" />
+          </label>
+          <label>
+            <span>定时同步间隔</span>
+            <select id="interval">
+              <option value="0.5">每 30 秒（0.5 分钟，推荐）</option>
+              <option value="1">每 1 分钟</option>
+              <option value="5">每 5 分钟</option>
+              <option value="15">每 15 分钟</option>
+            </select>
+          </label>
+          <div class="form-actions">
+            <button id="save-config" type="submit" class="primary">保存并连接</button>
+            <span id="config-hint" class="muted">服务地址修改后如不是 127.0.0.1:8654，请同步修改 manifest 的 host_permissions。</span>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>同步状态与操作</h2>
+          <span id="sync-status-text" class="muted mono"></span>
+        </div>
+        <div class="stats-grid">
+          <div>
+            <span>定时同步次数</span>
+            <strong id="sync-count">0</strong>
+          </div>
+          <div>
+            <span>上次同步</span>
+            <strong id="last-sync">—</strong>
+          </div>
+          <div>
+            <span>上次定时触发</span>
+            <strong id="last-tick">—</strong>
+          </div>
+          <div>
+            <span>定时同步间隔</span>
+            <strong id="interval-label">—</strong>
+          </div>
+        </div>
+        <pre id="status-detail" class="status-detail"></pre>
+        <div id="error-box" class="error" hidden></div>
+        <div class="actions">
+          <button id="btn-merge" type="button" class="primary">初始化 · 合并（推荐）</button>
+          <button id="btn-server-wins" type="button">初始化 · 以服务器为准</button>
+          <button id="btn-sync" type="button">立即同步</button>
+          <button id="btn-refresh" type="button">刷新状态</button>
+        </div>
+        <p class="muted note">
+          首次接入时若本地与服务器都已有数据，必须显式选择策略；“以服务器为准”会丢弃本地该集合的数据与未推送修改。
+          每次定时器触发时，插件会更新 <code>syncCount</code> 与 <code>lastTimerTick</code>（先写本地 outbox，再推送与拉取），
+          可在管理台集合中看到这两个记录更新。
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>数据管理（KV 门面）</h2>
+          <span id="stats-line" class="muted mono"></span>
+        </div>
+        <p class="muted">
+          对当前集合的键值做读写：写入会立即保存到本地 outbox 并同步到服务端；删除生成墓碑并同步。
+        </p>
+        <form id="entry-form" class="entry-form">
+          <input id="entry-key" type="text" placeholder="key（任意字符串）" spellcheck="false" />
+          <input id="entry-value" type="text" placeholder="value" />
+          <button type="submit" class="primary">写入 / 更新</button>
+        </form>
+        <div id="entries" class="entries"></div>
+      </section>
+
+      <section class="card">
+        <h2>运行说明</h2>
+        <ul class="muted bullets">
+          <li>
+            触发时机：扩展安装、浏览器启动、<code>chrome.alarms</code> 周期（按上方间隔）、数据写入后、手动同步；
+            Service Worker 被回收后 outbox 与游标仍然持久化。
+          </li>
+          <li>
+            显示页（点击扩展图标）展示同步状态、定时次数与当前数据；所有配置、初始化与数据管理集中在本管理页。
+          </li>
+          <li>
+            Chrome 120+ 支持 0.5 分钟（30 秒）的最小间隔；较旧内核会自动按最小 1 分钟触发。
+            若服务地址或端口不是 <code>http://127.0.0.1:8654</code>，请同时修改 <code>manifest.json</code> 的
+            <code>host_permissions</code> 后重新加载扩展。
+          </li>
+          <li>
+            调试：在 <code>chrome://extensions</code> 点击本扩展示例的“Service Worker”可查看后台日志（前缀
+            <code>[dataroost-single]</code>）。
+          </li>
+        </ul>
+      </section>
+
+      <footer>
+        <span>dataroost 同步助手 · single-extension example</span>
+        <span>SDK 状态保存在 chrome.storage.local 的 dataroost:single:state 键</span>
+      </footer>
+    </main>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="options.js"></script>
+  </body>
+</html>
