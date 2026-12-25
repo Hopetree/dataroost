@@ -22,19 +22,19 @@
         <p>加载客户端失败：{{ errorMessage(error) }}</p>
         <el-button type="primary" size="small" @click="() => refetch()">重试</el-button>
       </div>
-      <el-table v-else v-loading="isLoading" :data="clients" style="width: 100%">
+      <el-table v-else v-loading="isLoading" :data="clients" class="clients-table" style="width: 100%">
         <el-table-column label="名称" min-width="140">
           <template #default="{ row }">
             <div class="client-name">{{ row.name }}</div>
             <div class="mono muted client-id">{{ row.id }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="类型" min-width="112">
+        <el-table-column label="类型" min-width="118">
           <template #default="{ row }">
             <el-tag :type="kindTagType(row.kind)" size="small" effect="light">{{ kindLabel(row.kind) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="集合范围" min-width="140">
+        <el-table-column label="集合范围" min-width="138">
           <template #default="{ row }">
             <div v-if="row.collections === null" class="tag-row">
               <el-tag type="info" size="small" effect="plain">全部集合</el-tag>
@@ -49,12 +49,12 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="Token 提示" min-width="105">
+        <el-table-column label="Token 提示" min-width="108">
           <template #default="{ row }">
             <span class="mono token-hint cell-nowrap">{{ row.token_hint }}…</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态 / 有效期" min-width="150">
+        <el-table-column label="状态 / 有效期" min-width="156">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row)" size="small" effect="light">
               {{ statusLabel(row) }}
@@ -72,7 +72,7 @@
             <span class="cell-nowrap">{{ formatDateTime(row.created_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="198" fixed="right">
           <template #default="{ row }">
             <div class="table-actions">
               <template v-if="!row.revoked_at">
@@ -567,6 +567,11 @@ async function handleDelete(client: ClientInfo): Promise<void> {
 </script>
 
 <style scoped>
+.clients-table :deep(.cell) {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
 .client-name {
   font-weight: 600;
 }
