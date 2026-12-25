@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
+import { createClient, listClients, revokeClient, rotateClient } from '@/api/clients'
+import { createCollection, listCollections, updateSchemaVersion } from '@/api/collections'
+import {
+  deleteRecord,
+  getRecord,
+  getVersion,
+  listRecords,
+  listVersions,
+  putRecord,
+  restoreVersion,
+} from '@/api/records'
+import { setCsrfProvider } from '@/api/http'
+
+function ok(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+afterEach(() => {
+  setCsrfProvider(() => null)
+  vi.unstubAllGlobals()
+})
+
+describe('resource API modules', () => {
+  it('encodes collection and record ids in URLs and query parameters', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok({ items: [], total: 0, offset: 0, limit: 50 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await listRecords('todo.tasks', { offset: 10, limit: 20, q: 'task-', deleted: 'include' })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/admin/collections/todo.tasks/records?offset=10&limit=20&q=task-&deleted=include',
+    )
+
+    const collection = 'my.collection'
+    const recordId = 'id with space/中文'
+    fetchMock.mockResolvedValueOnce(ok({ record: { id: recordId } }))
+    await getRecord(collection, recordId)
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      `/api/admin/collections/${encodeURIComponent(collection)}/records/${encodeURIComponent(recordId)}`,
+    )
+  })
+
+  it('sends record write payloads with CSRF header and returns write results', async () => {
+    setCsrfProvider(() => 'csrf-1')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok({ status: 'applied', record: { rev: 2 } }))
+      .mockResolvedValueOnce(ok({ status: 'applied', record: { deleted: true } }))
+      .mockResolvedValueOnce(ok({ status: 'applied', record: { rev: 4 } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const put = await putRecord('c', 'r', {
+      base_rev: 1,
+      payload: { nested: [1, 2] },
+      mutation_id: 'mut-0001',
+    })
+    expect(put.record).toEqual({ rev: 2 })
+    let [, init] = fetchMock.mock.calls[0]
+    expect(init.method).toBe('PUT')
+    expect(init.headers['X-CSRF-Token']).toBe('csrf-1')
+    expect(JSON.parse(init.body)).toEqual({ base_rev: 1, payload: { nested: [1, 2] }, mutation_id: 'mut-0001' })
+
+    await deleteRecord('c', 'r', { base_rev: 2, mutation_id: 'mut-0002' })
+    ;[, init] = fetchMock.mock.calls[1]
+    expect(init.method).toBe('POST')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/admin/collections/c/records/r/delete')
+
+    await restoreVersion('c', 'r', { version_rev: 1, base_rev: 3, mutation_id: 'mut-0003' })
+    ;[, init] = fetchMock.mock.calls[2]
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/admin/collections/c/records/r/restore')
+    expect(JSON.parse(init.body)).toEqual({ version_rev: 1, base_rev: 3, mutation_id: 'mut-0003' })
+  })
+
+  it('builds version queries and collection/client/backup endpoints', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => ok({}))
+    vi.stubGlobal('fetch', fetchMock)
+    await listVersions('c', 'r', { before_rev: 5, limit: 50 })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/admin/collections/c/records/r/versions?before_rev=5&limit=50',
+    )
+    await getVersion('c', 'r', 3)
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/admin/collections/c/records/r/versions/3')
+
+    await listCollections()
+    await createCollection({ name: 'c', mode: 'doc', schema_version: 1 })
+    await updateSchemaVersion('c', 2)
+    expect(fetchMock.mock.calls[4][0]).toBe('/api/admin/collections/c')
+    expect(fetchMock.mock.calls[4][1].method).toBe('PATCH')
+    expect(JSON.parse(fetchMock.mock.calls[4][1].body)).toEqual({ schema_version: 2 })
+
+    await listClients()
+    await createClient({ name: 'x', kind: 'app', collections: null })
+    await revokeClient('cl_1')
+    await rotateClient('cl_1')
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(
+      expect.arrayContaining([
+        '/api/admin/clients',
+        '/api/admin/clients/cl_1/revoke',
+        '/api/admin/clients/cl_1/rotate',
+      ]),
+    )
+
+    await listBackups()
+    await createBackup()
+    expect(backupDownloadUrl('dataroost-20261225T080000Z.db')).toBe(
+      '/api/admin/backups/dataroost-20261225T080000Z.db',
+    )
+  })
+})

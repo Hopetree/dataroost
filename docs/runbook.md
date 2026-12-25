@@ -1,0 +1,252 @@
+# dataroost 运维手册（Runbook）
+
+本手册覆盖安装、初始化、启动、UOS 验收、配置、局域网/TLS、备份恢复与排障。发布包中的 `RUNBOOK.md` 即本文件。
+
+## 1. 运行环境前提
+
+- 统信 UOS（或任意 Linux / macOS 开发机），Python 3.12。
+- 已安装且**仅允许使用**的第三方纯 Python 包：`starlette 1.10.0`、`uvicorn 0.58.0` 及其纯 Python 传递依赖（`anyio`、`h11`、`click`、`idna`、`sniffio`、`typing_extensions` 等）。
+- **不能**安装任何新包，**不能**加载第三方二进制扩展，**没有权限**运行第三方二进制程序；不要调用 `sqlite3` CLI、`openssl`、`curl`、`pip` 处理运行期事务。
+- 不需要 Node.js / pnpm（仅开发期构建管理台与 SDK 时需要）。
+
+## 2. 发布包安装与首次启动（零安装）
+
+发布包命名 `dataroost-<version>.tar.gz`，解压后的目录只包含白名单文本文件：
+
+```text
+dataroost-0.1.0/
+├── dataroost/            # Python 包（含 web/admin 与 web/sdk 静态文本产物）
+├── tools/
+│   ├── runtime_gate.py
+│   └── scan_release.py
+├── config.example.toml
+├── RUNBOOK.md
+├── PROTOCOL.md
+├── README.md
+├── CHANGELOG.md
+└── LICENSE.txt
+```
+
+```bash
+tar -xzf dataroost-0.1.0.tar.gz
+cd dataroost-0.1.0
+
+# 1) 运行环境门禁（必须通过；报告可留存）
+python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report-$(date +%Y%m%d).txt
+
+# 2) 初始化：创建数据目录、数据库、管理员密码（交互输入两次；至少 8 个字符；没有默认密码）
+python3.12 -B -m dataroost init
+
+# 3) 自检
+python3.12 -B -m dataroost check
+
+# 4) 启动（默认 127.0.0.1:8787）
+python3.12 -B -m dataroost serve
+```
+
+- `-B` 必须保留：禁止写入 `.pyc`，保持发布目录干净；门禁会拒绝 `.pyc`。
+- 默认目录：
+  - 数据目录：`$XDG_DATA_HOME/dataroost` 或 `~/.local/share/dataroost`（SQLite `dataroost.db`、`backups/`、`apps/`、`logs/`），权限 `0700`。
+  - 配置文件：`$XDG_CONFIG_HOME/dataroost/config.toml` 或 `~/.config/dataroost/config.toml`（默认不存在时使用内置默认值）。
+  - 数据库与备份文件权限 `0600`。
+- 打开 `http://127.0.0.1:8787/admin/`，使用 `init` 设置的管理员密码登录。
+- 忘记密码：`python3.12 -B -m dataroost init --reset-password`（会使全部管理会话失效）。
+
+### 自动化/脚本场景
+
+```bash
+printf '%s\n' "$ADMIN_PASSWORD" | python3.12 -B -m dataroost init --password-stdin
+python3.12 -B -m dataroost create-token --name demo --kind app --collection todo.tasks
+```
+
+`--password-stdin` 与 `create-token` 便于初始化脚本；注意不要在命令行参数、日志或 shell 历史中明文保存密码/Token（上面仅作示例，建议使用受控环境变量或交互输入）。
+
+## 3. UOS 验收步骤（每个里程碑 / 发布必做）
+
+> 开发环境（macOS / Linux 开发机）已通过全部自动化测试、发布扫描与 `runtime_gate.py`。**真实统信 UOS 实机验收需要在实际目标机器上按下列步骤执行并留存报告**；本项目开发阶段无法直接访问目标 UOS 机器。
+
+1. 将 `dataroost-<version>.tar.gz` 拷贝到 UOS，解压；**不执行任何安装命令**。
+2. 运行：
+   ```bash
+   python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
+   ```
+   确认所有项 `PASS`、退出码 0，尤其：
+   - 发布目录文本/导入/资源扫描通过；
+   - `sqlite3 WAL + Connection.backup()`、`hashlib.scrypt`、`ssl` 可用；
+   - 最小 Starlette + Uvicorn 服务（`loop=asyncio, http=h11, ws=none, workers=1, reload=False`）通过；
+   - 运行期模块追踪中所有非标准库模块来自 `.py` 源文件，未加载 `uvloop/httptools/websockets/watchfiles/ctypes/subprocess` 等。
+3. `python3.12 -B -m dataroost init` → `python3.12 -B -m dataroost check`（预期退出码 0）。
+4. `python3.12 -B -m dataroost serve`，在 UOS 浏览器中完成：
+   - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建/轮换/吊销 Token、创建/下载备份；
+   - 把 `examples/single-html` 的 `index.html`（仓库内提供）放到 `~/.local/share/dataroost/apps/todo/index.html`，访问 `http://127.0.0.1:8787/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
+   - 如目标浏览器支持 MV3 扩展，加载扩展示例并验证 `chromeStorage` 适配器同步（见 §9）。
+5. 验收后检查：发布目录中**没有新增 `.pyc`**、没有 `__pycache__`、没有非白名单文件（可再次运行 `python3.12 -B tools/scan_release.py --root .`；若存在本地新增文件请先移出）。
+6. 留存 `runtime-gate-report.txt` 与 `dataroost check` 输出。
+7. 若门禁失败（例如 Starlette/Uvicorn 在目标环境加载了非标准库原生扩展），**停止后续验收**，不要尝试绕过门禁或复制/安装新库；按照 [docs/architecture.md](architecture.md) 中的降级路径评估把 HTTP 层降级为纯标准库服务器（领域层、存储、协议、管理 API 语义、前端与 SDK 不变）。
+
+### 浏览器兼容提示
+
+- 管理台构建目标为 `ES2018`，使用系统字体与内联 SVG 图标，无任何外部请求。UOS 浏览器内核若过旧（不支持 ES2018 / ES modules），属于已知风险：可在开发期加入 `@vitejs/plugin-legacy` 重新构建（产物仍为纯文本 JS，满足门禁），并按需在 UOS 上记录浏览器版本与扩展 API（MV3/MV2）情况。
+
+## 4. 启动与停止
+
+```bash
+# 前台启动（默认读取配置；host/port 可被命令行覆盖，但 allowed_hosts 仍以配置为准）
+python3.12 -B -m dataroost serve
+python3.12 -B -m dataroost serve --port 9000
+
+# 指定配置与数据目录（全局选项可放在子命令前或子命令后）
+python3.12 -B -m dataroost --config /etc/dataroost/config.toml --data-dir /var/lib/dataroost serve
+```
+
+- 启动前会检查数据库是否存在且 schema 可迁移、管理员是否初始化；未初始化时以退出码 2 结束并提示运行 `init`。
+- 启动时如数据库非空且需要迁移，会先在 `backups/` 生成 `pre-migrate-YYYYMMDDTHHMMSSZ.db` 再迁移。
+- 服务单进程运行；`Ctrl+C` / `SIGTERM` 优雅退出。
+- **可选**（用户侧自行配置，dataroost 自身不安装/不调用 systemd）：如需开机自启，可编写 systemd 用户服务文本，例如：
+  ```ini
+  [Unit]
+  Description=dataroost local JSON sync hub
+  After=network.target
+
+  [Service]
+  WorkingDirectory=/opt/dataroost-0.1.0
+  ExecStart=/usr/bin/python3.12 -B -m dataroost serve
+  Restart=on-failure
+
+  [Install]
+  WantedBy=default.target
+  ```
+  这只是部署建议文本；dataroost 进程内维护循环已覆盖清理与自动备份，不依赖 systemd timer / cron。
+
+## 5. 配置
+
+将 `config.example.toml` 复制到 `~/.config/dataroost/config.toml` 后按需修改。所有项校验严格，修改后先执行：
+
+```bash
+python3.12 -B -m dataroost check
+```
+
+### 5.1 局域网访问与 TLS（显式可选）
+
+默认只监听 `127.0.0.1` 且只信任 `127.0.0.1` / `localhost` 的 Host 头。需要局域网访问时**显式**配置：
+
+```toml
+[server]
+host = "0.0.0.0"
+port = 8787
+allowed_hosts = ["127.0.0.1", "localhost", "192.168.1.50", "dataroost.lan"]
+tls_certfile = "/home/user/.config/dataroost/tls/cert.pem"
+tls_keyfile = "/home/user/.config/dataroost/tls/key.pem"
+```
+
+- `allowed_hosts` 必须包含局域网设备实际访问使用的 IP / 主机名，否则 Host 校验返回 400。
+- TLS 证书与私钥由用户自行提供（例如自签或内网 CA），服务只通过标准库 `ssl` 加载文件，不调用 `openssl`、不自动生成证书。
+- 启用 TLS 后管理台 Cookie 自动带 `Secure`，浏览器需使用 `https://` 访问。
+- 如外部来源的单 HTML 页面需要直接跨域调用同步 API，配置：
+  ```toml
+  cors_allowed_origins = ["http://192.168.1.20:8080"]
+  ```
+  只影响 `/api/v1/*`，**管理 API 永不跨域**；不支持 `*`。最推荐的方式仍是把页面放到数据目录 `apps/<name>/` 下经 `/apps/<name>/` 同源访问（无需 CORS）。
+- 局域网多设备访问仍为单用户共享管理员密码模式；请评估网络边界并仅授权可信设备。
+
+## 6. 备份与恢复
+
+### 6.1 备份
+
+- 自动备份：服务启动时若距 `last_backup_at` 超过或等于 24 小时则执行一次，之后由维护循环每 24 小时检查；服务未运行时在下次启动补做。
+- 手动备份：
+  ```bash
+  python3.12 -B -m dataroost backup
+  ```
+  或管理台「备份」页「立即备份」。均使用 `sqlite3.Connection.backup()` 生成一致性快照，不直接复制运行中的数据库文件。
+- 文件命名 `dataroost-YYYYMMDDTHHMMSSZ.db`（同秒追加 `-1`…）；`backup_keep`（默认 14）只清理最旧的常规备份，`pre-migrate-*` 与 `pre-restore-*` 安全副本不自动清理，请按磁盘情况人工归档/清理。
+- 管理台可下载白名单内的备份文件（严格文件名校验，忽略并拒绝符号链接）。
+
+### 6.2 恢复（必须停止服务）
+
+管理台不提供在线恢复。恢复步骤：
+
+```bash
+# 1) 停止正在运行的 dataroost serve
+# 2) 恢复（交互确认；或追加 --yes 跳过确认）
+python3.12 -B -m dataroost restore ~/.local/share/dataroost/backups/dataroost-20261225T080000Z.db
+
+# 3) 重新启动
+python3.12 -B -m dataroost serve
+```
+
+`restore` 行为：
+
+1. 以只读方式校验备份：SQLite 完整性检查 `ok`、`PRAGMA user_version` 与当前程序要求一致、必要数据表齐全；不通过则拒绝恢复（退出码 1），不会改动当前数据库。
+2. 若当前数据库存在且非空，先自动另存为 `backups/pre-restore-YYYYMMDDTHHMMSSZ.db`。
+3. 复制备份到临时文件并原子替换数据库文件，删除残留的 `-wal`/`-shm`，权限收紧为 `0600`。
+4. 提示重新启动服务。
+
+恢复后的客户端同步：
+
+- 客户端本地游标可能领先或落后于恢复后的服务端：下次同步若 `since > head`（或 `since < tombstone_watermark`）会收到 `resync_required`，自动走完整重同步流程，不会静默覆盖；本地有未推送修改的记录按合并规则保留为冲突副本。
+- 数据库 schema 版本不一致的备份不能用于恢复（请使用相同版本或按升级流程处理）。
+
+## 7. 维护任务与日志
+
+- 维护任务在服务进程内执行：启动时一次，之后每 `retention.maintenance_interval_hours`（默认 24h）一次：
+  - 清理旧版本、过期墓碑（推进 `tombstone_watermark`）、`change_log`、过期幂等结果、过期管理会话；
+  - 检查并执行自动备份、清理超出保留份数的常规备份。
+- 失败只记日志，不终止服务，下个周期或下次启动重试。服务未运行期间不会执行维护任务，可手动 `backup` 或在长时间停机后启动让服务补做清理。
+- 日志输出到控制台与 `数据目录/logs/dataroost.log`（轮转：单文件 5 MiB × 5 份），记录请求方法/路径/状态码/耗时/request_id/client_id，**不记录** Token 明文、密码、Cookie 值。
+- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.1.0"}`。
+- `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
+
+## 8. 升级
+
+1. 停止服务。
+2. 解压新版本发布包（保留原数据目录与配置）。
+3. 运行 `python3.12 -B tools/runtime_gate.py --root . --report ...`。
+4. 先执行 `python3.12 -B -m dataroost backup` 手动留一份备份（启动时若需要迁移也会自动生成 `pre-migrate-*` 备份）。
+5. 运行 `python3.12 -B -m dataroost check`（若 schema 需迁移，可先启动 `serve` 触发迁移，或检查会提示版本不一致；建议升级前备份）。
+6. 启动服务并验证 `/api/v1/health` 与管理台。
+
+## 9. 接入应用与扩展
+
+- 管理台「客户端与 Token」为每个扩展/应用创建独立 Token，建议按需设置集合白名单。
+- **单 HTML 应用**：
+  - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8787/apps/<name>/` 访问；
+  - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
+  - 示例：`examples/single-html/index.html`（Roost Todo）复制为 `apps/todo/index.html`。
+- **自有浏览器扩展**：
+  - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/extension/`，构建脚本会复制到 `vendor/`）；
+  - 使用 `adapters.chromeStorage` + `createSyncedStorage`（KV 门面）+ `createExtensionSync`；
+  - `host_permissions` 只申请实际 dataroost 地址（默认 `http://127.0.0.1:8787/*`），不申请无关站点权限；
+  - Token 由用户在扩展选项页填写并保存在 `chrome.storage.local`；
+  - 首次接入如本地与服务器都有数据，选项页必须让用户显式选择「合并」或「以服务器为准」，不静默覆盖。
+- **第三方扩展**：浏览器安全模型不允许读取其它扩展的 `chrome.storage`；请使用扩展自带导出/导入，或将数据整理为集合后经 SDK/API 导入。本项目不假设能自动接管第三方扩展存储。
+- `/apps/` 下的页面与管理员同源，必须视为**可信自有代码**；不要放置不可信的第三方 HTML。每个客户端使用独立 Token 并限制集合范围。
+
+## 10. 常见故障排查
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| `serve` 退出码 2，提示尚未初始化 | 先运行 `python3.12 -B -m dataroost init`（或检查 `--data-dir`/`XDG_DATA_HOME` 是否指向同一数据目录） |
+| 管理 API 返回 503 `not_initialized` | 管理员尚未初始化；在服务所在机器执行 `init` 后重试（服务无需重启，中间件每次查询数据库） |
+| 启动报端口占用 / 数据库不可写 | 换端口（配置或 `--port`）；检查数据目录属主与 `0700`/`0600` 权限；确认没有另一个 `serve` 在运行 |
+| 管理台提示「无法连接本地服务」 | 确认 `serve` 在运行、访问的是正确地址与端口、浏览器未阻止本地请求；查看 `logs/dataroost.log` |
+| 浏览器 400 `Invalid host header` | 访问使用的 Host 不在 `server.allowed_hosts`；把实际 IP/主机名加入配置并重启 |
+| 登录 429 | 连续失败 5 次被锁定 30 秒；等待后重试；成功登录会清零计数 |
+| 管理台写操作 403 | 缺少/错误的 `X-CSRF-Token`（刷新页面重新登录）或会话过期；集合白名单外的同步请求也返回 403（不泄露集合是否存在） |
+| 管理端保存/删除/恢复 409 `rev_mismatch` | 记录已被其他客户端或另一个标签页修改；界面会显示服务器当前版本，加载最新/对比后再提交 |
+| 客户端同步收到 `resync_required` | 墓碑已过保留期被清理或服务端从备份恢复导致游标失效；SDK 会自动全量重同步，本地未推送修改会保留为冲突副本，无需手工干预。检查 `tombstone_retention_days` 是否过短 |
+| 推送结果 `payload_too_large` | 单条 payload 规范化后超过 `max_payload_bytes`（默认 256 KiB）；SDK 会将其标记为失败并停止自动重试，拆分/压缩数据后重新编辑该记录即可替换失败项 |
+| 客户端 `strategy_required` | 本地与服务器都已有数据；必须在接入 UI 中显式选择 `merge` 或 `server-wins` |
+| 首次接入后出现 `~conflict~` 记录 | `doc` 集合两侧都有不同修改时按协议生成冲突副本，属预期行为；核对内容后可在管理台删除不需要的副本 |
+| 管理台 `/admin/` 返回 503 文本提示 | 静态资源未构建（仅开发仓库可能出现）；运行 `./scripts/build_frontend.sh` 后重启或刷新 |
+| `restore` 报 schema 版本不一致 | 备份来自不同程序版本；使用对应版本恢复或按升级流程处理 |
+| `check` 报数据库 WAL 非 wal | 数据库可能被其他进程以非 WAL 方式打开，或文件损坏；先停服并检查备份 |
+| UOS 上 `runtime_gate.py` 失败 | 停止验收；保留完整报告；按架构文档的门禁降级路径评估（纯标准库 HTTP 降级），切勿安装或复制第三方包绕过门禁 |
+| 日志出现 `无法写入日志文件` | 日志目录不可写；服务仍以控制台日志运行，修正数据目录权限后重启 |
+
+## 11. 安全提示
+
+- 数据默认不加密：保护依赖主机账户权限（数据目录 `0700`、数据库/备份 `0600`）、磁盘加密与备份访问控制。
+- 不要将管理台或 `/apps/` 暴露给不可信网络/用户；管理员密码请使用强口令并定期轮换 Token。
+- 默认不开启 CORS；确需跨域时只列出确切来源，且管理 API 永不跨域。
+- 备份文件包含完整数据（含明文 Token 哈希、客户端配置等，但不含 Token 明文与管理员密码明文），请妥善保管下载后的备份文件。

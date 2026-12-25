@@ -1,0 +1,698 @@
+from __future__ import annotations
+
+import sqlite3
+import time
+
+from conftest import ADMIN_PASSWORD
+
+
+def test_admin_api_returns_not_initialized_before_init(make_env):
+    env = make_env(init_admin=False)
+    for method, path, body in [
+        ("GET", "/api/admin/session", None),
+        ("POST", "/api/admin/login", {"password": "whatever"}),
+        ("GET", "/api/admin/overview", None),
+        ("GET", "/api/admin/collections", None),
+        ("GET", "/api/admin/settings", None),
+        ("GET", "/api/admin/unknown", None),
+    ]:
+        response = env.client.request(method, path, json=body)
+        assert response.status_code == 503, (path, response.text)
+        payload = response.json()
+        assert payload["error"]["code"] == "not_initialized"
+        assert "dataroost init" in payload["error"]["message"]
+
+    assert env.client.get("/api/v1/health").status_code == 200
+    assert env.client.get("/admin/").status_code in (200, 503)
+
+
+def test_login_session_csrf_and_logout(env):
+    assert env.client.get("/api/admin/session").status_code == 401
+
+    wrong = env.client.post("/api/admin/login", json={"password": "wrong-password"})
+    assert wrong.status_code == 401
+    assert wrong.json()["error"]["code"] == "unauthorized"
+
+    login = env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD})
+    assert login.status_code == 200
+    data = login.json()
+    assert data["authenticated"] is True
+    assert data["csrf_token"]
+    assert data["expires_at"].endswith("Z")
+    set_cookie = login.headers["set-cookie"]
+    assert "dataroost_session=" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=strict" in set_cookie
+    assert "Path=/" in set_cookie
+    assert "Secure" not in set_cookie
+
+    session = env.client.get("/api/admin/session")
+    assert session.status_code == 200
+    assert session.json()["csrf_token"] == data["csrf_token"]
+
+    # Write without CSRF header is rejected.
+    no_csrf = env.client.post(
+        "/api/admin/collections", json={"name": "todo.tasks", "mode": "doc"}
+    )
+    assert no_csrf.status_code == 403
+    assert no_csrf.json()["error"]["code"] == "forbidden"
+    wrong_csrf = env.client.post(
+        "/api/admin/collections",
+        json={"name": "todo.tasks", "mode": "doc"},
+        headers={"X-CSRF-Token": "nope"},
+    )
+    assert wrong_csrf.status_code == 403
+    ok = env.client.post(
+        "/api/admin/collections",
+        json={"name": "todo.tasks", "mode": "doc"},
+        headers={"X-CSRF-Token": data["csrf_token"]},
+    )
+    assert ok.status_code == 201
+
+    logout = env.client.post("/api/admin/logout", headers={"X-CSRF-Token": data["csrf_token"]})
+    assert logout.status_code == 200
+    assert logout.headers["set-cookie"].startswith("dataroost_session=")
+    assert env.client.get("/api/admin/session").status_code == 401
+
+
+def test_secure_cookie_when_tls_enabled(make_env):
+    env = make_env(server={"tls_certfile": "/tmp/cert.pem", "tls_keyfile": "/tmp/key.pem"})
+    login = env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD})
+    assert login.status_code == 200
+    assert "Secure" in login.headers["set-cookie"]
+
+
+def test_expired_session_rejected(env):
+    login = env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD}).json()
+    with env.db.write() as conn:
+        conn.execute("UPDATE admin_sessions SET expires_at = '2000-01-01T00:00:00.000Z'")
+    assert env.client.get("/api/admin/session").status_code == 401
+    assert env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD}).status_code == 200
+    assert login["csrf_token"]
+
+
+def test_password_reset_invalidates_sessions(env):
+    env.login()
+    assert env.client.get("/api/admin/session").status_code == 200
+    from dataroost.domain.admin import set_admin_password
+
+    set_admin_password(env.db, "a-brand-new-password")
+    assert env.client.get("/api/admin/session").status_code == 401
+    assert env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD}).status_code == 401
+    assert env.client.post("/api/admin/login", json={"password": "a-brand-new-password"}).status_code == 200
+
+
+def test_login_throttle_backoff_and_reset(env):
+    for _ in range(4):
+        assert env.client.post("/api/admin/login", json={"password": "wrong"}).status_code == 401
+    assert env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD}).status_code == 200
+
+    # A success cleared the failure counter, so five fresh failures are needed.
+    for _ in range(4):
+        assert env.client.post("/api/admin/login", json={"password": "wrong"}).status_code == 401
+    assert env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD}).status_code == 200
+
+    for _ in range(5):
+        assert env.client.post("/api/admin/login", json={"password": "wrong"}).status_code == 401
+    locked = env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD})
+    assert locked.status_code == 429
+    assert locked.json()["error"]["code"] == "rate_limited"
+    assert int(locked.headers["Retry-After"]) >= 29
+
+    throttle = env.app.state.ctx.throttle
+    throttle._clock = lambda: time.monotonic() + 31  # type: ignore[method-assign]
+    assert env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD}).status_code == 200
+
+
+def test_overview_and_settings(env):
+    env.create_collection("todo.tasks", "doc")
+    env.create_client()
+    headers = env.admin_client()
+    overview = env.client.get("/api/admin/overview", headers=headers)
+    assert overview.status_code == 200
+    data = overview.json()
+    assert data["version"] == "0.1.0"
+    assert data["protocol_version"] == 1
+    assert data["collections_count"] == 1
+    assert data["clients_count"] == 1 and data["clients_total"] == 1
+    assert data["database_size_bytes"] > 0
+    assert data["uptime_seconds"] >= 0
+    assert data["head"] == 0
+    assert data["backups_count"] == 0 and data["latest_backup"] is None
+
+    settings = env.client.get("/api/admin/settings", headers=headers)
+    assert settings.status_code == 200
+    settings_data = settings.json()["settings"]
+    assert settings_data["limits"]["max_payload_bytes"] == 262144
+    assert settings_data["retention"]["backup_keep"] == 14
+    assert settings_data["server"]["host"] == "127.0.0.1"
+    assert "password" not in str(settings_data).lower()
+    assert "token" not in str(settings_data).lower()
+
+
+def test_collections_admin_create_patch_and_stats(env):
+    headers = env.admin_client()
+    created = env.client.post(
+        "/api/admin/collections",
+        json={"name": "todo.tasks", "mode": "doc", "schema_version": 2},
+        headers=headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["collection"]["schema_version"] == 2
+
+    duplicate = env.client.post(
+        "/api/admin/collections",
+        json={"name": "todo.tasks", "mode": "doc"},
+        headers=headers,
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "collection_exists"
+
+    invalid = env.client.post(
+        "/api/admin/collections",
+        json={"name": "Bad Name", "mode": "doc"},
+        headers=headers,
+    )
+    assert invalid.status_code == 400
+
+    patched = env.client.patch(
+        "/api/admin/collections/todo.tasks", json={"schema_version": 3}, headers=headers
+    )
+    assert patched.status_code == 200
+    assert patched.json()["collection"]["schema_version"] == 3
+
+    mode_change = env.client.patch(
+        "/api/admin/collections/todo.tasks", json={"mode": "kv"}, headers=headers
+    )
+    assert mode_change.status_code == 400
+
+    unknown = env.client.patch(
+        "/api/admin/collections/todo.tasks", json={"schema_version": 4, "x": 1}, headers=headers
+    )
+    assert unknown.status_code == 400
+
+    missing = env.client.patch(
+        "/api/admin/collections/nope", json={"schema_version": 1}, headers=headers
+    )
+    assert missing.status_code == 404
+
+    _, token = env.create_client()
+    env.batch(
+        token,
+        [
+            {
+                "mutation_id": "m-00000001",
+                "collection": "todo.tasks",
+                "id": "a",
+                "op": "put",
+                "base_rev": 0,
+                "payload": 1,
+            },
+            {
+                "mutation_id": "m-00000002",
+                "collection": "todo.tasks",
+                "id": "b",
+                "op": "put",
+                "base_rev": 0,
+                "payload": 2,
+            },
+        ],
+    )
+    env.batch(
+        token,
+        [
+            {
+                "mutation_id": "m-00000003",
+                "collection": "todo.tasks",
+                "id": "b",
+                "op": "delete",
+                "base_rev": 1,
+            }
+        ],
+    )
+    listed = env.client.get("/api/admin/collections", headers=headers).json()["collections"]
+    assert len(listed) == 1
+    item = listed[0]
+    assert item["name"] == "todo.tasks"
+    assert item["record_count"] == 1
+    assert item["tombstone_count"] == 1
+    assert item["last_change_at"]
+
+
+def test_admin_record_put_strict_optimistic_locking_and_replay(env):
+    env.create_collection("kv.items", "kv")
+    env.create_collection("doc.notes", "doc")
+    headers = env.admin_client()
+
+    created = env.client.put(
+        "/api/admin/collections/doc.notes/records/n1",
+        json={"base_rev": 0, "payload": {"title": "one"}, "mutation_id": "11111111-1111-1111-1111-111111111111"},
+        headers=headers,
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["status"] == "applied" and body["replayed"] is False
+    assert body["record"]["rev"] == 1 and body["record"]["payload"] == {"title": "one"}
+
+    replay = env.client.put(
+        "/api/admin/collections/doc.notes/records/n1",
+        json={"base_rev": 0, "payload": {"title": "changed"}, "mutation_id": "11111111-1111-1111-1111-111111111111"},
+        headers=headers,
+    )
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+    assert replay.json()["record"] == body["record"]
+
+    updated = env.client.put(
+        "/api/admin/collections/doc.notes/records/n1",
+        json={"base_rev": 1, "payload": {"title": "two"}, "mutation_id": "22222222-2222-2222-2222-222222222222"},
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["record"]["rev"] == 2
+
+    stale = env.client.put(
+        "/api/admin/collections/doc.notes/records/n1",
+        json={"base_rev": 1, "payload": {"title": "stale"}, "mutation_id": "33333333-3333-3333-3333-333333333333"},
+        headers=headers,
+    )
+    assert stale.status_code == 409
+    stale_body = stale.json()
+    assert stale_body["error"]["code"] == "rev_mismatch"
+    assert stale_body["current"]["rev"] == 2
+    assert stale_body["current"]["payload"] == {"title": "two"}
+
+    # Admin edits are strict even for kv collections (no LWW fallback).
+    kv_create = env.client.put(
+        "/api/admin/collections/kv.items/records/k1",
+        json={"base_rev": 0, "payload": "v1", "mutation_id": "44444444-4444-4444-4444-444444444444"},
+        headers=headers,
+    )
+    assert kv_create.status_code == 200
+    env.client.put(
+        "/api/admin/collections/kv.items/records/k1",
+        json={"base_rev": 1, "payload": "v2", "mutation_id": "55555555-5555-5555-5555-555555555555"},
+        headers=headers,
+    )
+    kv_stale = env.client.put(
+        "/api/admin/collections/kv.items/records/k1",
+        json={"base_rev": 1, "payload": "v3", "mutation_id": "66666666-6666-6666-6666-666666666666"},
+        headers=headers,
+    )
+    assert kv_stale.status_code == 409
+    assert kv_stale.json()["current"]["payload"] == "v2"
+
+    # Missing collection / record.
+    missing_coll = env.client.put(
+        "/api/admin/collections/nope/records/x",
+        json={"base_rev": 0, "payload": 1, "mutation_id": "77777777-7777-7777-7777-777777777777"},
+        headers=headers,
+    )
+    assert missing_coll.status_code == 404
+    missing_record = env.client.get("/api/admin/collections/doc.notes/records/missing", headers=headers)
+    assert missing_record.status_code == 404
+
+    # Validation failures.
+    bad_rev = env.client.put(
+        "/api/admin/collections/doc.notes/records/x",
+        json={"base_rev": True, "payload": 1, "mutation_id": "88888888-8888-8888-8888-888888888888"},
+        headers=headers,
+    )
+    assert bad_rev.status_code == 400
+    bad_payload = env.client.put(
+        "/api/admin/collections/doc.notes/records/x",
+        content='{"base_rev": 0, "payload": {"a": NaN}, "mutation_id": "99999999-9999-9999-9999-999999999999"}',
+        headers={**headers, "Content-Type": "application/json"},
+    )
+    assert bad_payload.status_code == 400
+    missing_payload = env.client.put(
+        "/api/admin/collections/doc.notes/records/x",
+        json={"base_rev": 0, "mutation_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},
+        headers=headers,
+    )
+    assert missing_payload.status_code == 400
+
+
+def test_admin_record_list_filters_and_pagination(env):
+    env.create_collection("todo.tasks", "doc")
+    headers = env.admin_client()
+    for index in range(1, 6):
+        response = env.client.put(
+            f"/api/admin/collections/todo.tasks/records/task-{index}",
+            json={
+                "base_rev": 0,
+                "payload": {"index": index},
+                "mutation_id": f"put-0000-{index:04d}",
+            },
+            headers=headers,
+        )
+        assert response.status_code == 200
+    deleted = env.client.post(
+        "/api/admin/collections/todo.tasks/records/task-2/delete",
+        json={"base_rev": 1, "mutation_id": "delete-0000-0001"},
+        headers=headers,
+    )
+    assert deleted.status_code == 200 and deleted.json()["record"]["deleted"] is True
+
+    default = env.client.get("/api/admin/collections/todo.tasks/records", headers=headers).json()
+    assert default["total"] == 4
+    assert [item["id"] for item in default["items"]] == ["task-1", "task-3", "task-4", "task-5"]
+    assert "payload" not in default["items"][0]
+    assert default["items"][0]["rev"] == 1
+
+    include = env.client.get(
+        "/api/admin/collections/todo.tasks/records?deleted=include", headers=headers
+    ).json()
+    assert include["total"] == 5
+    only = env.client.get(
+        "/api/admin/collections/todo.tasks/records?deleted=only", headers=headers
+    ).json()
+    assert [item["id"] for item in only["items"]] == ["task-2"]
+    assert only["items"][0]["deleted"] is True
+
+    prefix = env.client.get(
+        "/api/admin/collections/todo.tasks/records?q=task-&offset=1&limit=2", headers=headers
+    ).json()
+    assert prefix["total"] == 4
+    assert prefix["offset"] == 1 and prefix["limit"] == 2
+    assert [item["id"] for item in prefix["items"]] == ["task-3", "task-4"]
+
+    assert env.client.get(
+        "/api/admin/collections/todo.tasks/records?q=Task", headers=headers
+    ).json()["total"] == 0  # case-sensitive prefix
+    assert env.client.get(
+        "/api/admin/collections/todo.tasks/records?deleted=bogus", headers=headers
+    ).status_code == 400
+    assert env.client.get(
+        "/api/admin/collections/todo.tasks/records?limit=9999", headers=headers
+    ).status_code == 400
+    assert env.client.get("/api/admin/collections/nope/records", headers=headers).status_code == 404
+
+    detail = env.client.get("/api/admin/collections/todo.tasks/records/task-2", headers=headers)
+    assert detail.status_code == 200
+    record = detail.json()["record"]
+    assert record["deleted"] is True and record["payload"] is None and record["rev"] == 2
+
+
+def test_admin_delete_and_resurrect_record(env):
+    env.create_collection("todo.tasks", "doc")
+    headers = env.admin_client()
+    env.client.put(
+        "/api/admin/collections/todo.tasks/records/r1",
+        json={"base_rev": 0, "payload": {"a": 1}, "mutation_id": "put-0000-0001"},
+        headers=headers,
+    )
+    stale = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/delete",
+        json={"base_rev": 5, "mutation_id": "delete-0000-0001"},
+        headers=headers,
+    )
+    assert stale.status_code == 409
+    assert stale.json()["current"]["rev"] == 1
+
+    deleted = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/delete",
+        json={"base_rev": 1, "mutation_id": "delete-0000-0002"},
+        headers=headers,
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["status"] == "applied"
+    assert deleted.json()["record"]["deleted"] is True
+    assert deleted.json()["record"]["rev"] == 2
+
+    repeat = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/delete",
+        json={"base_rev": 2, "mutation_id": "delete-0000-0003"},
+        headers=headers,
+    )
+    assert repeat.status_code == 200
+    assert repeat.json()["status"] == "noop"
+    assert repeat.json()["record"]["rev"] == 2
+
+    missing = env.client.post(
+        "/api/admin/collections/todo.tasks/records/none/delete",
+        json={"base_rev": 0, "mutation_id": "delete-0000-0004"},
+        headers=headers,
+    )
+    assert missing.status_code == 200
+    assert missing.json()["status"] == "noop" and missing.json()["record"] is None
+
+    resurrect = env.client.put(
+        "/api/admin/collections/todo.tasks/records/r1",
+        json={"base_rev": 2, "payload": {"restored": True}, "mutation_id": "put-0000-0002"},
+        headers=headers,
+    )
+    assert resurrect.status_code == 200
+    assert resurrect.json()["record"]["rev"] == 3
+    assert resurrect.json()["record"]["deleted"] is False
+    assert resurrect.json()["record"]["payload"] == {"restored": True}
+
+
+def test_versions_list_detail_and_restore(env):
+    env.create_collection("todo.tasks", "doc")
+    headers = env.admin_client()
+    for index, payload in enumerate(["v1", "v2", "v3"], start=1):
+        response = env.client.put(
+            "/api/admin/collections/todo.tasks/records/r1",
+            json={
+                "base_rev": index - 1,
+                "payload": payload,
+                "mutation_id": f"put-0000-000{index}",
+            },
+            headers=headers,
+        )
+        assert response.status_code == 200
+    env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/delete",
+        json={"base_rev": 3, "mutation_id": "delete-0000-0001"},
+        headers=headers,
+    )
+
+    versions = env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions", headers=headers
+    ).json()
+    assert [item["rev"] for item in versions["items"]] == [4, 3, 2, 1]
+    assert versions["items"][0]["deleted"] is True and versions["items"][0]["op"] == "delete"
+    assert versions["items"][1]["payload_bytes"] == len(b'"v3"')
+    assert "payload" not in versions["items"][1]
+    assert versions["has_more"] is False
+
+    page = env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions?limit=2", headers=headers
+    ).json()
+    assert [item["rev"] for item in page["items"]] == [4, 3]
+    assert page["has_more"] is True
+    page2 = env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions?before_rev=3&limit=2",
+        headers=headers,
+    ).json()
+    assert [item["rev"] for item in page2["items"]] == [2, 1]
+
+    detail = env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions/1", headers=headers
+    ).json()["version"]
+    assert detail["payload"] == "v1" and detail["deleted"] is False and detail["op"] == "put"
+    tombstone = env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions/4", headers=headers
+    ).json()["version"]
+    assert tombstone["deleted"] is True and tombstone["payload"] is None
+    assert env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions/99", headers=headers
+    ).status_code == 404
+    assert env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions/abc", headers=headers
+    ).status_code == 400
+
+    # Stale base_rev conflicts and returns current record.
+    stale = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/restore",
+        json={"version_rev": 1, "base_rev": 3, "mutation_id": "restore-0000-0001"},
+        headers=headers,
+    )
+    assert stale.status_code == 409
+    assert stale.json()["current"]["rev"] == 4
+
+    # Restoring a tombstone version is rejected.
+    deleted_version = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/restore",
+        json={"version_rev": 4, "base_rev": 4, "mutation_id": "restore-0000-0002"},
+        headers=headers,
+    )
+    assert deleted_version.status_code == 400
+
+    missing_version = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/restore",
+        json={"version_rev": 99, "base_rev": 4, "mutation_id": "restore-0000-0003"},
+        headers=headers,
+    )
+    assert missing_version.status_code == 404
+
+    restored = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/restore",
+        json={"version_rev": 1, "base_rev": 4, "mutation_id": "restore-0000-0004"},
+        headers=headers,
+    )
+    assert restored.status_code == 200
+    body = restored.json()
+    assert body["record"]["rev"] == 5
+    assert body["record"]["deleted"] is False
+    assert body["record"]["payload"] == "v1"
+    assert body["status"] == "applied"
+
+    replay = env.client.post(
+        "/api/admin/collections/todo.tasks/records/r1/restore",
+        json={"version_rev": 1, "base_rev": 4, "mutation_id": "restore-0000-0004"},
+        headers=headers,
+    )
+    assert replay.status_code == 200 and replay.json()["replayed"] is True
+
+    # History is append-only: the restore added rev 5 with op=restore; old rows unchanged.
+    all_versions = env.client.get(
+        "/api/admin/collections/todo.tasks/records/r1/versions", headers=headers
+    ).json()["items"]
+    assert [item["rev"] for item in all_versions] == [5, 4, 3, 2, 1]
+    assert all_versions[0]["op"] == "restore"
+
+    # Admin edits propagate to sync clients via seq/rev.
+    _, token = env.create_client()
+    changes = env.changes(token, "todo.tasks", since=0)
+    assert changes["records"][0]["rev"] == 5
+    assert changes["records"][0]["payload"] == "v1"
+    assert changes["records"][0]["updated_by"] == "admin"
+
+
+def test_client_management(env):
+    headers = env.admin_client()
+    env.create_collection("todo.tasks", "doc")
+    created = env.client.post(
+        "/api/admin/clients",
+        json={"name": "页面滚动按钮扩展", "kind": "extension", "collections": ["todo.tasks", "todo.tasks"]},
+        headers=headers,
+    )
+    assert created.status_code == 201
+    data = created.json()
+    client = data["client"]
+    token = data["token"]
+    assert token.startswith("dr_") and len(token) > 30
+    assert client["id"].startswith("cl_")
+    assert client["collections"] == ["todo.tasks"]
+    assert client["token_hint"] == token[:10]
+    assert client["revoked_at"] is None
+
+    # Token is hashed in the database, never stored in plaintext.
+    with env.db.read() as conn:
+        row = conn.execute("SELECT token_hash FROM clients WHERE id = ?", (client["id"],)).fetchone()
+    assert row["token_hash"] != token
+    assert token not in row["token_hash"]
+    assert len(row["token_hash"]) == 64
+    assert token not in str(env.client.get("/api/admin/clients", headers=headers).json())
+    assert "token_hash" not in str(env.client.get("/api/admin/clients", headers=headers).json())
+
+    # Restrictive whitelist actually limits sync API access.
+    assert env.client.get("/api/v1/meta", headers=env.auth(token)).status_code == 200
+    assert env.put_collection(token, "other.coll", "kv").status_code == 403
+    assert len(env.changes(token, "todo.tasks")["records"]) == 0
+
+    # last_seen_at is updated lazily after authenticated requests.
+    listed = env.client.get("/api/admin/clients", headers=headers).json()["clients"]
+    assert listed[0]["last_seen_at"] is not None
+
+    invalid_kind = env.client.post(
+        "/api/admin/clients",
+        json={"name": "x", "kind": "browser", "collections": None},
+        headers=headers,
+    )
+    assert invalid_kind.status_code == 400
+    invalid_collection = env.client.post(
+        "/api/admin/clients",
+        json={"name": "x", "kind": "app", "collections": ["Bad Name"]},
+        headers=headers,
+    )
+    assert invalid_collection.status_code == 400
+    empty_name = env.client.post(
+        "/api/admin/clients",
+        json={"name": "  ", "kind": "app", "collections": None},
+        headers=headers,
+    )
+    assert empty_name.status_code == 400
+
+    rotated = env.client.post(
+        f"/api/admin/clients/{client['id']}/rotate", headers=headers
+    )
+    assert rotated.status_code == 200
+    new_token = rotated.json()["token"]
+    assert new_token != token
+    assert env.client.get("/api/v1/meta", headers=env.auth(token)).status_code == 401
+    assert env.client.get("/api/v1/meta", headers=env.auth(new_token)).status_code == 200
+
+    revoked = env.client.post(
+        f"/api/admin/clients/{client['id']}/revoke", headers=headers
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["client"]["revoked_at"] is not None
+    assert env.client.get("/api/v1/meta", headers=env.auth(new_token)).status_code == 401
+
+    rotate_revoked = env.client.post(
+        f"/api/admin/clients/{client['id']}/rotate", headers=headers
+    )
+    assert rotate_revoked.status_code == 409
+    assert rotate_revoked.json()["error"]["code"] == "client_revoked"
+
+    assert env.client.post("/api/admin/clients/cl_missing/revoke", headers=headers).status_code == 404
+    assert env.client.post("/api/admin/clients/cl_missing/rotate", headers=headers).status_code == 404
+
+
+def test_backups_api_create_list_download_and_validation(env):
+    headers = env.admin_client()
+    env.create_collection("todo.tasks", "doc")
+
+    no_csrf = env.client.post("/api/admin/backups")
+    assert no_csrf.status_code == 403
+
+    created = env.client.post("/api/admin/backups", headers=headers)
+    assert created.status_code == 201
+    backup = created.json()["backup"]
+    assert backup["filename"].startswith("dataroost-") and backup["filename"].endswith("Z.db")
+    assert backup["kind"] == "dataroost"
+    assert backup["size"] > 0
+    assert backup["created_at"].endswith("Z")
+    backup_path = env.config.paths.backups_dir / backup["filename"]
+    assert backup_path.is_file()
+    assert (backup_path.stat().st_mode & 0o777) == 0o600
+
+    listed = env.client.get("/api/admin/backups", headers=headers).json()["backups"]
+    assert [item["filename"] for item in listed] == [backup["filename"]]
+
+    download = env.client.get(f"/api/admin/backups/{backup['filename']}", headers=headers)
+    assert download.status_code == 200
+    assert download.content.startswith(b"SQLite format 3\x00")
+    assert "attachment" in download.headers["content-disposition"]
+    assert download.headers["cache-control"] == "no-store"
+
+    # Downloaded backup is a valid intact SQLite database with the collection row.
+    copy_path = env.config.paths.data_dir / "downloaded.db"
+    copy_path.write_bytes(download.content)
+    conn = sqlite3.connect(copy_path)
+    try:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        names = [row[0] for row in conn.execute("SELECT name FROM collections")]
+        assert names == ["todo.tasks"]
+    finally:
+        conn.close()
+
+    for bad_name in ("evil.db", "..%2F..%2Fdataroost.db", "dataroost-20260101T000000Z.db.bak", "dataroost-2026.db"):
+        response = env.client.get(f"/api/admin/backups/{bad_name}", headers=headers)
+        assert response.status_code == 404, bad_name
+
+    # Symlinks with valid-looking names are never listed or served.
+    outside = env.config.paths.data_dir / "outside.db"
+    outside.write_bytes(download.content)
+    symlink = env.config.paths.backups_dir / "dataroost-20990101T000000Z.db"
+    symlink.symlink_to(outside)
+    listed = env.client.get("/api/admin/backups", headers=headers).json()["backups"]
+    assert symlink.name not in [item["filename"] for item in listed]
+    assert env.client.get(f"/api/admin/backups/{symlink.name}", headers=headers).status_code == 404
+
+    overview = env.client.get("/api/admin/overview", headers=headers).json()
+    assert overview["backups_count"] >= 1
+    assert overview["latest_backup"]["filename"] == backup["filename"]

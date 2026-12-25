@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dev dependencies (runtime deps pinned to UOS snapshot)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "starlette==1.10.0" "uvicorn==0.58.0" pytest httpx ruff
+      - name: Lint
+        run: ruff check server tests tools
+      - name: Test (includes release build, scan and runtime gate)
+        env:
+          PYTHONPATH: server
+        run: python -m pytest -q
+
+  frontend:
+    name: Admin console (typecheck + Vitest + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.30.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/admin/pnpm-lock.yaml
+      - name: Install
+        working-directory: frontend/admin
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        working-directory: frontend/admin
+        run: pnpm run typecheck
+      - name: Unit tests
+        working-directory: frontend/admin
+        run: pnpm test
+      - name: Build
+        working-directory: frontend/admin
+        run: pnpm run build
+
+  sdk:
+    name: Sync SDK (typecheck + unit + real-server integration)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install runtime dependencies for integration tests
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "starlette==1.10.0" "uvicorn==0.58.0"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.30.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/sync-sdk/pnpm-lock.yaml
+      - name: Install
+        working-directory: frontend/sync-sdk
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        working-directory: frontend/sync-sdk
+        run: pnpm run typecheck
+      - name: Tests (spawns real Python backend)
+        working-directory: frontend/sync-sdk
+        env:
+          PYTHON_BIN: python
+        run: pnpm test
+      - name: Build
+        working-directory: frontend/sync-sdk
+        run: pnpm run build
+
+  e2e:
+    name: E2E (Playwright: admin console + single-HTML demo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install runtime dependencies for the backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "starlette==1.10.0" "uvicorn==0.58.0"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.30.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/admin/pnpm-lock.yaml
+      - name: Install admin dependencies
+        working-directory: frontend/admin
+        run: pnpm install --frozen-lockfile
+      - name: Build admin console
+        working-directory: frontend/admin
+        run: pnpm run build
+      - name: Install Playwright Chromium
+        working-directory: frontend/admin
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run E2E
+        working-directory: frontend/admin
+        env:
+          PYTHON_BIN: python
+        run: pnpm run test:e2e
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            frontend/admin/test-results
+            frontend/admin/playwright-report
+          if-no-files-found: ignore

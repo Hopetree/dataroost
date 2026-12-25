@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>dataroost Sync 设置</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <div class="mark" aria-hidden="true">D</div>
+        <div>
+          <h1>dataroost Sync</h1>
+          <p>通过 chrome.storage 适配器 + KV 门面同步扩展设置（MV3 Service Worker 示例）</p>
+        </div>
+      </header>
+
+      <section class="card">
+        <h2>连接配置</h2>
+        <p class="muted">
+          在 dataroost 管理台创建客户端 Token 后填写到下方。扩展只申请
+          <code>http://127.0.0.1:8787/*</code> 主机权限；如果服务地址不同，请同时修改
+          <code>manifest.json</code> 的 <code>host_permissions</code>。
+        </p>
+        <form id="config-form" class="grid">
+          <label>
+            <span>服务地址 baseUrl</span>
+            <input id="base-url" type="text" placeholder="http://127.0.0.1:8787" spellcheck="false" />
+          </label>
+          <label>
+            <span>客户端 Token</span>
+            <input id="token" type="password" placeholder="dr_..." autocomplete="off" spellcheck="false" />
+          </label>
+          <label>
+            <span>集合名（kv 模式）</span>
+            <input id="collection" type="text" placeholder="ext.example.settings" spellcheck="false" />
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="primary">保存并连接</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>同步状态</h2>
+          <span id="status-pill" class="pill">加载中…</span>
+        </div>
+        <pre id="status-detail" class="status-detail"></pre>
+        <div class="actions">
+          <button id="btn-initialize-merge" type="button" class="primary">初始化 · 合并（推荐）</button>
+          <button id="btn-initialize-server" type="button">初始化 · 以服务器为准</button>
+          <button id="btn-sync" type="button">立即同步</button>
+          <button id="btn-refresh" type="button">刷新状态</button>
+        </div>
+        <p class="muted note">
+          首次接入时如果本地和服务器都有数据，必须显式选择策略；“以服务器为准”会丢弃本地该集合的数据与未推送修改。
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>扩展数据（KV 门面）</h2>
+          <span id="stats-line" class="muted mono"></span>
+        </div>
+        <p class="muted">
+          业务键通过 <code>createSyncedStorage</code> 读写；写入会同时持久化本地值、outbox 与 base_rev，再通过后台同步。
+        </p>
+        <form id="entry-form" class="entry-form">
+          <input id="entry-key" type="text" placeholder="key（任意字符串）" spellcheck="false" />
+          <input id="entry-value" type="text" placeholder="value" />
+          <button type="submit" class="primary">写入</button>
+        </form>
+        <div id="entries" class="entries"></div>
+      </section>
+
+      <section class="card">
+        <h2>后台触发时机</h2>
+        <ul class="muted bullets">
+          <li>Service Worker 启动 / 扩展安装与更新时自动触发同步；</li>
+          <li><code>chrome.storage.onChanged</code> 业务键变化时防抖同步；</li>
+          <li><code>chrome.alarms</code> 每 5 分钟兜底；</li>
+          <li>选项页手动「立即同步」。</li>
+        </ul>
+        <p class="muted">
+          SDK 状态保存在 <code>chrome.storage.local</code> 的保留键中，与扩展业务键隔离；Service Worker
+          被回收后再次唤醒会从持久化 outbox 继续，不依赖常驻内存。
+        </p>
+      </section>
+
+      <div id="toast" class="toast" role="status"></div>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,164 @@
+"""Collection management and validation."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from typing import Any
+
+from ..storage.db import Database
+from .errors import bad_request, not_found
+from .models import Collection, row_to_collection
+from .timeutil import now_iso
+
+COLLECTION_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+COLLECTION_MODES = ("kv", "doc")
+
+
+def validate_collection_name(value: Any) -> str:
+    if not isinstance(value, str) or not COLLECTION_NAME_RE.match(value):
+        raise bad_request(
+            "集合名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$（仅小写字母、数字、点、下划线和连字符）",
+            field="name",
+        )
+    return value
+
+
+def validate_mode(value: Any) -> str:
+    if value not in COLLECTION_MODES:
+        raise bad_request("集合模式必须是 kv 或 doc", field="mode")
+    return value
+
+
+def validate_schema_version(value: Any) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise bad_request("schema_version 必须是非负整数", field="schema_version")
+    return value
+
+
+def get_collection(conn: sqlite3.Connection, name: str) -> Collection | None:
+    row = conn.execute(
+        "SELECT name, mode, schema_version, created_at, updated_at FROM collections WHERE name = ?",
+        (name,),
+    ).fetchone()
+    return row_to_collection(row) if row is not None else None
+
+
+def require_collection(conn: sqlite3.Connection, name: str) -> Collection:
+    collection = get_collection(conn, name)
+    if collection is None:
+        raise not_found("集合不存在", details={"field": "collection", "collection": name})
+    return collection
+
+
+def create_collection(
+    db: Database,
+    name: str,
+    mode: str,
+    schema_version: int = 1,
+    *,
+    fail_if_exists: bool = False,
+) -> tuple[Collection, bool]:
+    """Create a collection idempotently.
+
+    Returns ``(collection, created)``.  Mode is immutable: requesting a
+    different mode for an existing collection raises ``collection_mode_mismatch``.
+    """
+    validate_collection_name(name)
+    validate_mode(mode)
+    validate_schema_version(schema_version)
+    now = now_iso()
+    with db.write() as conn:
+        existing = get_collection(conn, name)
+        if existing is not None:
+            if fail_if_exists:
+                from .errors import DomainError
+
+                raise DomainError(
+                    "collection_exists",
+                    f"集合 {name} 已存在",
+                    status=409,
+                    details={"collection": name},
+                )
+            if existing.mode != mode:
+                from .errors import DomainError
+
+                raise DomainError(
+                    "collection_mode_mismatch",
+                    f"集合 {name} 已存在且模式为 {existing.mode}，不能改为 {mode}",
+                    status=409,
+                    details={
+                        "collection": name,
+                        "existing_mode": existing.mode,
+                        "requested_mode": mode,
+                    },
+                )
+            return existing, False
+        conn.execute(
+            "INSERT INTO collections(name, mode, schema_version, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (name, mode, schema_version, now, now),
+        )
+        created = get_collection(conn, name)
+        assert created is not None
+        return created, True
+
+
+def list_collections(conn: sqlite3.Connection) -> list[Collection]:
+    rows = conn.execute(
+        "SELECT name, mode, schema_version, created_at, updated_at FROM collections ORDER BY name"
+    ).fetchall()
+    return [row_to_collection(row) for row in rows]
+
+
+def list_collections_with_stats(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT c.name, c.mode, c.schema_version, c.created_at, c.updated_at,
+               COALESCE(SUM(CASE WHEN r.deleted = 0 THEN 1 ELSE 0 END), 0) AS record_count,
+               COALESCE(SUM(CASE WHEN r.deleted = 1 THEN 1 ELSE 0 END), 0) AS tombstone_count,
+               MAX(r.updated_at) AS last_change_at
+        FROM collections c
+        LEFT JOIN records r ON r.collection = c.name
+        GROUP BY c.name
+        ORDER BY c.name
+        """
+    ).fetchall()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        item = {
+            "name": row["name"],
+            "mode": row["mode"],
+            "schema_version": int(row["schema_version"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "record_count": int(row["record_count"]),
+            "tombstone_count": int(row["tombstone_count"]),
+            "last_change_at": row["last_change_at"],
+        }
+        result.append(item)
+    return result
+
+
+def collection_stats(conn: sqlite3.Connection, name: str) -> dict[str, Any] | None:
+    items = list_collections_with_stats(conn)
+    for item in items:
+        if item["name"] == name:
+            return item
+    return None
+
+
+def update_schema_version(db: Database, name: str, schema_version: int) -> Collection:
+    validate_collection_name(name)
+    validate_schema_version(schema_version)
+    with db.write() as conn:
+        existing = get_collection(conn, name)
+        if existing is None:
+            raise not_found("集合不存在", details={"field": "collection", "collection": name})
+        conn.execute(
+            "UPDATE collections SET schema_version = ?, updated_at = ? WHERE name = ?",
+            (schema_version, now_iso(), name),
+        )
+        updated = get_collection(conn, name)
+        assert updated is not None
+        return updated

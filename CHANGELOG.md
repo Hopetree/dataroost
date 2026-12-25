@@ -1,0 +1,49 @@
+# Changelog
+
+本项目的所有重要变更都会记录在此文件中。
+
+格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [0.1.0] - 2026-12-25
+
+首个公开版本：本地 JSON 数据同步服务 + 管理台 + 无框架同步 SDK + 运行环境门禁。
+
+### Added
+
+- **后端服务（纯 Python：标准库 + starlette 1.10 + uvicorn 0.58）**
+  - CLI：`init`（`--password-stdin` / `--reset-password`）、`serve`（`--host` / `--port`）、`backup`、`restore`（`--yes`）、`check`、`create-token`、`version`；全局 `--config` / `--data-dir`。
+  - 严格 TOML 配置校验（未知配置项拒绝、CORS 拒绝 `*`、TLS 证书/私钥成对校验、保留期约束等）。
+  - SQLite WAL 单文件存储、`PRAGMA user_version` 迁移（`0001_init.sql`）、迁移前自动 `pre-migrate-*` 备份、`Connection.backup()` 一致性备份、`pre-restore-*` 安全副本、WAL/SHM 清理。
+  - 集合（`kv` / `doc`，模式不可变）、记录、版本历史、墓碑、全局 `seq`、`record_versions`、幂等 `mutations`、客户端 Token（SHA-256 存储）、scrypt 管理员密码、管理会话。
+  - 同步协议 `/api/v1`：`health`、`meta`、`collections`、`PUT collections/{name}`、`changes`（固定 `until` 分页、`resync_required` 水位线）、`batch`（逐条独立事务、六种状态、冲突矩阵、幂等重放、校验错误逐条返回）。
+  - 管理 API `/api/admin`：未初始化 503 拦截、登录失败退避（5 次 / 30 秒）、会话 Cookie + CSRF、概览、集合、记录列表/详情/编辑/删除/版本/恢复、客户端 Token 创建/轮换/吊销、备份列表/创建/下载、只读设置。
+  - 安全中间件：TrustedHost、可选同步 API CORS、安全响应头、管理台 CSP、请求体大小双重检查（Content-Length + 实际读取）、请求 ID 与日志、静态资源与 `/apps/` 托管（路径穿越防护）。
+  - 进程内维护任务：版本/墓碑/审计/幂等/会话清理（墓碑水位线）、24h 自动备份检查与备份轮转；RotatingFileHandler 日志（5 MiB × 5）。
+  - 领域读请求/写请求全部通过 `run_in_threadpool` 执行；Uvicorn 纯运行时锁定（`asyncio` + `h11` + `ws=none` + 单 worker）。
+- **管理台（`frontend/admin/`，Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router + TanStack Query + CodeMirror 6）**
+  - 登录/未初始化提示、概览、集合管理、记录列表（URL query 同步筛选/分页）、记录详情（JSON 编辑、本地校验、稳定 `mutation_id`、409 冲突面板、diff、删除确认、墓碑恢复）、版本历史（分页、并排 diff、单版本查看、恢复）、客户端与 Token（一次性明文展示/复制/轮换/吊销/集合白名单）、备份（列表/创建/下载/恢复 CLI 提示）、只读设置。
+  - 浅色/深色主题、系统字体、内联 SVG 图标、无外部资源；构建产物输出到 `server/dataroost/web/admin/`。
+- **同步 SDK（`frontend/sync-sdk/`，无框架 TypeScript，ESM + IIFE）**
+  - `createClient`、`collection`（`initialize` / `sync` / `put` / `delete` / `get` / `list` / `stats` / `subscribe`）、`sync()` 多集合同步、冲突副本、首次接入策略（`merge` / `server-wins` / `strategy_required`）、`resync_required` 完整重同步、幂等传输重试与退避、协议版本检查、`X-Dataroost-SDK` 头。
+  - 适配器：IndexedDB（单事务四对象仓库）、localStorage（单 key）、`chrome.storage.local`（单保留 key，callback/promise 双兼容）、memory；`createSyncedStorage` KV 门面（短 key `k_+base64url`、超长 key `h_+sha256` 透明编码）；`createExtensionSync` 扩展触发封装（安装/启动、`storage.onChanged` 防抖、`alarms`、手动同步、并发去重）。
+- **示例**
+  - `frontend/examples/single-html/index.html`：Roost Todo 单 HTML 待办应用（IndexedDB、离线队列、首次接入策略选择、冲突提示、自动/手动同步）。
+  - `frontend/examples/extension/`：MV3 浏览器扩展示例（Service Worker + 选项页 + KV 门面 + Token 配置 + 合并/服务器优先选择）。
+- **门禁与发布工具**
+  - `tools/scan_release.py`：发布目录白名单文本扩展名、二进制 magic/NUL/UTF-8、可执行位/符号链接/隐藏项、Python AST 导入与禁用调用扫描、前端外部资源/字体/WASM/source map 扫描。
+  - `tools/runtime_gate.py`：Python 版本、发布树扫描、SQLite WAL + backup、scrypt、ssl、最小 Starlette + Uvicorn 锁定服务 HTTP 实测、运行期模块追踪（非标准库模块必须来自 `.py`，禁止加速器/原生模块）、可写报告。
+  - `tools/build_release.py`：组装纯文本发布目录、权限归一、自动扫描、生成可复现 `.tar.gz` 并解包复检。
+- **测试与工程化**
+  - pytest：配置、JSON 校验、冲突矩阵全表、同步 API、管理 API、存储/备份/迁移、维护清理、随机多客户端模型收敛、CLI、门禁与发布扫描。
+  - Vitest：管理台工具/HTTP 层/资源 API/会话与 UI store；SDK 适配器、状态与 SHA-256、扩展封装、真实后端集成测试（冲突、首次接入、幂等丢响应、离线、失败 mutation、重同步、IndexedDB/localStorage 持久化）。
+  - Playwright E2E：真实后端 + 构建后管理台 + 托管单 HTML 示例，覆盖登录、集合/记录/冲突/版本恢复/墓碑、Token 轮换吊销、备份下载与示例应用的离线队列与冲突副本。
+  - 开源工程文件：README、CONTRIBUTING、SECURITY、CODE_OF_CONDUCT、CHANGELOG、MIT LICENSE、Issue/PR 模板、GitHub Actions CI、示例配置。
+
+### Known limitations
+
+- 真实统信 UOS 实机验收与浏览器/扩展 API 实测需按 `docs/runbook.md` 在目标机器上执行并留存报告（开发环境已通过全部自动化测试、发布扫描与 `runtime_gate.py`）。
+- 单进程单用户模型；不提供在线恢复、多租户/RBAC、大文件、CRDT、全文检索、运行期加密。
+- 管理台与 `/apps/` 同源，`/apps/` 仅应放置可信自有 HTML 应用。
+- 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）。
+
+[0.1.0]: https://github.com/dataroost/dataroost/releases/tag/v0.1.0

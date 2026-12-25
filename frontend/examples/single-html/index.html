@@ -1,0 +1,946 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Roost Todo · dataroost 单 HTML 示例</title>
+    <style>
+      :root {
+        --bg: #f4f6fb;
+        --surface: #ffffff;
+        --surface-2: #f8fafc;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #64748b;
+        --primary: #2f5bea;
+        --primary-soft: rgba(47, 91, 234, 0.1);
+        --success: #0f9f6e;
+        --warning: #d97706;
+        --danger: #dc2626;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
+          'Noto Sans CJK SC', sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: var(--font);
+        font-size: 14px;
+        color: var(--text);
+        background:
+          radial-gradient(900px 420px at 85% -10%, rgba(47, 91, 234, 0.12), transparent 65%),
+          var(--bg);
+      }
+
+      .shell {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 26px 18px 48px;
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+      }
+
+      .brand-mark {
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        background: linear-gradient(135deg, #38bdf8, #2f5bea);
+        display: grid;
+        place-items: center;
+        color: #fff;
+        font-weight: 800;
+        font-size: 18px;
+        box-shadow: 0 10px 22px -10px rgba(47, 91, 234, 0.7);
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 19px;
+        letter-spacing: -0.02em;
+      }
+
+      .brand small {
+        display: block;
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 400;
+        margin-top: 1px;
+      }
+
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+
+      .pill .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--success);
+      }
+
+      .pill.offline .dot {
+        background: var(--warning);
+      }
+
+      .pill.syncing .dot {
+        background: var(--primary);
+        animation: pulse 1s infinite ease-in-out;
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      button {
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        padding: 8px 13px;
+        cursor: pointer;
+        transition:
+          background-color 0.15s ease,
+          border-color 0.15s ease,
+          opacity 0.15s ease;
+      }
+
+      button:hover {
+        border-color: #cbd5e1;
+        background: var(--surface-2);
+      }
+
+      button.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+
+      button.primary:hover {
+        background: #2549bb;
+      }
+
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      button.link {
+        border: none;
+        background: none;
+        color: var(--primary);
+        padding: 4px 2px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: 0 10px 30px -18px rgba(15, 23, 42, 0.25);
+        padding: 18px;
+        margin-bottom: 16px;
+      }
+
+      .card h2 {
+        margin: 0 0 6px;
+        font-size: 15px;
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 12.5px;
+        line-height: 1.65;
+      }
+
+      .field {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+        flex-wrap: wrap;
+      }
+
+      input[type='text'],
+      input[type='password'] {
+        flex: 1;
+        min-width: 200px;
+        height: 38px;
+        padding: 0 12px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        font-family: inherit;
+        font-size: 13.5px;
+        outline: none;
+      }
+
+      input:focus {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 3px var(--primary-soft);
+      }
+
+      .alert {
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        line-height: 1.6;
+        background: rgba(245, 158, 11, 0.1);
+        border: 1px solid rgba(217, 119, 6, 0.3);
+        color: #92400e;
+        display: none;
+      }
+
+      .alert.show {
+        display: block;
+      }
+
+      .board-title {
+        width: 100%;
+        font-size: 20px;
+        font-weight: 700;
+        border: none;
+        background: transparent;
+        color: var(--text);
+        padding: 2px 0;
+        outline: none;
+        font-family: inherit;
+      }
+
+      .board-title:focus {
+        box-shadow: 0 1px 0 var(--primary);
+      }
+
+      .add-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .task-list {
+        list-style: none;
+        padding: 0;
+        margin: 14px 0 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .task {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+
+      .task input[type='checkbox'] {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--primary);
+        cursor: pointer;
+      }
+
+      .task .text {
+        flex: 1;
+        word-break: break-word;
+      }
+
+      .task.done .text {
+        text-decoration: line-through;
+        color: var(--muted);
+      }
+
+      .task .del {
+        border: none;
+        background: none;
+        color: var(--muted);
+        padding: 4px 6px;
+        font-weight: 500;
+      }
+
+      .task .del:hover {
+        color: var(--danger);
+        background: rgba(220, 38, 38, 0.08);
+      }
+
+      .empty {
+        text-align: center;
+        padding: 22px 10px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .meta-line {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px dashed var(--border);
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.8;
+        word-break: break-all;
+      }
+
+      .conflict-item {
+        padding: 9px 11px;
+        border-radius: 9px;
+        background: rgba(245, 158, 11, 0.08);
+        border: 1px solid rgba(217, 119, 6, 0.25);
+        font-size: 12px;
+        line-height: 1.65;
+        margin-top: 8px;
+        word-break: break-all;
+      }
+
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%) translateY(20px);
+        padding: 9px 14px;
+        border-radius: 10px;
+        background: #0f172a;
+        color: #f8fafc;
+        font-size: 13px;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.2s ease,
+          transform 0.2s ease;
+        max-width: 90vw;
+        text-align: center;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      .strategy-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+
+      .footer-note {
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 20px;
+        line-height: 1.7;
+      }
+
+      code {
+        font-family: var(--mono);
+        background: rgba(148, 163, 184, 0.16);
+        padding: 1px 5px;
+        border-radius: 5px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">R</div>
+          <div>
+            <h1>Roost Todo</h1>
+            <small>dataroost 单 HTML 示例 · 离线可用 · 双向同步</small>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span id="conn-pill" class="pill"><span class="dot"></span><span id="conn-text">未连接</span></span>
+          <button id="sync-btn" type="button" class="primary" hidden>立即同步</button>
+          <button id="settings-btn" type="button" hidden>更换 Token</button>
+        </div>
+      </header>
+
+      <section id="setup-panel" class="card" hidden>
+        <h2>连接 dataroost</h2>
+        <p class="muted">
+          在 dataroost 管理台的「客户端与 Token」页创建一个应用 Token，然后粘贴到这里。
+          应用数据会保存在浏览器 IndexedDB 中，并在同源环境下与本地服务双向同步。
+        </p>
+        <form id="setup-form" class="field">
+          <input
+            id="token-input"
+            type="password"
+            placeholder="dr_ 开头的客户端 Token"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="primary">保存并连接</button>
+        </form>
+        <div id="setup-alert" class="alert"></div>
+      </section>
+
+      <section id="strategy-panel" class="card" hidden>
+        <h2>选择首次接入策略</h2>
+        <p class="muted">
+          本地和服务器上都已经有 <code>demo.todo</code> 集合的数据。请选择如何处理，系统不会静默覆盖你的数据。
+        </p>
+        <div class="strategy-actions">
+          <button id="btn-merge" type="button" class="primary">合并（推荐）</button>
+          <button id="btn-server-wins" type="button">以服务器为准（丢弃本地）</button>
+        </div>
+      </section>
+
+      <section id="app-panel" hidden>
+        <div class="card">
+          <input
+            id="board-title"
+            class="board-title"
+            type="text"
+            maxlength="80"
+            aria-label="待办标题"
+          />
+          <form id="add-form" class="add-row">
+            <input id="new-task" type="text" placeholder="添加一项待办，离线时也可以记录" maxlength="200" />
+            <button type="submit" class="primary">添加</button>
+          </form>
+          <ul id="task-list" class="task-list"></ul>
+          <div id="meta-line" class="meta-line"></div>
+        </div>
+
+        <div id="conflict-panel" class="card" hidden>
+          <h2>冲突与冲突副本</h2>
+          <p class="muted">
+            当本地的文档修改与服务器上的较新版本冲突时，SDK 会把本地内容保存为独立记录（冲突副本）并上传，然后采用服务器版本。
+          </p>
+          <div id="conflict-list"></div>
+        </div>
+      </section>
+
+      <p class="footer-note">
+        示例集合：<code>demo.todo</code>（doc 模式，记录 <code>board</code>）<br />
+        SDK 版本 <span id="sdk-version">-</span> · 页面通过 <code>/apps/todo/</code> 同源托管，无任何外部网络请求
+      </p>
+    </div>
+    <div id="toast" class="toast" role="status"></div>
+
+    <script src="/sdk/dataroost-sync.iife.js"></script>
+    <script>
+      ;(function () {
+        'use strict'
+
+        var SDK = window.Dataroost
+        var TOKEN_KEY = 'dataroost.demo.token'
+        var COLLECTION = 'demo.todo'
+        var BOARD_ID = 'board'
+        var STORAGE_NAME = 'roost-todo-demo'
+
+        var client = null
+        var board = null
+        var syncing = false
+        var booting = false
+        var syncTimer = null
+        var conflictLog = []
+        var stats = null
+        var lastError = null
+        var lastSyncedAt = null
+        var strategyResolver = null
+        var pendingInit = false
+
+        var els = {
+          connPill: document.getElementById('conn-pill'),
+          connText: document.getElementById('conn-text'),
+          syncBtn: document.getElementById('sync-btn'),
+          settingsBtn: document.getElementById('settings-btn'),
+          setupPanel: document.getElementById('setup-panel'),
+          setupForm: document.getElementById('setup-form'),
+          setupAlert: document.getElementById('setup-alert'),
+          tokenInput: document.getElementById('token-input'),
+          strategyPanel: document.getElementById('strategy-panel'),
+          btnMerge: document.getElementById('btn-merge'),
+          btnServerWins: document.getElementById('btn-server-wins'),
+          appPanel: document.getElementById('app-panel'),
+          boardTitle: document.getElementById('board-title'),
+          addForm: document.getElementById('add-form'),
+          newTask: document.getElementById('new-task'),
+          taskList: document.getElementById('task-list'),
+          metaLine: document.getElementById('meta-line'),
+          conflictPanel: document.getElementById('conflict-panel'),
+          conflictList: document.getElementById('conflict-list'),
+          toast: document.getElementById('toast'),
+          sdkVersion: document.getElementById('sdk-version'),
+        }
+
+        els.sdkVersion.textContent = SDK ? SDK.VERSION : '未加载'
+
+        function escapeHtml(text) {
+          return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+        }
+
+        var toastTimer = null
+        function showToast(message) {
+          els.toast.textContent = message
+          els.toast.classList.add('show')
+          if (toastTimer) clearTimeout(toastTimer)
+          toastTimer = setTimeout(function () {
+            els.toast.classList.remove('show')
+          }, 3200)
+        }
+
+        function showSetupError(message) {
+          els.setupAlert.textContent = message
+          els.setupAlert.classList.add('show')
+        }
+
+        function clearSetupError() {
+          els.setupAlert.textContent = ''
+          els.setupAlert.classList.remove('show')
+        }
+
+        function defaultBoard() {
+          return { title: '我的待办', tasks: [] }
+        }
+
+        function normalizeBoard(value) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) return defaultBoard()
+          var tasks = Array.isArray(value.tasks) ? value.tasks : []
+          return {
+            title: typeof value.title === 'string' && value.title.trim() ? value.title : '我的待办',
+            tasks: tasks
+              .filter(function (item) {
+                return item && typeof item === 'object' && typeof item.text === 'string'
+              })
+              .map(function (item) {
+                return {
+                  id: typeof item.id === 'string' ? item.id : makeTaskId(),
+                  text: item.text,
+                  done: Boolean(item.done),
+                  createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+                }
+              }),
+          }
+        }
+
+        function makeTaskId() {
+          if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return 'task-' + window.crypto.randomUUID()
+          }
+          return 'task-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
+        }
+
+        function render() {
+          var hasToken = Boolean(localStorage.getItem(TOKEN_KEY))
+          els.setupPanel.hidden = hasToken && !els.setupAlert.classList.contains('show')
+          els.appPanel.hidden = !board
+          els.syncBtn.hidden = !board
+          els.settingsBtn.hidden = !board
+
+          // Connection/sync status pill.
+          els.connPill.classList.remove('offline', 'syncing')
+          if (!navigator.onLine) {
+            els.connPill.classList.add('offline')
+            els.connText.textContent = '离线'
+          } else if (syncing) {
+            els.connPill.classList.add('syncing')
+            els.connText.textContent = '同步中…'
+          } else if (lastError) {
+            els.connPill.classList.add('offline')
+            els.connText.textContent = '同步异常'
+          } else if (stats && stats.initialized) {
+            els.connText.textContent = '已连接'
+          } else if (pendingInit) {
+            els.connText.textContent = '等待选择接入策略'
+          } else {
+            els.connText.textContent = hasToken ? '连接中…' : '未连接'
+          }
+          els.syncBtn.disabled = syncing || !board || !navigator.onLine
+
+          if (!board) return
+
+          if (document.activeElement !== els.boardTitle) {
+            els.boardTitle.value = board.title
+          }
+
+          if (board.tasks.length === 0) {
+            els.taskList.innerHTML = '<li class="empty">还没有待办。添加一项，离线也能保存，恢复联网后自动同步。</li>'
+          } else {
+            els.taskList.innerHTML = board.tasks
+              .map(function (task) {
+                return (
+                  '<li class="task' +
+                  (task.done ? ' done' : '') +
+                  '" data-id="' +
+                  escapeHtml(task.id) +
+                  '">' +
+                  '<input type="checkbox" data-action="toggle" ' +
+                  (task.done ? 'checked ' : '') +
+                  'aria-label="切换完成状态" />' +
+                  '<span class="text">' +
+                  escapeHtml(task.text) +
+                  '</span>' +
+                  '<button type="button" class="del" data-action="delete" aria-label="删除待办">删除</button>' +
+                  '</li>'
+                )
+              })
+              .join('')
+          }
+
+          var lines = []
+          if (lastSyncedAt) lines.push('最近同步：' + lastSyncedAt.toLocaleTimeString())
+          if (lastError) lines.push('最近错误：' + lastError.code + ' - ' + lastError.message)
+          if (stats) {
+            lines.push(
+              '集合 ' +
+                stats.collection +
+                ' · 记录 ' +
+                stats.recordCount +
+                ' · 墓碑 ' +
+                stats.tombstoneCount +
+                ' · 待推送 ' +
+                stats.pendingCount +
+                ' · 失败 ' +
+                stats.failedCount +
+                ' · 游标 seq ' +
+                stats.cursorSince,
+            )
+          }
+          lines.push('本地存储：' + (window.indexedDB ? 'IndexedDB' : 'localStorage') + '（' + STORAGE_NAME + '）')
+          els.metaLine.textContent = lines.join('\n')
+
+          if (conflictLog.length > 0) {
+            els.conflictPanel.hidden = false
+            els.conflictList.innerHTML = conflictLog
+              .slice()
+              .reverse()
+              .map(function (item) {
+                var parts = []
+                parts.push('[' + new Date(item.at).toLocaleTimeString() + '] 记录 <code>' + escapeHtml(item.id) + '</code> 发生 ' + escapeHtml(item.status))
+                if (item.conflictId) parts.push('本地内容已保存为冲突副本 <code>' + escapeHtml(item.conflictId) + '</code>')
+                if (item.localPayload !== undefined) parts.push('本地载荷：<code>' + escapeHtml(JSON.stringify(item.localPayload)) + '</code>')
+                if (item.serverPayload !== undefined) parts.push('服务器载荷：<code>' + escapeHtml(JSON.stringify(item.serverPayload)) + '</code>')
+                return '<div class="conflict-item">' + parts.join('<br />') + '</div>'
+              })
+              .join('')
+          } else {
+            els.conflictPanel.hidden = true
+          }
+        }
+
+        async function refreshFromLocal() {
+          if (!client) return
+          var doc = await client.collection(COLLECTION).get(BOARD_ID)
+          board = normalizeBoard(doc)
+          stats = await client.collection(COLLECTION).stats()
+        }
+
+        async function persistBoard() {
+          if (!client) return
+          await client.collection(COLLECTION).put(BOARD_ID, {
+            title: board.title,
+            tasks: board.tasks,
+          })
+          stats = await client.collection(COLLECTION).stats()
+          render()
+          scheduleSync()
+        }
+
+        function scheduleSync() {
+          if (syncTimer) clearTimeout(syncTimer)
+          if (!navigator.onLine || pendingInit) return
+          syncTimer = setTimeout(function () {
+            syncTimer = null
+            syncNow()
+          }, 450)
+        }
+
+        async function syncNow() {
+          if (!client || !board || syncing || pendingInit) return
+          if (!navigator.onLine) {
+            showToast('当前处于离线状态，修改已保存在本地队列')
+            return
+          }
+          syncing = true
+          render()
+          try {
+            var summary = await client.collection(COLLECTION).sync()
+            lastError = null
+            lastSyncedAt = new Date()
+            await refreshFromLocal()
+            render()
+            if (summary.resynced) {
+              showToast('服务端已清理旧墓碑，已自动完成完整重同步')
+            } else if (summary.conflicts > 0) {
+              showToast('同步完成，检测到 ' + summary.conflicts + ' 个冲突，已生成冲突副本')
+            }
+          } catch (error) {
+            lastError = error
+            render()
+            showToast('同步失败：' + (error && error.message ? error.message : String(error)))
+          } finally {
+            syncing = false
+            render()
+          }
+        }
+
+        function askStrategy() {
+          pendingInit = true
+          els.strategyPanel.hidden = false
+          render()
+          return new Promise(function (resolve) {
+            strategyResolver = resolve
+          })
+        }
+
+        async function ensureInitialized() {
+          var collection = client.collection(COLLECTION)
+          var current = await collection.stats()
+          if (current.initialized) return null
+          try {
+            return await collection.initialize()
+          } catch (error) {
+            if (error && error.code === 'strategy_required') {
+              var strategy = await askStrategy()
+              pendingInit = false
+              els.strategyPanel.hidden = true
+              return await collection.initialize({ strategy: strategy })
+            }
+            throw error
+          }
+        }
+
+        function wireClientEvents() {
+          client.subscribe(function (event) {
+            if (event.type === 'conflict') {
+              conflictLog.push({
+                at: event.at,
+                id: event.id,
+                status: event.status,
+                conflictId: event.conflictId,
+                localPayload: event.localPayload,
+                serverPayload: event.serverRecord ? event.serverRecord.payload : null,
+              })
+              if (conflictLog.length > 10) conflictLog.shift()
+              render()
+            } else if (event.type === 'synced') {
+              refreshFromLocal().then(render).catch(function () {})
+            } else if (event.type === 'error') {
+              lastError = event.error
+              render()
+            }
+          })
+        }
+
+        function createStorage() {
+          if (window.indexedDB) {
+            return SDK.adapters.indexedDB({ name: STORAGE_NAME })
+          }
+          return SDK.adapters.localStorage({ name: STORAGE_NAME })
+        }
+
+        async function boot() {
+          if (booting) return
+          booting = true
+          lastError = null
+          conflictLog = []
+          pendingInit = false
+          els.strategyPanel.hidden = true
+          render()
+          try {
+            var token = localStorage.getItem(TOKEN_KEY)
+            if (!token) {
+              render()
+              return
+            }
+            if (!SDK) throw new Error('同步 SDK 加载失败：/sdk/dataroost-sync.iife.js')
+            client = await SDK.createClient({
+              baseUrl: '',
+              token: token,
+              storage: createStorage(),
+              collections: { 'demo.todo': 'doc' },
+              requestTimeoutMs: 12000,
+              maxRetries: 1,
+              retryBaseDelayMs: 400,
+            })
+            wireClientEvents()
+            var initSummary = await ensureInitialized()
+            await refreshFromLocal()
+            render()
+            if (initSummary && !initSummary.alreadyInitialized) {
+              if (initSummary.strategy === 'merge' && (initSummary.conflictCopies > 0 || initSummary.localOnlyUploaded > 0)) {
+                showToast('首次接入完成：合并本地与服务器数据')
+              } else {
+                showToast('首次接入完成')
+              }
+            }
+            await syncNow()
+          } catch (error) {
+            client = null
+            board = null
+            stats = null
+            lastError = error
+            if (error && error.code === 'auth_error') {
+              showSetupError('Token 无效或已吊销，请重新输入。')
+              localStorage.removeItem(TOKEN_KEY)
+            } else if (error && error.code === 'network_error') {
+              showSetupError('无法连接本地 dataroost 服务，请确认服务已启动（默认 http://127.0.0.1:8787）。')
+            } else {
+              showSetupError('连接失败：' + (error && error.message ? error.message : String(error)))
+            }
+            render()
+          } finally {
+            booting = false
+            render()
+          }
+        }
+
+        // -- DOM event handlers -------------------------------------------------
+
+        els.setupForm.addEventListener('submit', function (event) {
+          event.preventDefault()
+          var token = els.tokenInput.value.trim()
+          if (!/^dr_[A-Za-z0-9_-]+$/.test(token)) {
+            showSetupError('Token 格式不正确，应为 dr_ 开头的字符串。')
+            return
+          }
+          clearSetupError()
+          localStorage.setItem(TOKEN_KEY, token)
+          els.tokenInput.value = ''
+          boot()
+        })
+
+        els.settingsBtn.addEventListener('click', function () {
+          localStorage.removeItem(TOKEN_KEY)
+          client = null
+          board = null
+          stats = null
+          lastError = null
+          conflictLog = []
+          els.setupAlert.classList.remove('show')
+          render()
+          els.tokenInput.focus()
+        })
+
+        els.btnMerge.addEventListener('click', function () {
+          if (strategyResolver) {
+            var resolve = strategyResolver
+            strategyResolver = null
+            resolve('merge')
+          }
+        })
+
+        els.btnServerWins.addEventListener('click', function () {
+          if (!strategyResolver) return
+          if (!window.confirm('“以服务器为准”会丢弃本地该集合的数据和未推送修改。确定继续吗？')) return
+          var resolve = strategyResolver
+          strategyResolver = null
+          resolve('server-wins')
+        })
+
+        els.syncBtn.addEventListener('click', function () {
+          syncNow()
+        })
+
+        els.boardTitle.addEventListener('change', function () {
+          if (!board) return
+          var next = els.boardTitle.value.trim() || '我的待办'
+          board.title = next
+          persistBoard()
+        })
+
+        els.addForm.addEventListener('submit', function (event) {
+          event.preventDefault()
+          if (!board) return
+          var text = els.newTask.value.trim()
+          if (!text) return
+          board.tasks.push({
+            id: makeTaskId(),
+            text: text,
+            done: false,
+            createdAt: new Date().toISOString(),
+          })
+          els.newTask.value = ''
+          persistBoard()
+        })
+
+        els.taskList.addEventListener('click', function (event) {
+          var target = event.target
+          if (!board || !target || !target.getAttribute) return
+          var action = target.getAttribute('data-action')
+          if (!action) return
+          var item = target.closest('.task')
+          if (!item) return
+          var id = item.getAttribute('data-id')
+          if (action === 'delete') {
+            board.tasks = board.tasks.filter(function (task) {
+              return task.id !== id
+            })
+            persistBoard()
+          } else if (action === 'toggle') {
+            board.tasks = board.tasks.map(function (task) {
+              return task.id === id ? Object.assign({}, task, { done: !task.done }) : task
+            })
+            persistBoard()
+          }
+        })
+
+        window.addEventListener('online', function () {
+          showToast('网络已恢复，开始同步')
+          render()
+          syncNow()
+        })
+        window.addEventListener('offline', function () {
+          render()
+          showToast('网络已断开，修改会保存在本地队列中')
+        })
+
+        render()
+        boot()
+      })()
+    </script>
+  </body>
+</html>

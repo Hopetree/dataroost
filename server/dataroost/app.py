@@ -1,0 +1,139 @@
+"""Starlette application factory and lifecycle management."""
+
+from __future__ import annotations
+
+import logging
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+
+from starlette.applications import Starlette
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from .config import AppConfig
+from .domain.admin import LoginThrottle
+from .domain.errors import DomainError
+from .domain.timeutil import now_iso
+from .http.admin_api import admin_routes
+from .http.common import domain_error_response, json_response
+from .http.security import (
+    AdminGuardMiddleware,
+    BodyLimitMiddleware,
+    RequestContextMiddleware,
+    SyncCorsMiddleware,
+)
+from .http.static import static_routes
+from .http.sync_api import sync_routes
+from .logging_setup import get_logger
+from .maintenance import start_maintenance_thread
+from .storage.db import Database
+
+
+@dataclass
+class AppContext:
+    config: AppConfig
+    db: Database
+    logger: logging.Logger = field(default_factory=lambda: logging.getLogger("dataroost.app"))
+    throttle: LoginThrottle = field(default_factory=LoginThrottle)
+
+
+_HTTP_ERROR_MESSAGES: dict[int, tuple[str, str]] = {
+    400: ("invalid_request", "请求无效"),
+    401: ("unauthorized", "未认证"),
+    403: ("forbidden", "禁止访问"),
+    404: ("not_found", "资源不存在"),
+    405: ("method_not_allowed", "请求方法不被允许"),
+    409: ("conflict", "请求冲突"),
+    413: ("payload_too_large", "请求体过大"),
+    415: ("invalid_request", "不支持的 Content-Type"),
+    429: ("rate_limited", "请求过于频繁"),
+}
+
+
+async def _domain_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, DomainError)
+    return domain_error_response(exc)
+
+
+async def _http_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    code, default_message = _HTTP_ERROR_MESSAGES.get(
+        exc.status_code, ("http_error", "请求失败")
+    )
+    detail = exc.detail if isinstance(exc.detail, str) else ""
+    if not detail or detail in ("Not Found", "Method Not Allowed"):
+        message = default_message
+    else:
+        message = detail
+    headers = dict(getattr(exc, "headers", None) or {})
+    return json_response(
+        {"error": {"code": code, "message": message, "details": {}}},
+        status_code=exc.status_code,
+        headers=headers,
+    )
+
+
+async def _unhandled_exception_handler(_: Request, __: Exception) -> JSONResponse:
+    # The request-context middleware logs the traceback with the request id.
+    return json_response(
+        {"error": {"code": "internal_error", "message": "服务器内部错误", "details": {}}},
+        status_code=500,
+    )
+
+
+def create_app(
+    config: AppConfig,
+    *,
+    logger: logging.Logger | None = None,
+    run_maintenance: bool = True,
+) -> Starlette:
+    """Build the Starlette application for ``config``."""
+    app_logger = logger or get_logger("dataroost.app")
+    ctx = AppContext(config=config, db=Database(config.paths.database_path), logger=app_logger)
+
+    @asynccontextmanager
+    async def lifespan(app: Starlette):
+        app.state.started_mono = time.monotonic()
+        app.state.started_at_iso = now_iso()
+        stop_event = None
+        thread = None
+        if run_maintenance:
+            thread, stop_event = start_maintenance_thread(config, app_logger)
+        try:
+            yield
+        finally:
+            if stop_event is not None:
+                stop_event.set()
+            if thread is not None:
+                thread.join(timeout=5.0)
+
+    middleware = [
+        Middleware(RequestContextMiddleware, logger=get_logger("dataroost.http")),
+        Middleware(TrustedHostMiddleware, allowed_hosts=list(config.server.allowed_hosts)),
+        Middleware(SyncCorsMiddleware, allowed_origins=config.server.cors_allowed_origins),
+        Middleware(BodyLimitMiddleware),
+        Middleware(AdminGuardMiddleware),
+    ]
+
+    routes = [*sync_routes(), *admin_routes(), *static_routes()]
+    exception_handlers = {
+        DomainError: _domain_error_handler,
+        StarletteHTTPException: _http_exception_handler,
+        Exception: _unhandled_exception_handler,
+    }
+
+    app = Starlette(
+        debug=False,
+        routes=routes,
+        middleware=middleware,
+        exception_handlers=exception_handlers,
+        lifespan=lifespan,
+    )
+    app.state.ctx = ctx
+    app.state.started_mono = time.monotonic()
+    app.state.started_at_iso = now_iso()
+    return app

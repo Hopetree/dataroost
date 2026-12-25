@@ -1,0 +1,67 @@
+name: Bug 报告
+description: 报告 dataroost 的缺陷或异常行为
+title: '[Bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请勿在 Issue 中粘贴访问 Token、管理员密码、Cookie 或未脱敏的备份文件。安全漏洞请按 SECURITY.md 私下报告。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 发生了什么？期望的结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 启动服务 ...
+        2. 打开管理台 / 调用 API ...
+        3. 观察到 ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: dataroost 版本
+      placeholder: '0.1.0'
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: 涉及组件
+      multiple: true
+      options:
+        - 后端 / 同步 API
+        - 管理 API
+        - 管理台前端
+        - 同步 SDK (IndexedDB / localStorage / chromeStorage)
+        - 单 HTML 示例
+        - 浏览器扩展示例
+        - 门禁 / 发布脚本
+        - 文档
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      placeholder: 'UOS / macOS / Linux，Python 3.12.x，浏览器名称与版本'
+  - type: textarea
+    id: logs
+    attributes:
+      label: 检查与日志
+      description: 可附 `python3.12 -B -m dataroost check` 输出、`runtime_gate.py` 报告或相关日志片段（已脱敏）
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索现有 Issue，未找到重复问题
+          required: true
+        - label: 我已移除 Token、密码、Cookie 等敏感信息
+          required: true

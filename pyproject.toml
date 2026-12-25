@@ -1,0 +1,75 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dataroost"
+version = "0.1.0"
+description = "A local-first JSON sync hub for browser extensions and single-HTML apps, with a built-in admin console."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "dataroost contributors" }]
+keywords = ["sync", "json", "sqlite", "local-first", "starlette", "browser-extension"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Database",
+  "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+]
+# Runtime dependencies are intentionally limited to pure-Python packages.
+# The UOS runtime environment already provides these exact versions and
+# cannot install anything; see docs/architecture.md for the binary gate.
+dependencies = [
+  "starlette==1.10.0",
+  "uvicorn==0.58.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+  "httpx>=0.27",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+dataroost = "dataroost.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "server" }
+
+[tool.setuptools.packages.find]
+where = ["server"]
+include = ["dataroost*"]
+
+[tool.setuptools.package-data]
+dataroost = [
+  "storage/migrations/*.sql",
+  "web/admin/**/*",
+  "web/sdk/*.js",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["server", "tests", "tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+extraPaths = ["server"]

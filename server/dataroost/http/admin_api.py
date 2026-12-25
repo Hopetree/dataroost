@@ -1,0 +1,596 @@
+"""Admin API (``/api/admin/*``): session auth, collections, records, clients, backups."""
+
+from __future__ import annotations
+
+import math
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse
+from starlette.routing import Route
+
+from .. import PROTOCOL_VERSION, SERVER_VERSION, __version__
+from ..config import AppConfig, public_config
+from ..domain.admin import (
+    MAX_PASSWORD_LENGTH,
+    SESSION_COOKIE_NAME,
+    create_session,
+    delete_session,
+    verify_admin_password,
+)
+from ..domain.collections import (
+    create_collection,
+    list_collections_with_stats,
+    update_schema_version,
+)
+from ..domain.errors import DomainError, bad_request, not_found
+from ..domain.records import (
+    ADMIN_ACTOR,
+    admin_delete_record,
+    admin_put_record,
+    admin_restore_version,
+    get_admin_record,
+    get_record_version,
+    list_admin_records,
+    list_record_versions,
+    overall_stats,
+)
+from ..domain.tokens import (
+    create_client,
+    list_clients,
+    revoke_client,
+    rotate_client,
+)
+from ..maintenance import create_backup_and_record
+from ..storage.backups import (
+    backup_file_info,
+    is_valid_backup_name,
+    list_backups,
+)
+from .common import (
+    get_admin_cookie,
+    json_response,
+    parse_int_query,
+    read_json_body,
+    require_admin,
+)
+
+_DIGITS_RE = re.compile(r"^\d+$")
+
+
+def _ctx(request: Request) -> Any:
+    return request.app.state.ctx
+
+
+def _client_key(request: Request) -> str:
+    client = request.client
+    return client.host if client is not None and client.host else "unknown"
+
+
+def _is_secure_request(request: Request, config: AppConfig) -> bool:
+    return config.server.tls_enabled or request.url.scheme == "https"
+
+
+def _apply_session_cookie(
+    response: JSONResponse, token: str, config: AppConfig, request: Request
+) -> None:
+    max_age = int(config.auth.admin_session_ttl_hours * 3600)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=max_age,
+        path="/",
+        httponly=True,
+        secure=_is_secure_request(request, config),
+        samesite="strict",
+    )
+
+
+# ---------------------------------------------------------------------------
+# login / session
+# ---------------------------------------------------------------------------
+
+
+async def login(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    config = ctx.config
+    client_key = _client_key(request)
+    retry_after = ctx.throttle.retry_after(client_key)
+    if retry_after > 0:
+        wait = math.ceil(retry_after)
+        raise DomainError(
+            "rate_limited",
+            f"登录失败次数过多，请在 {wait} 秒后重试",
+            status=429,
+            details={"retry_after_seconds": wait},
+            headers={"Retry-After": str(wait)},
+        )
+
+    body = await read_json_body(
+        request,
+        max_bytes=config.limits.max_request_bytes,
+        max_depth=config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict) or not isinstance(body.get("password"), str) or not body["password"]:
+        raise bad_request("请提供管理员密码", field="password")
+    password = body["password"]
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise bad_request("密码长度超出上限", field="password")
+
+    ok = await run_in_threadpool(verify_admin_password, ctx.db, password)
+    if not ok:
+        ctx.throttle.record_failure(client_key)
+        ctx.logger.warning("admin login failed request_id=%s", request.state.request_id)
+        raise DomainError("unauthorized", "密码错误", status=401, details={})
+    ctx.throttle.record_success(client_key)
+
+    session = await run_in_threadpool(
+        create_session, ctx.db, config.auth.admin_session_ttl_hours
+    )
+    response = json_response(
+        {
+            "authenticated": True,
+            "csrf_token": session["csrf_token"],
+            "expires_at": session["expires_at"],
+        }
+    )
+    _apply_session_cookie(response, session["session_token"], config, request)
+    return response
+
+
+async def session_info(request: Request) -> JSONResponse:
+    session = await require_admin(request, csrf=False)
+    return json_response(
+        {
+            "authenticated": True,
+            "csrf_token": session["csrf_token"],
+            "expires_at": session["expires_at"],
+        }
+    )
+
+
+async def logout(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    token = get_admin_cookie(request)
+    await run_in_threadpool(delete_session, ctx.db, token)
+    response = json_response({"ok": True})
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        secure=_is_secure_request(request, ctx.config),
+        httponly=True,
+        samesite="strict",
+    )
+    return response
+
+
+# ---------------------------------------------------------------------------
+# overview / settings
+# ---------------------------------------------------------------------------
+
+
+def _overview_sync(ctx: Any, started_mono: float, started_at_iso: str) -> dict[str, Any]:
+    stats = overall_stats(ctx.db)
+    db_path = ctx.config.paths.database_path
+    db_size = db_path.stat().st_size if db_path.exists() else 0
+    wal_path = Path(str(db_path) + "-wal")
+    wal_size = wal_path.stat().st_size if wal_path.exists() else 0
+    backups = list_backups(ctx.config.paths.backups_dir)
+    uptime = max(time.monotonic() - started_mono, 0.0)
+    return {
+        "version": __version__,
+        "server_version": SERVER_VERSION,
+        "protocol_version": PROTOCOL_VERSION,
+        "database_size_bytes": db_size + wal_size,
+        "database_file_size_bytes": db_size,
+        "database_wal_size_bytes": wal_size,
+        "collections_count": stats["collections_count"],
+        "records_count": stats["records_count"],
+        "tombstones_count": stats["tombstones_count"],
+        "clients_count": stats["clients_count"],
+        "clients_total": stats["clients_total"],
+        "head": stats["head"],
+        "tombstone_watermark": stats["tombstone_watermark"],
+        "backups_count": len(backups),
+        "latest_backup": backups[0].to_dict() if backups else None,
+        "uptime_seconds": int(uptime),
+        "started_at": started_at_iso,
+        "initialized_at": stats["initialized_at"],
+        "instance_id": stats["instance_id"],
+    }
+
+
+async def overview(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    data = await run_in_threadpool(
+        _overview_sync,
+        ctx,
+        getattr(request.app.state, "started_mono", time.monotonic()),
+        getattr(request.app.state, "started_at_iso", ""),
+    )
+    return json_response(data)
+
+
+async def get_settings(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    return json_response({"settings": public_config(ctx.config)})
+
+
+# ---------------------------------------------------------------------------
+# collections
+# ---------------------------------------------------------------------------
+
+
+async def admin_list_collections(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    with ctx.db.read() as conn:
+        items = list_collections_with_stats(conn)
+    return json_response({"collections": items})
+
+
+async def admin_create_collection(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    if "name" not in body:
+        raise bad_request("缺少 name 字段", field="name")
+    if "mode" not in body:
+        raise bad_request("缺少 mode 字段", field="mode")
+    schema_version = body.get("schema_version", 1)
+    collection, _created = await run_in_threadpool(
+        create_collection,
+        ctx.db,
+        body["name"],
+        body["mode"],
+        schema_version,
+        fail_if_exists=True,
+    )
+    return json_response({"collection": collection.to_dict()}, status_code=201)
+
+
+async def admin_patch_collection(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    name = request.path_params["name"]
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    if "mode" in body:
+        raise bad_request("集合模式创建后不可修改", field="mode")
+    unknown = set(body) - {"schema_version"}
+    if unknown:
+        raise bad_request(f"不允许修改的字段: {', '.join(sorted(unknown))}")
+    if "schema_version" not in body:
+        raise bad_request("缺少 schema_version 字段", field="schema_version")
+    collection = await run_in_threadpool(
+        update_schema_version, ctx.db, name, body["schema_version"]
+    )
+    return json_response({"collection": collection.to_dict()})
+
+
+# ---------------------------------------------------------------------------
+# records / versions
+# ---------------------------------------------------------------------------
+
+
+async def admin_list_records(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    name = request.path_params["name"]
+    limits = ctx.config.limits
+    offset = parse_int_query(request, "offset", default=0, minimum=0)
+    limit = parse_int_query(
+        request,
+        "limit",
+        default=limits.admin_page_size,
+        minimum=1,
+        maximum=limits.admin_page_size_max,
+    )
+    q = request.query_params.get("q")
+    if q == "":
+        q = None
+    deleted = request.query_params.get("deleted", "exclude") or "exclude"
+    assert offset is not None and limit is not None
+    data = await run_in_threadpool(
+        list_admin_records,
+        ctx.db,
+        name,
+        q=q,
+        deleted=deleted,
+        offset=offset,
+        limit=limit,
+    )
+    return json_response(data)
+
+
+async def admin_get_record(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    record = await run_in_threadpool(
+        get_admin_record, ctx.db, request.path_params["name"], request.path_params["record_id"]
+    )
+    return json_response({"record": record})
+
+
+def _require_field(body: dict[str, Any], field: str) -> Any:
+    if field not in body:
+        raise bad_request(f"缺少 {field} 字段", field=field)
+    return body[field]
+
+
+async def admin_put_record_endpoint(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    base_rev = _require_field(body, "base_rev")
+    payload = _require_field(body, "payload")
+    mutation_id = _require_field(body, "mutation_id")
+    result = await run_in_threadpool(
+        admin_put_record,
+        ctx.db,
+        ctx.config.limits,
+        request.path_params["name"],
+        request.path_params["record_id"],
+        base_rev=base_rev,
+        payload=payload,
+        mutation_id=mutation_id,
+        actor=ADMIN_ACTOR,
+    )
+    return json_response(result)
+
+
+async def admin_delete_record_endpoint(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    base_rev = _require_field(body, "base_rev")
+    mutation_id = _require_field(body, "mutation_id")
+    result = await run_in_threadpool(
+        admin_delete_record,
+        ctx.db,
+        request.path_params["name"],
+        request.path_params["record_id"],
+        base_rev=base_rev,
+        mutation_id=mutation_id,
+        actor=ADMIN_ACTOR,
+    )
+    return json_response(result)
+
+
+async def admin_list_versions(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    limits = ctx.config.limits
+    before_rev = parse_int_query(request, "before_rev", default=None, minimum=0)
+    limit = parse_int_query(
+        request,
+        "limit",
+        default=limits.admin_page_size,
+        minimum=1,
+        maximum=limits.admin_page_size_max,
+    )
+    assert limit is not None
+    data = await run_in_threadpool(
+        list_record_versions,
+        ctx.db,
+        request.path_params["name"],
+        request.path_params["record_id"],
+        before_rev=before_rev,
+        limit=limit,
+    )
+    return json_response(data)
+
+
+def _parse_rev_path(raw: str) -> int:
+    if not _DIGITS_RE.match(raw):
+        raise bad_request("版本号必须是非负整数", field="rev")
+    return int(raw)
+
+
+async def admin_get_version(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    rev = _parse_rev_path(request.path_params["rev"])
+    version = await run_in_threadpool(
+        get_record_version,
+        ctx.db,
+        request.path_params["name"],
+        request.path_params["record_id"],
+        rev,
+    )
+    return json_response({"version": version})
+
+
+async def admin_restore(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    version_rev = _require_field(body, "version_rev")
+    base_rev = _require_field(body, "base_rev")
+    mutation_id = _require_field(body, "mutation_id")
+    result = await run_in_threadpool(
+        admin_restore_version,
+        ctx.db,
+        request.path_params["name"],
+        request.path_params["record_id"],
+        version_rev=version_rev,
+        base_rev=base_rev,
+        mutation_id=mutation_id,
+        actor=ADMIN_ACTOR,
+    )
+    return json_response(result)
+
+
+# ---------------------------------------------------------------------------
+# clients
+# ---------------------------------------------------------------------------
+
+
+async def admin_list_clients(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    clients = await run_in_threadpool(list_clients, ctx.db)
+    return json_response({"clients": [client.to_dict() for client in clients]})
+
+
+async def admin_create_client(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    client, token = await run_in_threadpool(
+        create_client,
+        ctx.db,
+        name=body.get("name"),
+        kind=body.get("kind"),
+        collections=body.get("collections"),
+    )
+    return json_response({"client": client.to_dict(), "token": token}, status_code=201)
+
+
+async def admin_revoke_client(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    client = await run_in_threadpool(revoke_client, ctx.db, request.path_params["client_id"])
+    return json_response({"client": client.to_dict()})
+
+
+async def admin_rotate_client(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    client, token = await run_in_threadpool(
+        rotate_client, ctx.db, request.path_params["client_id"]
+    )
+    return json_response({"client": client.to_dict(), "token": token})
+
+
+# ---------------------------------------------------------------------------
+# backups
+# ---------------------------------------------------------------------------
+
+
+async def admin_list_backups(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    items = [info.to_dict() for info in list_backups(ctx.config.paths.backups_dir)]
+    return json_response({"backups": items})
+
+
+async def admin_create_backup(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    backup_path = await run_in_threadpool(create_backup_and_record, ctx.config)
+    info = backup_file_info(ctx.config.paths.backups_dir, backup_path.name)
+    if info is None:  # pragma: no cover - defensive
+        raise DomainError("internal_error", "备份已创建但无法读取其元数据", status=500)
+    return json_response({"backup": info.to_dict()}, status_code=201)
+
+
+async def admin_download_backup(request: Request) -> JSONResponse | FileResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    filename = request.path_params["filename"]
+    if not is_valid_backup_name(filename) or "/" in filename or "\\" in filename:
+        raise not_found("备份文件不存在")
+    info = backup_file_info(ctx.config.paths.backups_dir, filename)
+    if info is None:
+        raise not_found("备份文件不存在")
+    path = ctx.config.paths.backups_dir / filename
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        filename=filename,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def admin_routes() -> list[Route]:
+    return [
+        Route("/api/admin/login", login, methods=["POST"]),
+        Route("/api/admin/session", session_info, methods=["GET"]),
+        Route("/api/admin/logout", logout, methods=["POST"]),
+        Route("/api/admin/overview", overview, methods=["GET"]),
+        Route("/api/admin/settings", get_settings, methods=["GET"]),
+        Route("/api/admin/collections", admin_list_collections, methods=["GET"]),
+        Route("/api/admin/collections", admin_create_collection, methods=["POST"]),
+        Route("/api/admin/collections/{name}", admin_patch_collection, methods=["PATCH"]),
+        Route("/api/admin/collections/{name}/records", admin_list_records, methods=["GET"]),
+        Route(
+            "/api/admin/collections/{name}/records/{record_id}",
+            admin_get_record,
+            methods=["GET"],
+        ),
+        Route(
+            "/api/admin/collections/{name}/records/{record_id}",
+            admin_put_record_endpoint,
+            methods=["PUT"],
+        ),
+        Route(
+            "/api/admin/collections/{name}/records/{record_id}/delete",
+            admin_delete_record_endpoint,
+            methods=["POST"],
+        ),
+        Route(
+            "/api/admin/collections/{name}/records/{record_id}/versions",
+            admin_list_versions,
+            methods=["GET"],
+        ),
+        Route(
+            "/api/admin/collections/{name}/records/{record_id}/versions/{rev}",
+            admin_get_version,
+            methods=["GET"],
+        ),
+        Route(
+            "/api/admin/collections/{name}/records/{record_id}/restore",
+            admin_restore,
+            methods=["POST"],
+        ),
+        Route("/api/admin/clients", admin_list_clients, methods=["GET"]),
+        Route("/api/admin/clients", admin_create_client, methods=["POST"]),
+        Route("/api/admin/clients/{client_id}/revoke", admin_revoke_client, methods=["POST"]),
+        Route("/api/admin/clients/{client_id}/rotate", admin_rotate_client, methods=["POST"]),
+        Route("/api/admin/backups", admin_list_backups, methods=["GET"]),
+        Route("/api/admin/backups", admin_create_backup, methods=["POST"]),
+        Route("/api/admin/backups/{filename}", admin_download_backup, methods=["GET"]),
+    ]

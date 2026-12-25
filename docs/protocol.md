@@ -1,0 +1,454 @@
+# dataroost 同步协议与 API 契约
+
+- 协议版本：`protocol_version = 1`（SDK 版本 `0.1.0`）
+- 适用服务版本：`0.1.0`
+- 所有接口均为同源相对路径；默认地址 `http://127.0.0.1:8787`
+
+## 1. 通用约定
+
+- 请求与响应均为 UTF-8 JSON（静态文件与备份下载除外）；响应头为
+  `Content-Type: application/json; charset=utf-8` 与 `Cache-Control: no-store`。
+- 所有时间戳为 UTC ISO-8601（毫秒精度、`Z` 结尾），例如 `2026-12-25T08:00:00.000Z`。
+- 记录顺序、游标与并发控制只依赖整数 `seq` / `rev`，不依赖客户端时钟。
+- 请求体 JSON 采用**严格解析**：
+  - 拒绝重复对象键（任意层级）；
+  - 拒绝 `NaN`、`Infinity`、`-Infinity`；
+  - 拒绝非法 Unicode 代理项；
+  - 嵌套深度上限 `limits.json_max_depth`（默认 64，容器从第 1 层开始计数）；
+  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 2 MiB）立即返回 HTTP 413，不把整个超限请求读入内存。JSON 端点要求 `Content-Type: application/json`（否则 415）。
+- 除 `/api/v1/health` 与 `/api/admin/login` 外均需对应认证。错误统一格式：
+
+```json
+{
+  "error": {
+    "code": "rev_mismatch",
+    "message": "记录已被其他客户端修改",
+    "details": { "current_rev": 2 },
+    "current": null
+  }
+}
+```
+
+`current` 仅出现在管理端 `409 rev_mismatch` 的响应顶层，值为服务器当前记录对象（不存在时为 `null`）。
+
+### 1.1 错误码
+
+| code | HTTP | 说明 |
+| --- | --- | --- |
+| `invalid_request` | 400 / 415 | 字段缺失、类型错误、查询参数非法、`Content-Type` 非 JSON |
+| `invalid_json` | 400 | JSON 语法错误、重复键、NaN/Infinity、深度或 Unicode 非法 |
+| `unauthorized` | 401 | 缺少/无效/吊销的 Token，未登录或会话过期，密码错误 |
+| `forbidden` | 403 | 集合白名单不允许（不泄露集合是否存在）、CSRF 校验失败 |
+| `not_found` | 404 | 集合、记录、版本、备份或客户端不存在 |
+| `method_not_allowed` | 405 | 路由存在但方法不允许 |
+| `collection_mode_mismatch` | 409 | 集合已存在且模式不同（模式创建后不可修改） |
+| `collection_exists` | 409 | 管理台创建集合时名称已存在 |
+| `rev_mismatch` | 409 | 管理端乐观锁失败，响应顶层附带 `current` |
+| `client_revoked` | 409 | 对已吊销客户端执行轮换 |
+| `payload_too_large` | 413 | 请求体或 payload 超过大小上限（批量单条超限时返回该条 `error`，HTTP 仍为 200） |
+| `rate_limited` | 429 | 管理员登录失败次数过多，响应头 `Retry-After` |
+| `not_initialized` | 503 | 管理员尚未初始化（所有 `/api/admin/*`） |
+| `internal_error` | 500 | 未预期服务端错误 |
+
+同步批量中的单条 `error` 带有额外的 `retryable` 布尔值：校验类错误为 `false`（SDK 标记失败并停止自动重试），系统/临时错误为 `true`（保留在 outbox 重试）。
+
+### 1.2 通用校验规则
+
+- **集合名**：`^[a-z0-9][a-z0-9._-]{0,63}$`，固定小写，模式 `kv` 或 `doc` 创建后不可修改。
+- **记录 ID**：字符串，UTF-8 编码 1–200 字节，不含 `/`，不含 Unicode 控制字符（C0/C1），区分大小写。
+- **`mutation_id`**：8–64 个字符，字符集 `[A-Za-z0-9._:-]`。同一客户端内唯一，重试保持不变；管理台写操作的幂等命名空间为 `admin`。
+- **`payload`**：任意合法 JSON 值（对象、数组、字符串、数字、布尔、`null`）。服务端以规范化 JSON 文本持久化：`sort_keys=True`、`ensure_ascii=False`、紧凑分隔符、拒绝 NaN/Infinity。`op=put` 必须携带 `payload` 键（值可以是 `null`）；`op=delete` 不允许出现 `payload` 键。规范化后 UTF-8 字节数上限 `limits.max_payload_bytes`（默认 262144）。服务端不校验业务 schema。
+- **`base_rev`**：非负整数。
+- **未知字段**：请求体中的未知字段被忽略（向前兼容）；管理端集合 PATCH 除外（明确拒绝未知字段）。
+- `payload` 为 JSON `null` 的存活记录与墓碑是不同状态：前者存储文本 `"null"` 且 `deleted=false`，后者存储 SQL `NULL` 且 `deleted=true`，对外均表现为 `payload: null`。
+
+## 2. 数据模型
+
+- **集合（collection）**：命名空间，模式 `kv` 或 `doc`。
+- **记录（record）**：`(collection, id)` 唯一；字段 `payload`、`rev`（从 1 开始，每次被接受的变更 +1）、`seq`（最近一次变更的全局递增序号）、`deleted`、`updated_at`、`updated_by`。
+- **`seq`**：由 `change_log.seq AUTOINCREMENT` 在写入事务内产生，`meta.last_seq` 即 `head`。冲突/`noop`/校验失败不会消耗 `seq`。
+- **版本历史 `record_versions`**：每次被接受的写入将**新状态**插入为该 `rev` 的版本行（`op` 为 `put` / `delete` / `restore`）；旧版本保持不变。
+- **墓碑**：删除写入 `deleted=1, payload=NULL` 的新 `rev`/`seq`，不物理抹除。
+- **清理水位线 `tombstone_watermark`**：后台清理过期墓碑后更新为被清理墓碑的最大 `seq`（全局、单调递增、只增不减）。清理同时删除其版本行。
+- 记录对象（同步拉取、批量结果、管理 API 共用）：
+
+```json
+{
+  "collection": "todo.tasks",
+  "id": "task-001",
+  "payload": { "title": "整理同步方案", "done": false },
+  "rev": 8,
+  "seq": 42,
+  "deleted": false,
+  "updated_at": "2026-12-25T08:00:00.000Z",
+  "updated_by": "cl_ab12cd34"
+}
+```
+
+墓碑记录 `payload` 为 `null`、`deleted` 为 `true`。`updated_by` 为客户端 ID（`cl_...`）或 `admin`。
+
+## 3. 客户端认证（同步 API）
+
+- 请求头：`Authorization: Bearer dr_<random>`。Token 由管理 API/CLI 创建，至少 256 位随机熵；服务端只保存 SHA-256 十六进制摘要与前 10 位 `token_hint`。
+- 吊销或轮换后旧 Token 立即返回 `401 unauthorized`。
+- 客户端可选集合白名单：`collections = null` 表示全部集合，或集合名数组。**白名单检查先于集合存在性检查**，白名单外的任何集合操作（含 `changes`、`batch` 的单条）一律返回 `403 forbidden`，不泄露集合是否存在。
+- `last_seen_at` 在鉴权请求时限频更新（最多每 60 秒一次）。
+- SDK 每个请求附带 `X-Dataroost-SDK: 0.1.0`，便于服务端排查。
+
+## 4. 同步 API `/api/v1`
+
+### 4.1 `GET /api/v1/health`
+
+无需鉴权，仅返回 `{"status":"ok","version":"0.1.0"}`。不暴露数据库路径、Token 或内部配置。
+
+### 4.2 `GET /api/v1/meta`
+
+Bearer 鉴权。
+
+```json
+{
+  "protocol_version": 1,
+  "server_version": "0.1.0",
+  "head": 42,
+  "tombstone_watermark": 0,
+  "limits": {
+    "max_payload_bytes": 262144,
+    "max_request_bytes": 2097152,
+    "max_batch_items": 100,
+    "pull_page_size": 500,
+    "pull_page_size_max": 1000,
+    "json_max_depth": 64
+  }
+}
+```
+
+SDK 在 `createClient` 时请求该接口；`protocol_version` 不等于 SDK 支持的版本时抛出 `protocol_mismatch`。
+
+### 4.3 `GET /api/v1/collections`
+
+返回 Token 可访问且已存在的集合：`{"collections":[Collection, ...]}`，按名称排序。
+
+### 4.4 `PUT /api/v1/collections/{name}`
+
+幂等创建集合。请求体 `{"mode":"doc","schema_version":1}`（`schema_version` 可选，默认 1，非负整数）。
+
+- 白名单外 → 403；名称/模式/版本非法 → 400。
+- 不存在 → 创建并返回 **201** `{"collection": {...}}`。
+- 已存在且模式一致 → **200** `{"collection": {...}}`（不修改已有 `schema_version`）。
+- 已存在但模式不同 → **409 `collection_mode_mismatch`**，`details` 包含 `existing_mode`、`requested_mode`。
+
+### 4.5 `GET /api/v1/collections/{name}/changes`
+
+查询参数：
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `since` | 0 | 该集合游标；`0` 表示全量快照 |
+| `until` | 当前 `head` | 可选上界；翻页时保持同一个 `until`。若 `until < since` → 400；`until > head` 时取 `min(until, head)` |
+| `limit` | `limits.pull_page_size` (500) | 1 .. `limits.pull_page_size_max` (1000)，否则 400 |
+
+校验顺序：先校验 `until >= since`，再做重同步判定。
+
+**重同步判定**：令 `head = meta.last_seq`、`watermark = tombstone_watermark`。
+
+- `since > 0` 且（`since < watermark` 或 `since > head`）→ 返回 `resync_required: true`，`records: []`、`until: head`、`next_since: 0`、`has_more: false`。
+- `since = 0` 永远是全量快照，即使 `watermark > 0` 也不触发 `resync_required`。
+- 其他情况正常分页：
+
+```sql
+SELECT ... FROM records
+WHERE collection = ? AND seq > ? AND seq <= ?
+ORDER BY seq ASC LIMIT ?   -- 实际查询 limit + 1 判断 has_more
+```
+
+响应示例：
+
+```json
+{
+  "collection": "todo.tasks",
+  "mode": "doc",
+  "since": 10,
+  "until": 25,
+  "next_since": 17,
+  "head": 25,
+  "has_more": true,
+  "resync_required": false,
+  "tombstone_watermark": 0,
+  "records": [ /* 按 seq 升序，包含墓碑 */ ]
+}
+```
+
+- 多出一行 → `has_more=true`，`next_since` = 本次最后返回记录的 `seq`；否则 `has_more=false`，`next_since = until`（有效值）。
+- 返回当前记录状态（每个记录只出现一次，即其最新 `seq` 所在位置），包含 `deleted=true, payload=null` 的墓碑。
+- 全量快照 = `since=0` + 固定 `until=head` 的分页。分页期间被修改的记录 `seq` 会超过 `until`，因此会在后续增量中拉取，不会漏；也不会因持续写入导致无界翻页。
+- 集合不存在 → 404；白名单外 → 403（先于存在性检查）。
+
+### 4.6 `POST /api/v1/batch`
+
+请求体 `{"mutations":[...]}`，最多 `limits.max_batch_items`（默认 100）条；超出 → HTTP 400 `invalid_request`；`mutations` 非数组 → 400。单条校验失败只影响该条（HTTP 仍为 200）。
+
+Mutation 结构：
+
+```json
+{
+  "mutation_id": "01JQ8Z6K5Y9C3M2V7T4R1X0B8A",
+  "collection": "todo.tasks",
+  "id": "task-001",
+  "op": "put",
+  "base_rev": 7,
+  "payload": { "title": "整理同步方案", "done": false }
+}
+```
+
+- 每条 mutation 在**独立事务**（`BEGIN IMMEDIATE`）中处理：查幂等表 → 校验 → 读当前记录 → 按冲突矩阵判定 → 写入（若接受）→ 保存结果。一条失败/冲突不会回滚其他条。
+- 幂等：`(client_id, mutation_id)` 首次处理的结果（包括 `conflict`、`deleted_conflict`、`noop`、校验类 `error`）写入 `mutations` 表；重试直接返回已保存结果并标记 `"replayed": true`，不产生新 `rev/seq`。格式非法的 `mutation_id` 无法作为幂等键，直接返回未存储的 `error` 结果。
+- 每条结果结构：
+
+```json
+{
+  "results": [
+    {
+      "mutation_id": "01JQ...",
+      "status": "applied",
+      "replayed": false,
+      "collection": "todo.tasks",
+      "id": "task-001",
+      "rev": 8,
+      "seq": 42,
+      "record": { /* 应用后的当前记录；无记录时为 null */ }
+    },
+    {
+      "mutation_id": "bad-id",
+      "status": "error",
+      "replayed": false,
+      "collection": "todo.tasks",
+      "id": "task-002",
+      "error": {
+        "code": "invalid_request",
+        "message": "op 必须是 put 或 delete",
+        "details": { "field": "op" },
+        "retryable": false
+      }
+    }
+  ]
+}
+```
+
+| status | 含义 | 客户端处理 |
+| --- | --- | --- |
+| `applied` | 按预期应用并产生新 `rev` | 采用 `record`，移出 outbox |
+| `superseded` | `kv` 模式下基于旧 `rev` 的写入仍按到达顺序应用（LWW），覆盖较新版本；旧值保留在历史 | 视为成功，采用 `record`，移出 outbox |
+| `conflict` | `doc` 模式版本冲突，或 `base_rev > 当前 rev`，或记录不存在且 `base_rev > 0` | 不自动重试；`put` 生成冲突副本，采用 `record`（可为 `null`），发出冲突事件 |
+| `deleted_conflict` | 目标已是墓碑且 `base_rev ≠ 墓碑 rev`，不会自动复活 | `put` 生成冲突副本，采用墓碑状态，发出冲突事件 |
+| `noop` | 无状态变化的成功请求（删除不存在记录且 `base_rev=0`、重复删除墓碑且 `base_rev=rev`） | 移出 outbox；`record` 为当前记录或 `null` |
+| `error` | 该条校验失败或暂时不可处理 | `retryable=false`：标记失败并停止自动重试；`retryable=true`：保留 outbox 并退避重试 |
+
+## 5. 冲突矩阵
+
+令 `current` 为服务端当前记录；不存在视为 `rev=0`。`base_rev` 必须为非负整数（否则该条 `error`）。
+
+### 5.1 `op=put`
+
+| 当前状态 | 条件 | 结果 | 写入 |
+| --- | --- | --- | --- |
+| 不存在 | `base_rev = 0` | `applied` | 新建 `rev=1` |
+| 不存在 | `base_rev > 0` | `conflict` | 否，`record=null` |
+| 存活 | `base_rev = rev` | `applied` | `rev+1` |
+| 存活 | `base_rev > rev` | `conflict` | 否，返回当前记录 |
+| 存活 | `base_rev < rev`，`kv` | `superseded` | 是，`rev+1`（LWW） |
+| 存活 | `base_rev < rev`，`doc` | `conflict` | 否，返回当前记录 |
+| 墓碑 | `base_rev = rev` | `applied` | 显式恢复：`rev+1, deleted=0` |
+| 墓碑 | `base_rev ≠ rev` | `deleted_conflict` | 否，返回墓碑 |
+
+### 5.2 `op=delete`
+
+| 当前状态 | 条件 | 结果 | 写入 |
+| --- | --- | --- | --- |
+| 不存在 | `base_rev = 0` | `noop` | 否，`record=null` |
+| 不存在 | `base_rev > 0` | `conflict` | 否，`record=null` |
+| 存活 | `base_rev = rev` | `applied` | 墓碑 `rev+1` |
+| 存活 | `base_rev > rev` | `conflict` | 否，返回当前记录 |
+| 存活 | `base_rev < rev`，`kv` | `superseded` | 墓碑 `rev+1`（LWW） |
+| 存活 | `base_rev < rev`，`doc` | `conflict` | 否，返回当前记录 |
+| 墓碑 | `base_rev = rev` | `noop` | 否，返回墓碑 |
+| 墓碑 | `base_rev ≠ rev` | `deleted_conflict` | 否，返回墓碑 |
+
+补充：
+
+- 冲突解决不做字段级合并；`doc` 冲突副本由客户端以“新 ID + `base_rev=0` 的 put”上传。
+- 管理端写入（编辑/删除/恢复）采用**严格乐观锁**：`base_rev` 必须等于当前记录 `rev`（记录不存在时为 0），否则 409 + `current`，即使集合是 `kv` 也不走 LWW。
+- 历史版本恢复 == 以旧版本载荷执行一次正常 put，生成新 `rev`/`seq`，`op=restore`，不改写历史；删除态版本不可恢复（400）。
+
+## 6. 客户端同步流程与不变量
+
+标准一轮同步（互斥执行）：
+
+1. 确保集合存在且模式一致（`PUT /collections/{name}`；409 → 抛出 `collection_mode_mismatch`）。
+2. **拉取**：从游标分页拉取到固定 `until`，应用远端记录；遇到本地有未推送修改（outbox 中存在该记录）的记录**不覆盖本地待推送值**，但游标照常推进。遇到 `resync_required` 进入重同步流程。
+3. **推送**：按 outbox 顺序分批提交（每批 ≤ 服务端 `max_batch_items`）；逐条处理结果并原子更新本地记录/outbox/游标。`conflict`/`deleted_conflict` 生成冲突副本并加入 outbox（下一轮推送），发出冲突事件。
+4. **再拉取**：拉取到最新 `head`，接收其他客户端与本轮新写入（如冲突副本）的结果。
+5. 发出 `synced` 事件。
+
+本地状态（每个适配器以单次原子操作持久化）：
+
+```text
+records[collection+'\0'+id] = { collection, id, payload, deleted, rev, seq, updated_at, updated_by,
+                                pending?, failed?, updated_locally_at? }
+outbox[] = { mutation_id, collection, id, op, base_rev, payload?, created_at, local_edit_seq, failed? }
+cursors[collection] = { since, initialized }
+meta = { editSeq }
+```
+
+必须满足的不变量：
+
+- **先落盘再发送**：本地修改在一个适配器写入中同时持久化值、待推送 mutation 与 `base_rev`；游标只在应用成功后与本地数据/outbox 原子保存。
+- **同一记录同一时间最多一个在途 mutation**：在途期间的新编辑进入下一条待推送项；在途成功（`applied/superseded/noop`）拿到新 `rev` 后会把该记录剩余待推送项的 `base_rev` 更新为新 `rev` 并保留本地意图。未发送的同记录多次编辑合并为一条（使用新 `mutation_id`）。
+- **重试使用同一 `mutation_id`**：传输层超时/网络错误/429/5xx 自动退避重试（默认 2 次，指数退避），崩溃重放由服务端幂等吸收。
+- **不把远端数据直接覆盖到有待推送修改的本地记录**。
+- **错误处理**：HTTP 层 401 → `auth_error`；403 → `forbidden`；网络错误 → `network_error`（outbox 保留）；批量单条 `retryable=false` 的 `error` 标记该 outbox 项与记录 `failed=true`，之后同步跳过，编辑记录会替换失败项（也可调用 `retryFailed()` 清除标记）；`retryable=true` 时保留 outbox 并停止本轮推送。
+- 本地编辑在 `put`/`delete` 前端校验记录 ID（`invalid_id`）与 JSON 载荷（`invalid_payload`：非有限数字、undefined、函数、非普通对象、循环引用等）。
+
+### 6.1 首次接入（`initialize`）
+
+`collection.initialize({ strategy?: 'merge' | 'server-wins' })`：
+
+1. 确保服务器集合存在（模式不一致抛错）。
+2. 通过 `since=0` + 固定 `until=head` 分页拉取服务器全量快照（`until` 即快照游标）。
+3. 若本地游标已 `initialized`：仅执行一轮普通同步并返回 `alreadyInitialized: true`，不做覆盖合并。
+4. 若本地与服务器**都已有存活数据**（任一侧存在 `deleted=false` 的记录）且未指定 `strategy`：抛出 `strategy_required`，不做任何修改。
+5. 仅一侧有数据且未指定策略时按 `merge` 处理。两种策略：
+   - `server-wins`：丢弃本地该集合的记录与 outbox（UI 需二次确认），采用服务器快照，游标设为快照 `until`。
+   - `merge`：
+     - 仅服务器有的记录 → 写入本地；
+     - 仅本地有的记录：存活记录 → 若无待推送项则创建 `base_rev=0` 的 put 上传，否则保留现有待推送项；本地墓碑且无待推送 → 丢弃；本地墓碑且有 pending → 保留（推送后由服务端裁决，通常为 noop/conflict）；
+     - 两侧都有且本地无待推送 → 采用服务器值；
+     - 两侧都有且本地有待推送：
+       - `kv`：本地值作为最新写入（LWW），把待推送 mutation 的 `base_rev` 改为服务器当前 `rev` 后推送；
+       - `doc`：
+         - 若待推送 mutation 的 `base_rev` 等于服务器当前 `rev`（基于当前服务器版本的修改）→ 保留待推送项，推送时将正常应用；
+         - 否则若为 `put` 且与服务器存活记录规范化载荷相同 → 采用服务器并清除待推送项；
+         - 否则为 `put`（不同载荷，或服务器为墓碑）→ 把本地值作为**冲突副本**新记录上传（`base_rev=0`，发出冲突事件），然后采用服务器记录；
+         - 否则为 `delete` → 采用服务器记录，清除待推送删除，发出冲突事件。
+     - 游标设为快照 `until`，`initialized=true`。
+6. 随后执行一轮普通同步（推送本地/冲突副本并再拉取），返回：
+
+```json
+{
+  "collection": "todo.tasks",
+  "strategy": "merge",
+  "alreadyInitialized": false,
+  "pulled": 0,
+  "pushed": 2,
+  "conflicts": 1,
+  "localOnlyUploaded": 1,
+  "conflictCopies": 1
+}
+```
+
+### 6.2 重同步（`resync_required`）
+
+客户端收到 `resync_required: true` 后：
+
+1. 用 `since=0` + 固定 `until` 分页拉取服务器全量快照。
+2. 快照中无待推送修改的本地记录直接替换为快照；快照中不存在的无待推送本地记录被移除（服务器已清理/不存在）。
+3. 快照中存在且有 pending 的记录按 6.1 的 `merge` 规则处理；快照中不存在的 pending 记录保留本地意图并按原 `base_rev` 推送（`doc` 下通常得到 `conflict`，本地载荷保存为冲突副本）。
+4. 游标设为快照 `until`，`initialized` 保持 `true`，之后继续正常推送/拉取并发出 `synced` 事件（`resynced: true`）。
+
+### 6.3 冲突副本
+
+- 触发：推送结果为 `conflict` 或 `deleted_conflict` 且原 mutation 为 `put`；以及接入/重同步合并中的 `doc` 冲突。
+- 新记录 ID：`<截断到 ≤120 UTF-8 字节的原 ID>~conflict~<base36 时间戳>-<随机后缀>`，保证合法且 ≤200 字节、在本地当前集合与 outbox 中唯一。
+- 载荷为本地意图内容；作为 `base_rev=0` 的新 `put` 进入 outbox 并随后上传；原记录采用服务器状态。
+- 冲突事件：`{type:'conflict', collection, id, status:'conflict'|'deleted_conflict', serverRecord, localPayload?, conflictId?, at}`。
+
+### 6.4 KV 门面键编码
+
+- 应用 key 满足记录 ID 规则且不以 `k_` / `h_` 开头 → 直接作为记录 ID，载荷为字符串值本身。
+- 其他 key → 载荷包装为 `{"$dr_key":"<原始 key>","value":"<字符串值>"}`：
+  - 若 `k_` + `base64url(UTF-8 key)` 的 UTF-8 长度 ≤ 200 字节 → 记录 ID 使用该值；
+  - 否则记录 ID 为 `h_` + `base64url(sha256(UTF-8 key))`（46 字节固定长度）。
+- 读取时 `k_`/`h_` 前缀且载荷为包装对象的记录透明还原原始 key 与值。包装/还原只发生在 KV 门面内，服务端不感知。
+
+## 7. 管理 API `/api/admin`
+
+### 7.1 鉴权
+
+- 管理员密码由 `dataroost init` 通过 `getpass`（或 `--password-stdin`）设置，使用 `hashlib.scrypt`（N=16384, r=8, p=1, dklen=32，16 字节随机盐）。无默认密码；至少 8 个字符。
+- **未初始化拦截**：管理员不存在时，所有 `/api/admin/*`（包括 `login`、`session` 与未知路径）返回 **503 `not_initialized`**，错误消息提示执行 `python3.12 -B -m dataroost init`。
+- `POST /api/admin/login`：`{"password":"..."}` → 成功返回 `{authenticated:true, csrf_token, expires_at}` 并设置 Cookie：
+  `dataroost_session=<随机会话 Token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=<ttl>`；TLS 启用（或请求为 https）时附加 `Secure`。数据库只保存会话 Token 的 SHA-256；`csrf_token` 为随机会话绑定值，存于 `admin_sessions.csrf_token`（非认证凭据，用于在页面刷新后通过 `GET /session` 返回给前端并保存在内存）。
+  连续失败 5 次后锁定 30 秒（`429 rate_limited`，`Retry-After` 头与 `details.retry_after_seconds`）；登录成功清零计数；锁定过期后清零。状态为单进程内存态。
+- `GET /api/admin/session`：Cookie 有效返回 `{authenticated:true, csrf_token, expires_at}`；无效/过期 401。
+- `POST /api/admin/logout`：需会话 + CSRF，删除会话并清除 Cookie。
+- 所有非 `GET` 管理请求（包括 logout）必须携带 `X-CSRF-Token` 头且匹配会话的 `csrf_token`，否则 403 `forbidden`。
+- 重置管理员密码（`init --reset-password`）会删除全部管理会话。
+- 管理端写操作与同步使用同一领域写入流程：生成正常 `rev/seq/change_log/record_versions`，actor/updated_by 为 `admin`，幂等命名空间 `admin`（`mutation_id` 重试返回已保存结果并标记 `replayed:true`）；集合缺少删除 API。
+- 所有管理端写响应都是完整 mutation 结果：`{mutation_id, status, replayed, collection, id, rev, seq, record}`；乐观锁失败返回 409，响应顶层 `current` 为当前记录或 `null`，事务回滚（不保存幂等结果）。
+
+### 7.2 端点清单
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/overview` | 服务/数据库/集合/记录/墓碑/客户端/head/水位线/备份/uptime |
+| `GET` | `/api/admin/settings` | 只读生效配置（`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
+| `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`last_change_at`） |
+| `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |
+| `PATCH` | `/api/admin/collections/{name}` | 仅允许 `{schema_version}`；携带 `mode` 或未知字段 → 400；返回 `{collection}` |
+| `GET` | `/api/admin/collections/{name}/records` | `offset`(≥0) / `limit`(1..admin_page_size_max) / `q`(区分大小写的 ID 前缀) / `deleted=exclude\|include\|only`；返回 `{items,total,offset,limit}`，items 为不含 `payload` 的记录摘要，按 `id` 升序 |
+| `GET` | `/api/admin/collections/{name}/records/{id}` | 当前记录详情（含载荷与墓碑）：`{record}` |
+| `PUT` | `/api/admin/collections/{name}/records/{id}` | `{base_rev, payload, mutation_id}`；严格乐观锁；409 附 `current`；墓碑上 `base_rev=墓碑 rev` 可显式复活 |
+| `POST` | `/api/admin/collections/{name}/records/{id}/delete` | `{base_rev, mutation_id}`；生成墓碑；记录不存在且 `base_rev=0` 或已是墓碑（`base_rev=rev`）→ `noop` |
+| `GET` | `/api/admin/collections/{name}/records/{id}/versions` | `before_rev`(可选，仅返回 `rev < before_rev`) / `limit`；返回 `{items, has_more}`，元数据含 `payload_bytes`，不含完整载荷，按 rev 降序 |
+| `GET` | `/api/admin/collections/{name}/records/{id}/versions/{rev}` | 指定版本完整内容：`{version}`（墓碑 `payload:null, deleted:true`） |
+| `POST` | `/api/admin/collections/{name}/records/{id}/restore` | `{version_rev, base_rev, mutation_id}`；严格乐观锁；生成新 `rev/seq`，`op=restore`；版本为墓碑 → 400；版本不存在 → 404 |
+| `GET` | `/api/admin/clients` | 客户端列表 `{clients:[...]}`（不含 Token 明文/哈希） |
+| `POST` | `/api/admin/clients` | `{name, kind: extension\|app\|other, collections: null\|[...]}` → 201 `{client, token}`；明文 Token 仅此一次 |
+| `POST` | `/api/admin/clients/{id}/revoke` | 吊销（幂等）；返回 `{client}` |
+| `POST` | `/api/admin/clients/{id}/rotate` | 生成新 Token 并返回一次 `{client, token}`；旧 Token 立即失效；已吊销 → 409 `client_revoked` |
+| `GET` | `/api/admin/backups` | `{backups:[{filename,kind,size,created_at}]}`，按时间新到旧；仅白名单文件名且非符号链接 |
+| `POST` | `/api/admin/backups` | 创建一致性备份并返回 201 `{backup}`；同时更新 `last_backup_at`、按 `backup_keep` 清理常规备份 |
+| `GET` | `/api/admin/backups/{filename}` | 下载备份（`Content-Disposition: attachment`，`Cache-Control: no-store`）；文件名必须匹配白名单正则，否则 404 |
+| `POST` | `/api/admin/login` / `logout`；`GET` `/api/admin/session` | 见 7.1 |
+
+`overview` 响应字段：`version, server_version, protocol_version, database_size_bytes, database_file_size_bytes, database_wal_size_bytes, collections_count, records_count, tombstones_count, clients_count(活跃), clients_total, head, tombstone_watermark, backups_count, latest_backup, uptime_seconds, started_at, initialized_at, instance_id`。
+
+### 7.3 备份文件名白名单
+
+```regex
+^(dataroost|pre-migrate|pre-restore)-\d{8}T\d{6}Z(?:-\d{1,4})?\.db$
+```
+
+- 同一秒内多次备份追加 `-1`、`-2`…。
+- 自动清理（`backup_keep`）只作用于 `dataroost-*` 常规备份；`pre-migrate-*` 与 `pre-restore-*` 安全副本不会被自动删除。
+- 备份通过 `sqlite3.Connection.backup()` 生成；恢复只能通过停止服务后的 CLI `restore`（管理台不提供在线恢复）。
+
+## 8. 静态托管与安全
+
+| 路径 | 行为 |
+| --- | --- |
+| `/` | 302 → `/admin/` |
+| `/admin`、`/admin/`、`/admin/<spa-route>` | 管理台 SPA；`/admin/*` 非文件路径回退 `index.html`；看起来像缺失文件（最后一段含 `.`）返回 404；`assets/*` 长缓存（immutable），`index.html` `no-cache` + CSP |
+| `/sdk/{filename}` | 仅允许 `dataroost-sync.esm.js`、`dataroost-sync.iife.js`；`Cache-Control: no-cache`、`Access-Control-Allow-Origin: *` |
+| `/apps/<name>/...` | 数据目录 `apps/<name>/` 下的自有 HTML 应用；`/apps/<name>` → 302 加斜杠；禁止路径穿越、`..`、反斜杠与 NUL；目录默认 `index.html`；`Cache-Control: no-cache` |
+
+安全中间件与响应头：
+
+- **Host 校验**：`TrustedHostMiddleware` 只允许配置的 `allowed_hosts`（默认 `127.0.0.1`、`localhost`，自动忽略端口）；非法 Host 返回 400，防止 DNS rebinding。
+- **CORS**：默认关闭；仅当配置 `server.cors_allowed_origins`（不允许 `*`）时，对 `/api/v1/*` 生效（简单请求与 OPTIONS 预检）；**管理 API 永不返回 CORS 头**；不使用 Cookie 跨域。
+- **安全头**：所有响应带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`X-Request-ID`。
+- **管理台 CSP**：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。
+- **请求日志**：记录方法、路径、状态码、耗时、request_id、client_id；不记录 Token 明文、密码、Cookie 值或请求体。
+
+## 9. 保留期与维护任务
+
+服务启动时执行一次清理与自动备份检查，之后每 `maintenance_interval_hours`（默认 24）小时执行一次（进程内线程，不使用外部 cron/子进程；失败仅记录日志，下个周期或下次启动重试）：
+
+| 配置 | 默认 | 行为 |
+| --- | --- | --- |
+| `versions_per_record` | 100 | 每条记录最多保留最新 N 个版本；当前版本永不清理 |
+| `version_retention_days` | 180 | 清理超过天数且非当前的旧版本 |
+| `tombstone_retention_days` | 90 | 清理过期墓碑及其版本行，推进 `tombstone_watermark` |
+| `mutation_retention_days` | 180 | 清理过期的幂等结果（不得短于墓碑保留期） |
+| `change_log_retention_days` | 30 | 清理审计行；不影响 `seq` 递增与增量拉取（拉取基于 `records.seq`） |
+| `backup_keep` | 14 | 常规备份保留份数 |
+| 自动备份 | 24h | 若 `last_backup_at` 缺失或距今 ≥24 小时则创建备份（服务未运行时在下次启动补做） |

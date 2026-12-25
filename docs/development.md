@@ -1,0 +1,134 @@
+# 开发指南
+
+## 1. 环境准备
+
+- Python 3.12（与 UOS 运行环境一致；`.venv` 推荐）
+- Node.js 20+ 与 pnpm（仅用于构建/测试管理台与 SDK）
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install "starlette==1.10.0" "uvicorn==0.58.0" pytest httpx
+# 或者（与运行环境完全一致的固定版本 + dev extra）：
+# .venv/bin/python -m pip install -e ".[dev]"
+
+# 前端与 SDK 依赖
+cd frontend/admin && pnpm install --frozen-lockfile && cd ../..
+cd frontend/sync-sdk && pnpm install --frozen-lockfile && cd ../..
+```
+
+> pnpm 10+ 默认阻止依赖构建脚本；本仓库两个前端的 `pnpm-workspace.yaml` 已显式允许 `esbuild`（以及管理台的 `vue-demi`）构建脚本。首次安装如提示 `ERR_PNPM_IGNORED_BUILDS`，执行一次 `pnpm approve-builds --all` 即可。
+
+## 2. 常用命令
+
+```bash
+# 后端测试（PYTHONPATH 让 tests 导入 server/dataroost）
+PYTHONPATH=server .venv/bin/python -m pytest -q
+
+# 只跑门禁/发布相关测试
+PYTHONPATH=server .venv/bin/python -m pytest tests/test_gates.py tests/test_cli.py -q
+
+# 本地开发服务器
+PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data init
+PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data check
+PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
+
+# 管理台
+cd frontend/admin
+pnpm run dev        # http://localhost:5173/admin/，/api 代理到 http://127.0.0.1:8787
+pnpm run typecheck
+pnpm test           # Vitest
+pnpm run build      # 输出到 server/dataroost/web/admin
+# Playwright E2E（真实后端 + 构建后管理台 + 单 HTML 示例；使用已安装 Chrome 或先 pnpm exec playwright install chromium）
+PLAYWRIGHT_CHANNEL=chrome pnpm run test:e2e
+
+# 同步 SDK
+cd frontend/sync-sdk
+pnpm run typecheck
+pnpm test           # Vitest；tests/integration.spec.ts 会启动真实 Python 后端
+pnpm run build      # 输出 server/dataroost/web/sdk/dataroost-sync.{esm,iife}.js
+
+# 一键构建管理台 + SDK 并刷新扩展示例 vendor
+./scripts/build_frontend.sh
+
+# 一键运行全部测试（默认不含 E2E；RUN_E2E=1 时包含 Playwright E2E）
+./scripts/test_all.sh
+RUN_E2E=1 PLAYWRIGHT_CHANNEL=chrome ./scripts/test_all.sh
+
+# 发布包组装 + 扫描（要求先构建前端产物）
+python3.12 -B tools/build_release.py
+
+# 单独扫描目录 / 运行期门禁
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.1.0
+python3.12 -B tools/runtime_gate.py --root dist/dataroost-0.1.0 --report gate-report.txt
+```
+
+SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileSync`/`spawn` 启动真实后端：优先使用仓库根目录 `.venv/bin/python`，否则使用环境变量 `PYTHON_BIN` 或 `python3.12`。该 Python 环境必须能导入 `starlette` 与 `uvicorn`。E2E 使用随机临时数据目录并自动初始化管理员、托管 `examples/single-html/index.html` 到 `/apps/todo/`，退出时清理；默认监听 `127.0.0.1:8899`（可用 `E2E_PORT` 覆盖）。若未设置 `PLAYWRIGHT_CHANNEL=chrome`，需要先运行 `pnpm exec playwright install chromium`。
+
+## 3. 代码约定
+
+### 3.1 Python（`server/dataroost/`、`tools/`）
+
+- 运行期代码**只允许导入**：Python 标准库、`starlette`、`uvicorn`（以及包内相对导入）。禁止直接导入 `anyio`、`h11` 等传递依赖；需要线程池时使用 `starlette.concurrency.run_in_threadpool`。
+- 禁止 `subprocess`、`ctypes`、`cffi`、`pty`、`multiprocessing` 与 `os.system`/`os.exec*`/`os.spawn*`/`os.popen`/`os.fork`；禁止动态导入绕过（`__import__`、`importlib.import_module`）。发布扫描会拒绝违规代码。
+- 不调用外部命令行工具（`sqlite3` CLI、`openssl`、`curl` 等）；SQLite 全部经标准库 `sqlite3`，TLS 经标准库 `ssl`。
+- 领域层（`domain/`）不依赖 Starlette；HTTP 层只做解析、鉴权、调用领域函数、错误映射。阻塞操作通过 `run_in_threadpool` 执行。
+- 所有时间使用 `domain/timeutil.py` 的 UTC ISO 毫秒格式；排序/游标/并发控制只依赖整数 `seq`/`rev`。
+- 错误统一抛出 `DomainError(code, message, status=..., details=..., extra=..., headers=...)`；路由/领域函数不要自己拼响应体。
+- SQL 一律参数化；动态 WHERE 子句只拼接固定片段（参见 `domain/records.py`）。
+- JSON 载荷解析/规范化统一走 `domain/jsonutil.py`（严格解析、拒绝重复键/NaN/代理项、深度与大小限制、规范化序列化）。
+- 代码注释与 docstring 使用英文，用户可见消息/文档使用中文。
+- 类型标注尽量完整；`tools/runtime_gate.py`、`tools/scan_release.py`、`tools/build_release.py` 只使用标准库。
+
+### 3.2 前端管理台（`frontend/admin/`）
+
+- Vue 3 `<script setup lang="ts">` + Composition API；服务端数据全部交给 `@tanstack/vue-query`，Pinia 只保存会话/CSRF、布局与主题偏好，不复制服务端数据。
+- API 请求全部经 `src/api/http.ts`（相对路径 `/api/admin/...`，不写死协议/主机/端口），自动注入 CSRF 头、归一化错误、401 清理会话并跳转登录。
+- 表单/JSON 编辑保存前本地校验；写操作使用稳定 `mutation_id`；写成功后精准失效相关 query key（恢复/删除同时失效记录详情、列表、版本与概览）。
+- 样式使用 `src/styles/main.css` 中的设计变量与自定义属性，主题通过 `html.dark` 切换；禁止在线字体、CDN、远程图片、远程 source map、`@font-face`。
+- 所有图标来自 `@element-plus/icons-vue`（内联 SVG 组件）；新增页面按路由懒加载，CodeMirror 相关组件异步加载。
+
+### 3.3 同步 SDK（`frontend/sync-sdk/`）
+
+- 禁止导入 Vue/Pinia/Element Plus 或任何运行时第三方库；只使用标准 Web API（`fetch`、IndexedDB、`crypto` 等）并在 Node 测试中可运行。
+- 修改状态必须通过引擎的串行队列与“草稿 → 适配器原子写入 → 替换缓存”流程，不要在队列之外直接改状态缓存。
+- 新增/修改同步逻辑时同步更新 `docs/protocol.md` 并补充集成测试（真实后端场景优先）。
+- 构建产物为单文件 ESM 与 IIFE（全局 `Dataroost`），不得产生额外 chunk、WASM、source map 或外部 imports。
+
+## 4. 测试体系
+
+| 层级 | 位置 | 说明 |
+| --- | --- | --- |
+| 配置与 JSON 校验 | `tests/test_config.py`、`tests/test_jsonutil.py` | 配置严格校验、重复键/NaN/深度/规范序列化 |
+| 冲突矩阵 | `tests/test_conflict_matrix.py` | 协议 6.6 全表、幂等重放、校验错误、payload 限制 |
+| 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越 |
+| 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、集合、记录 CRUD/409、版本/恢复、客户端 Token、备份 |
+| 存储与备份 | `tests/test_storage.py` | WAL、迁移与 pre-migrate 备份、备份白名单/清理/校验/恢复 |
+| 维护任务 | `tests/test_maintenance.py` | 版本/墓碑/审计/幂等/会话清理、水位线、自动备份 |
+| 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |
+| CLI 与门禁 | `tests/test_cli.py`、`tests/test_gates.py` | init/check/backup/restore/create-token/serve 锁定参数；AST 扫描、发布扫描、build_release + runtime_gate |
+| 管理台单元测试 | `frontend/admin/src/__tests__/*.spec.ts` | Vitest + jsdom：`apiFetch`/错误归一化/CSRF/401 处理、格式化与 JSON 工具、各资源 API 模块、Pinia 会话与 UI 偏好 |
+| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/轮换/吊销、备份创建与下载、只读设置、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
+| SDK | `frontend/sync-sdk/tests/` | 适配器（IndexedDB/localStorage/chromeStorage/memory）、状态工具与 SHA-256、扩展触发封装、真实后端集成（冲突/合并/幂等/离线/重同步/持久化） |
+
+## 5. 新增 SQL 迁移
+
+1. 在 `server/dataroost/storage/migrations/` 新建 `0002_<name>.sql`（编号必须与现有最新版本连续，通过 `list_migrations()` 校验）。
+2. 不要在迁移里使用 `executescript` 语义之外的不可回滚语句；迁移执行器会在单个 `BEGIN IMMEDIATE` 事务中逐条执行语句并更新 `PRAGMA user_version`。
+3. 已有非空数据库迁移前会自动生成 `pre-migrate-*` 备份；在 `tests/test_storage.py` 中补充升级路径测试（参考现有测试中 monkeypatch `MIGRATIONS_DIR` 的方式）。
+4. 更新 `docs/protocol.md` / `docs/architecture.md` 与 `CHANGELOG.md`。
+
+## 6. 发布流程
+
+1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.1.0`）；更新 `CHANGELOG.md`。
+2. 运行 `./scripts/test_all.sh` 与 `./scripts/build_frontend.sh`。
+3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`。
+4. 在目标 UOS 机器上按 `docs/runbook.md` §3 执行实机验收并留存 `runtime-gate-report.txt`。
+5. 打标签（`v<version>`）并发布 GitHub Release（附 tar.gz 与门禁报告）。
+
+## 7. 调试技巧
+
+- 管理 API 调试可先 `POST /api/admin/login` 保存 Cookie 与 `csrf_token`，写请求带 `X-CSRF-Token`。CLI `dataroost create-token` 可快速生成同步 API Token。
+- 请求日志带 `X-Request-ID` 响应头与日志中的 `request_id`，便于对照 `logs/dataroost.log`。
+- SDK 集成测试失败时打印的测试服务日志由 `startTestServer` 收集；可临时在测试中调用 `server.logs()`。
+- 管理台构建产物异常时运行 `python3.12 -B tools/scan_release.py --root server/dataroost`（先确保没有 `__pycache__`，或直接用 `build_release.py` 检查完整发布目录）。

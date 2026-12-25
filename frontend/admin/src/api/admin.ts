@@ -1,0 +1,25 @@
+import { apiFetch } from './http'
+import type { OverviewData, SessionInfo, SettingsData } from './types'
+
+export function login(password: string): Promise<SessionInfo> {
+  return apiFetch<SessionInfo>('/api/admin/login', {
+    method: 'POST',
+    body: { password },
+  })
+}
+
+export function getSession(): Promise<SessionInfo> {
+  return apiFetch<SessionInfo>('/api/admin/session')
+}
+
+export function logout(): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>('/api/admin/logout', { method: 'POST' })
+}
+
+export function getOverview(signal?: AbortSignal): Promise<OverviewData> {
+  return apiFetch<OverviewData>('/api/admin/overview', { signal })
+}
+
+export function getSettings(signal?: AbortSignal): Promise<{ settings: SettingsData }> {
+  return apiFetch<{ settings: SettingsData }>('/api/admin/settings', { signal })
+}

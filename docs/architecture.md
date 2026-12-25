@@ -1,0 +1,138 @@
+# 架构与设计说明
+
+本文记录 dataroost 的架构、存储模型、运行环境门禁、安全模型，以及相对初始开发方案（v1.0）所做的合理优化与取舍。
+
+## 1. 目标与约束
+
+- **场景**：纯内网、本地自用、单用户、单进程的个人 JSON 数据中枢；为浏览器扩展与单 HTML 应用提供本地持久化与双向同步，并提供管理后台。
+- **最高优先级约束（二进制门禁）**：发布物必须在统信 UOS + Python 3.12 上**零安装**运行；运行期只允许标准库（含 Python 自带 stdlib 扩展模块）+ `starlette` + `uvicorn` 及其纯 Python 传递依赖；不加载第三方原生扩展、不启动外部进程、不调用外部二进制；前端产物只能是纯文本静态资源，无 CDN / 在线字体 / 在线图标 / WASM。
+- **开发环境无约束**：开发期可使用 Node、pnpm、Vitest、pytest、Playwright 等工具，但产物必须满足门禁。
+- **规模假设**：万级以内记录、KB 级 JSON；不针对高并发或大数据量设计；最终一致，不要求亚秒级实时。
+
+## 2. 组件与请求流
+
+```text
+浏览器扩展 / 单 HTML 应用 / 其它 HTTP 客户端
+        │  Bearer Token (/api/v1/*)
+        ▼
+管理台 Vue SPA (/admin/, 同源 Cookie + CSRF)
+        │
+        ▼
+Starlette 应用（Uvicorn: loop=asyncio, http=h11, ws=none, workers=1, reload=False）
+  ├─ RequestContextMiddleware   request_id、安全头、结构化请求日志
+  ├─ TrustedHostMiddleware      Host 白名单（防 DNS rebinding）
+  ├─ SyncCorsMiddleware         仅 /api/v1/* 的可选 CORS（默认关闭）
+  ├─ BodyLimitMiddleware        Content-Length 早拒绝（413）
+  ├─ AdminGuardMiddleware       /api/admin/* 未初始化 → 503 not_initialized
+  ├─ 路由与异常映射             DomainError / HTTPException / 500 JSON
+  ├─ 静态路由                   /admin/*（SPA fallback + CSP）、/sdk/*、/apps/*、/ → /admin/
+  ├─ 同步 API /api/v1/*         health、meta、collections、changes、batch
+  ├─ 管理 API /api/admin/*      login/session/logout、overview、collections、records、versions、
+  │                             restore、clients、backups、settings
+  └─ 领域层 + 存储层             纯 Python 同步；同步函数经 Starlette 线程池执行
+        │
+        ▼
+SQLite（单文件、WAL）+ backups/ + apps/ + logs/
+```
+
+- 路由处理器为 `async def`：使用 `read_json_body` 流式读取并限制请求体，再通过 `run_in_threadpool` 调用同步领域函数，避免阻塞事件循环；SQLite 使用短连接与短事务。
+- 写事务以 `BEGIN IMMEDIATE` 开始（`isolation_level=None` 手动管理），每次写入是一个独立事务；读请求使用自动提交连接。
+- 维护任务运行在进程内后台线程（启动时立即执行一次，之后周期执行），失败只记日志，不影响服务。
+
+## 3. 存储模型（`0001_init.sql`）
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `meta` | `key, value` | `last_seq`（head）、`tombstone_watermark`、`instance_id`、`initialized_at`、`last_backup_at` |
+| `collections` | `name PK, mode(kv/doc), schema_version, created_at, updated_at` | 模式创建后不可修改 |
+| `records` | `PK(collection,id)`，`payload`（规范化 JSON 文本或 NULL）、`rev`、`seq`、`deleted`、`updated_at`、`updated_by` | 索引 `(collection, seq)`、`(collection, deleted)` |
+| `change_log` | `seq INTEGER PK AUTOINCREMENT`、`collection, record_id, rev, op(put/delete/restore), actor, created_at` | 全局 `seq` 唯一来源与审计；保留期后可清理，不影响 `seq` 递增 |
+| `record_versions` | `PK(collection,record_id,rev)`，`payload, deleted, op, updated_at, updated_by` | 每次接受写入追加新状态；恢复旧版本生成新 `rev` 而非改写历史 |
+| `clients` | `id PK, name, kind, token_hash UNIQUE, token_hint, collections_json, created_at, revoked_at, last_seen_at` | 不存 Token 明文；`collections_json` 为 `"null"` 或 JSON 数组 |
+| `mutations` | `PK(client_id, mutation_id)`，`status, result_json, created_at` | 幂等结果（含冲突/错误结果）；`client_id` 为客户端 ID 或 `admin` |
+| `admin` | 单行 `id=1`，`password_hash, salt, params_json, updated_at` | scrypt 参数与盐/哈希 |
+| `admin_sessions` | `session_hash PK, csrf_token, created_at, expires_at, last_seen_at` | 只存随机会话 Token 的 SHA-256 |
+
+迁移：纯 SQL 文件按 `0001_...` 连续编号；启动/`init`/`check` 时按 `PRAGMA user_version` 在显式事务中逐个应用（不使用 `executescript`，避免隐式提交）；已有非空数据库迁移前先生成 `pre-migrate-*` 备份；版本高于程序支持范围时报错拒绝启动。
+
+## 4. 同步协议实现要点
+
+- `seq` 由 `change_log` 插入时的 `AUTOINCREMENT` 行号产生，并在同一事务内更新 `meta.last_seq`；冲突、`noop`、校验失败不写 `change_log`，不消耗序号。
+- 拉取基于 `records.seq` 范围查询（`seq > since AND seq <= until ORDER BY seq`），`limit + 1` 判断 `has_more`；`until` 在翻页期间固定，避免无界翻页与漏数据。
+- 重同步条件：`since > 0` 且（`since < tombstone_watermark` 或 `since > head`）；`since=0` 始终是全量快照。`until < since` 在校验阶段直接 400。
+- 批量接口逐条独立事务；幂等检查与写入在同一事务内；同一 `(client_id, mutation_id)` 重放返回保存结果并标记 `replayed: true`。
+- 冲突矩阵严格按 `docs/protocol.md` 第 5 节实现，测试 `tests/test_conflict_matrix.py` 覆盖 6.6 全表。
+- 管理端写入采用严格乐观锁（`base_rev` 必须等于当前 `rev`，不存在时为 0），`kv` 与 `doc` 一致；不匹配返回 409 + `current`，事务回滚不保存幂等记录。
+
+### 为什么清理水位线是全局的？
+
+清理时把所有被清理墓碑的最大 `seq` 写入全局 `tombstone_watermark`，任何集合的游标满足 `0 < since < watermark` 都会触发 `resync_required`。这比按集合维护水位线更保守：某个集合的老客户端可能在其他集合清理墓碑后被要求做一次全量重同步，但绝不会漏掉被清理墓碑所代表的删除语义，实现与验证都更简单。个人级数据量下重同步成本可接受。
+
+## 5. 首次接入、重同步与冲突副本
+
+- **`doc` 合并规则优化**：初始方案对所有“两侧都有且本地有 pending”的 `doc` 记录一律生成冲突副本。实现中增加了一个精确判断：若 pending mutation 的 `base_rev` **恰好等于** 服务器当前 `rev`（说明本地修改本来就基于服务器最新版本，只是尚未推送），则保留 pending 并让推送正常 `applied`。只有真正基于旧版本/未知版本（`base_rev != rev`）的 `doc` 修改才生成冲突副本。这样既满足“不静默覆盖并发修改”，也避免把基于最新版本的正常离线编辑误判为冲突。
+- **`doc` pending delete 冲突**：删除没有可保留的载荷，合并时采用服务器记录、清除本地待推送删除并发出冲突事件（不生成副本）。
+- **`resync` 与首次接入的区别**：`initialize` 时“仅本地有的存活记录”会作为 `base_rev=0` 的新记录上传；`resync` 时快照中不存在的无 pending 本地记录会被移除（服务器已清理/不存在），仅在本地有 pending 的记录保留本地意图并按原 `base_rev` 推送（通常会得到 `conflict` / `deleted_conflict` 并由 SDK 保存为冲突副本）。
+- **重试与失败处理**：传输层对网络错误/超时/429/5xx 做指数退避重试（默认 2 次）；`retryable=false` 的批量单条错误在本地标记 `failed`，后续同步跳过，直到用户编辑该记录（替换失败 mutation）或调用 `retryFailed()`。`retryable=true` 停止本轮推送并保留 outbox。
+- **在途期间的新编辑**：同一记录同时最多一个在途 mutation；在途成功拿到新 `rev` 后，剩余待推送项的 `base_rev` 会更新为最新 `rev` 并保留本地意图；在途结果若为冲突，冲突副本保存的是在途 mutation 的载荷，剩余新编辑保留原 `base_rev`，下次推送会再次安全裁决（`doc` 再冲突/`kv` LWW），不会静默覆盖服务器变更。
+
+### KV 门面键编码的扩展
+
+初始方案示例为 `k_ + base64url(UTF-8 key)`。由于记录 ID 上限是 200 UTF-8 字节，而 base64url 会膨胀约 4/3，key 超过约 148 字节时该编码会超出 ID 上限。实现保留 `k_` 规则用于较短 key，并对超长 key 改用 `h_ + base64url(sha256(UTF-8 key))`（固定 46 字节）；原始 key 始终存放在载荷包装层 `{ "$dr_key", "value" }` 中，读写完全透明。同时把 `k_` 与 `h_` 前缀都视为保留前缀，避免直接使用这些前缀作为记录 ID 时与编码记录冲突。
+
+## 6. 维护、清理与备份
+
+- 版本清理同时受条数（`versions_per_record`）与天数（`version_retention_days`）约束；当前版本（`records.rev` 对应版本）**永不清理**；按条数裁剪使用窗口函数 `ROW_NUMBER()`。
+- 墓碑清理删除过期墓碑记录及其全部版本行并推进水位线；`change_log` 清理不影响 `seq` 连续性（`sqlite_sequence` 保留）与增量拉取（拉取基于 `records.seq`）。
+- 幂等记录与过期会话清理独立按各自保留期/过期时间执行。
+- 备份使用 `sqlite3.Connection.backup()`（在线备份 API）；`dataroost-*` 常规备份按 `backup_keep` 轮转；`pre-migrate-*`、`pre-restore-*` 安全副本不自动清理（更安全，代价是需人工归档）。恢复前校验完整性、schema 版本与必要表，自动生成 `pre-restore-*`，原子替换并清理 WAL/SHM。
+- 自动备份通过 `meta.last_backup_at` 记录上次成功备份时间，服务启动时补检，24 小时间隔。
+
+## 7. 安全模型
+
+- **客户端 Token**：`dr_` + 256 位随机熵；数据库只存 SHA-256；吊销/轮换即时生效；白名单校验先于集合存在性检查，不泄露集合是否存在；`last_seen_at` 限频更新。
+- **管理员密码**：`hashlib.scrypt`（N=16384、r=8、p=1、dklen=32、随机 16 字节盐），无默认密码，最少 8 字符；重设密码清除全部管理会话。
+- **会话与 CSRF**：随机会话 Token 放在 `HttpOnly; SameSite=Strict; Path=/` Cookie（TLS 时 `Secure`），数据库只存会话 Token 的 SHA-256；CSRF Token 与会话绑定，前端只保存在内存，写请求通过 `X-CSRF-Token` 提交。
+  - **与初始方案的差异**：初始方案写的是数据库只存 `csrf_hash`，但又要求 `GET /api/admin/session` 在页面刷新后返回 `csrf_token`。仅存哈希无法反推出 Token，因此实现改为在 `admin_sessions` 保存随机 `csrf_token` 原文（它不是认证凭据；认证仍依赖 HttpOnly Cookie 对应的会话哈希）。这样刷新页面后管理台可以通过已认证的同源 `GET /session` 取回 CSRF Token，同时保持“不持久化在浏览器存储、只放内存”的设计。
+- **登录退避**：单进程内存态，连续失败 5 次锁定 30 秒，返回 429 与 `Retry-After`；成功登录清零。
+- **网络边界**：默认仅回环监听 + Host 白名单；CORS 默认关闭且仅作用于同步 API；管理台与 API 带安全头，管理台额外 CSP（脚本仅同源、样式允许构建所需内联样式、`frame-ancestors 'none'`）。
+- **静态托管**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）；`/apps/` 与管理员同源，必须只放置可信自有代码。
+- **不加密存储**：门禁排除了 `cryptography` 等二进制依赖；依赖主机账户权限、磁盘加密与备份访问控制。
+- **日志与错误**：不记录 Token 明文、密码、Cookie 值、请求体；错误响应不泄露堆栈。
+
+## 8. 前端管理台
+
+- **技术栈**：Vue 3 + TypeScript + Vite + Element Plus + Pinia（仅 UI/会话/主题偏好）+ Vue Router（history 模式，基路径 `/admin/`）+ `@tanstack/vue-query`（所有服务端数据）+ CodeMirror 6（JSON 编辑与 `@codemirror/merge` diff，按路由/异步组件懒加载）。
+- **与初始方案的差异**：初始方案建议基于 `pure-admin-thin` 模板删改。实现选择按相同页面清单与交互规格构建一个干净、自包含的管理台（保留参考模板的“深色侧边栏 + 顶栏 + 卡片式内容区”布局风格），原因是模板包含大量本项目不需要的示例/国际化/权限/在线资源与较重依赖，从零实现更易通过纯文本/无外链门禁、更小更可控，同时完整使用方案指定的技术栈与页面能力。
+- **数据流**：`src/api/` 按资源拆分（`http.ts`、`admin.ts`、`collections.ts`、`records.ts`、`clients.ts`、`backups.ts`），统一 `ApiError` 归一化、401 跳登录、CSRF 头注入、409 携带 `current`；Query key 约定 `['overview']`、`['collections']`、`['records', name, {q,deleted,offset,limit}]`、`['record', name, id]`、`['versions', name, id]`、`['clients']`、`['backups']`、`['settings']`；写操作成功后只失效相关 key。
+- **表单与幂等**：保存/删除/恢复前本地校验 JSON 语法；同一逻辑提交使用稳定 `mutation_id` 防重复提交，成功后重置；网络错误保留 id 供重试重放。保存/删除/恢复遇到 409 显示「记录已被其他客户端修改」并提供加载最新、diff 对比、基于最新 `rev` 重新保存（或恢复）的明确入口。
+- **主题与资源**：浅色/深色主题通过 CSS 变量与 `html.dark` 切换；系统字体栈、内联 SVG 图标（`@element-plus/icons-vue`）、无在线字体/CDN/远程 source map；Vite `build.target = 'es2018'`，无 legacy 插件（如 UOS 浏览器内核过旧可在开发期添加 `@vitejs/plugin-legacy` 重新构建，产物仍为纯文本）。
+- 构建输出到 `server/dataroost/web/admin/`；`/admin/` 同源托管，后端对非文件路径做 SPA fallback 并设置 CSP；`assets/*` 带内容哈希长缓存，`index.html` 不缓存。
+
+## 9. 同步 SDK
+
+- 无框架 TypeScript（不依赖 Vue/Pinia/Element Plus），产物 `dataroost-sync.esm.js` 与 `dataroost-sync.iife.js`（全局 `Dataroost`，命名导出），单文件、无动态 chunk、无 source map、ES2018。
+- 分层：`transport.ts`（fetch、超时、Bearer、`X-Dataroost-SDK`、幂等重试/退避、协议检查）/ `adapters/*`（原子状态读写）/ `state.ts`（状态模型、校验、键编码、canonical JSON、SHA-256）/ `engine.ts`（同步状态机、冲突副本、首次接入/重同步）/ `kv.ts`（KV 门面）/ `extension.ts`（扩展触发封装）。
+- 状态修改通过客户端内两级串行队列（状态队列 + 同步队列）协调；本地编辑与同步结果处理均以“读取当前状态 → 克隆草稿 → 修改 → 原子写入适配器 → 替换内存缓存”的方式提交，适配器写入失败不会污染内存状态。
+- `client.sync()` 同步全部已初始化集合（跳过未初始化集合）；`collection.sync()` 要求集合已初始化（否则 `not_initialized`）；`collection.initialize()` 幂等（已初始化时仅做一轮普通同步并返回 `alreadyInitialized: true`）。
+- `createSyncedStorage`（KV 门面；`initial` 仅当本地集合为空且未初始化时写入）与 `createExtensionSync`（启动/安装/唤醒、`storage.onChanged` 防抖、`alarms`、手动 `syncNow`、并发去重、`initialSync` 可关闭）均导出供示例与真实应用使用。
+
+## 10. 运行环境门禁落地
+
+| 门禁 | 工具 | 实现要点 |
+| --- | --- | --- |
+| 源码导入白名单 | `dataroost check` 内置 `gatecheck.py` + `tools/scan_release.py` | AST 扫描所有 `.py`：仅允许 `sys.stdlib_module_names` + `starlette` + `uvicorn` + 相对导入/自身模块；禁止 `subprocess/ctypes/cffi/pty/multiprocessing`、`os.system/exec*/spawn*/popen/fork/posix_spawn*`、`from os import *`、`__import__`、`importlib.import_module`、`create_subprocess_*` |
+| 发布包内容扫描 | `tools/scan_release.py` | 白名单扩展名；拒绝二进制扩展名与 magic 字节（ELF/Mach-O/PE/WASM/图片/字体/归档/PDF）、NUL 字节、非法 UTF-8、可执行权限位、符号链接、隐藏项、`node_modules`/`__pycache__`/`.venv` 等 |
+| 前端产物扫描 | `tools/scan_release.py` | 扫描 `.html/.css/.js/.mjs/.cjs`：拒绝外部脚本/样式/URL 资源、`@font-face`、字体文件引用、内嵌字体、`WebAssembly`、`sourceMappingURL`、远程 `import`/`importScripts`、已知 CDN 域名；`.svg` 拒绝脚本与 CDN 域名 |
+| 运行期模块追踪 | `tools/runtime_gate.py` | 启动最小 Starlette + Uvicorn 锁定配置服务并通过真实 HTTP 验证 JSON GET/POST 与静态文件；随后检查 `sys.modules`：非标准库模块必须来自 `.py` 源文件，且不得加载 `subprocess/ctypes/cffi/uvloop/httptools/websockets/wsproto/watchfiles` |
+| 核心能力验证 | `tools/runtime_gate.py` | `sqlite3` WAL + `Connection.backup()`、`hashlib.scrypt`、`ssl` 可用性 |
+| 发布组装 | `tools/build_release.py`（仅开发期） | 只复制白名单文本文件、统一权限 `0644/0755`、调用扫描器、生成可复现 `tar.gz` 并解包复检 |
+
+## 11. 已知边界与待实测项
+
+- **UOS 实机验收**：开发环境（macOS + Python 3.12.14 + 同版本 Starlette/Uvicorn）已通过全部自动化测试、发布扫描与 `runtime_gate.py`；真实统信 UOS 机器上的浏览器内核版本、MV3/MV2 扩展 API 与实机验收需按 `docs/runbook.md` 执行并留存报告。
+- **Starlette/Uvicorn 依赖版本**：运行环境固定为 `starlette==1.10.0`、`uvicorn==0.58.0`；开发期测试与门禁均基于此版本。若在 UOS 实机发现异常原生依赖，按门禁降级路径将 HTTP 层替换为纯标准库服务器，领域层/存储/协议/管理 API 语义/前端/SDK 不变。
+- **单进程内存态**：CSRF 会话、登录退避计数与同步互斥均为单进程内状态，与服务单 worker 部署一致；不支持多 worker 横向扩展。
+- **管理台与 `/apps/` 同源风险**：`/apps/` 页面与管理员同源，能读取同源资源（虽然会话 Cookie 为 HttpOnly）；因此只应放置可信自有应用，并为每个应用/扩展分配受限 Token。
+- **SSE 实时通知**：第一版通过主动/定时/变更触发同步，不提供 SSE（保留为后续增强，不引入 WebSocket 库）。
+- **第三方扩展数据**：无法自动读取其他扩展的 `chrome.storage`，只能通过导出/导入或自行改代码接入。

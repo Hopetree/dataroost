@@ -1,0 +1,355 @@
+# dataroost
+
+[![CI](https://github.com/dataroost/dataroost/actions/workflows/ci.yml/badge.svg)](https://github.com/dataroost/dataroost/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab.svg)](https://www.python.org/)
+[![Protocol v1](https://img.shields.io/badge/sync%20protocol-v1-2f5bea.svg)](docs/protocol.md)
+
+**dataroost** 是一个纯内网、本地自用的个人 JSON 数据中枢：为浏览器扩展和单 HTML 应用提供**本地持久化 + 双向同步**，同时自带一个数据管理后台。
+
+- **零安装运行**：仅使用 Python 3.12 标准库 + `starlette` + `uvicorn`，无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
+- **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
+- **完整的管理台**：登录（scrypt + 会话 + CSRF）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token、备份、只读配置。
+- **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
+- **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
+
+> 第一版面向“单个 UOS 本机、单用户、单进程”的个人场景：万级以内记录、KB 级 JSON、最终一致。不做大文件、CRDT、多人协作、多租户、全文检索。
+
+## 目录
+
+- [架构一览](#架构一览)
+- [快速开始](#快速开始)
+- [配置](#配置)
+- [管理台](#管理台)
+- [同步 SDK](#同步-sdk)
+- [单 HTML 应用与浏览器扩展](#单-html-应用与浏览器扩展)
+- [运行环境二进制门禁](#运行环境二进制门禁)
+- [仓库结构](#仓库结构)
+- [开发与测试](#开发与测试)
+- [文档](#文档)
+- [非目标](#非目标)
+- [License](#license)
+
+## 架构一览
+
+```text
+浏览器扩展（内嵌 dataroost sync SDK） ─┐
+单 HTML 应用（dataroost Web SDK）     ─┼─ HTTP JSON API /api/v1/* ─→ Starlette (Uvicorn + h11)
+用户自有 HTML 应用（托管于 /apps/）    ─┘                                │
+管理台（Vue 静态 SPA，/admin/） ───── 同源 Cookie + CSRF ───────────────┤
+                                                                        ▼
+                                                    领域层：同步 / 冲突 / 历史 / 令牌 / 备份
+                                                                        │
+                                                                        ▼
+                                          SQLite（WAL 单文件）+ backups/ + apps/ + logs/
+```
+
+| 层面 | 选型 |
+| --- | --- |
+| 运行时 | Python 3.12（纯 Python 源码），UOS 上零安装 |
+| HTTP | Starlette 1.10 + Uvicorn 0.58（`loop=asyncio`、`http=h11`、`ws=none`、单 worker、无 reload） |
+| 存储 | 标准库 `sqlite3`，WAL，显式 SQL，`PRAGMA user_version` 迁移 |
+| 鉴权 | 客户端 Bearer Token（SHA-256 存储）；管理员 scrypt + 随机会话 Cookie + CSRF |
+| 管理台 | Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router + TanStack Query + CodeMirror 6 |
+| 同步 SDK | 无框架 TypeScript；ESM + IIFE；ES2018 目标 |
+| 测试 | pytest、Vitest、fake-indexeddb、真实服务集成测试 |
+
+详细设计、门禁说明与设计取舍见 [docs/architecture.md](docs/architecture.md)。
+
+## 快速开始
+
+### 方式一：发布包（UOS 运行环境，零安装）
+
+发布包内只有白名单文本文件（`.py/.html/.css/.js/.json/.svg/.toml/.md/.txt/.sql`），解压即用，不需要 `pip install`、Node、虚拟环境或任何编译步骤：
+
+```bash
+tar -xzf dataroost-0.1.0.tar.gz
+cd dataroost-0.1.0
+
+# 1) 运行环境门禁（必须通过；报告可留存）
+python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
+
+# 2) 初始化数据目录与管理员密码（无默认密码，交互输入；至少 8 个字符）
+python3.12 -B -m dataroost init
+
+# 3) 检查配置、目录、数据库、管理员与源码导入白名单
+python3.12 -B -m dataroost check
+
+# 4) 启动服务（默认 http://127.0.0.1:8787）
+python3.12 -B -m dataroost serve
+```
+
+浏览器打开 `http://127.0.0.1:8787/admin/` 登录管理台。首次启动会在数据目录下创建：
+
+```text
+~/.local/share/dataroost/
+├── dataroost.db          # SQLite（WAL），0600
+├── backups/              # 一致性备份（dataroost-*.db / pre-migrate-*.db / pre-restore-*.db）
+├── apps/                 # 托管的用户自有 HTML 应用，例如 apps/todo/index.html → /apps/todo/
+└── logs/dataroost.log    # 轮转日志（5 MiB × 5）
+```
+
+CLI 命令：`init` / `serve` / `backup` / `restore` / `check` / `create-token` / `version`。全局选项 `--config PATH`、`--data-dir PATH` 可放在子命令前后。
+
+### 方式二：开发环境
+
+```bash
+# 后端开发环境（示例使用 .venv；开发环境无约束，但运行期代码仍只允许白名单导入）
+python3.12 -m venv .venv
+.venv/bin/python -m pip install "starlette==1.10.0" "uvicorn==0.58.0" pytest httpx
+
+# 构建管理台与 SDK（需要 Node.js 与 pnpm）
+./scripts/build_frontend.sh
+
+# 初始化并启动
+PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data init
+PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
+```
+
+也可以直接使用 `pip install -e ".[dev]"`，然后运行 `pytest`。
+
+## 配置
+
+默认配置文件 `~/.config/dataroost/config.toml`（可用 `--config` 指定，缺失时使用默认值）。完整示例与注释见 [config.example.toml](config.example.toml)。
+
+```toml
+[server]
+host = "127.0.0.1"
+port = 8787
+allowed_hosts = ["127.0.0.1", "localhost"]
+# cors_allowed_origins = []          # 仅同步 API 的外部来源白名单；默认关闭；管理 API 永不跨域
+# tls_certfile = "/path/cert.pem"    # 可选，同时配置证书与私钥后启用 HTTPS
+# tls_keyfile = "/path/key.pem"
+
+[limits]
+max_payload_bytes = 262144          # 单条 payload 规范化后上限（256 KiB）
+max_request_bytes = 2097152         # 单请求体上限（2 MiB）
+max_batch_items = 100
+pull_page_size = 500
+pull_page_size_max = 1000
+admin_page_size = 50
+admin_page_size_max = 200
+json_max_depth = 64
+
+[retention]
+versions_per_record = 100
+version_retention_days = 180
+tombstone_retention_days = 90
+mutation_retention_days = 180       # 不得小于 tombstone_retention_days
+change_log_retention_days = 30
+backup_keep = 14
+maintenance_interval_hours = 24
+
+[auth]
+admin_session_ttl_hours = 24
+```
+
+- 配置校验严格：未知配置项、非法类型/范围、`cors_allowed_origins = ["*"]`、只配置 TLS 证书或私钥之一等都会直接报错。
+- 默认仅监听 `127.0.0.1`。局域网访问需要显式修改 `host` 与 `allowed_hosts`，建议同时配置 TLS；详见 [docs/runbook.md](docs/runbook.md)。
+- 数据目录默认为 `$XDG_DATA_HOME/dataroost` 或 `~/.local/share/dataroost`。
+
+## 管理台
+
+管理台位于 `/admin/`，由后端同源托管（静态产物在 `server/dataroost/web/admin/`），无需 CORS。页面清单：
+
+- **登录 / 未初始化提示**：表单登录；后端返回 `not_initialized` 时提示执行 `python3.12 -B -m dataroost init`。
+- **概览**：服务版本、数据库大小、集合/记录/墓碑/客户端数量、`head`、运行时长、最近备份。
+- **集合管理**：列表、新建集合（名称 / 模式 / schema_version）、修改 schema_version（模式不可改）。
+- **记录列表**：ID 前缀搜索、墓碑筛选（隐藏 / 包含 / 仅看）、分页；筛选与分页同步到 URL query。
+- **记录详情**：CodeMirror 6 JSON 编辑与本地校验；稳定 `mutation_id` 防重复提交；409 时显示「已变更」并提供加载最新、并排 diff、基于最新版本重新保存；删除二次确认；墓碑可显式恢复为存活记录。
+- **版本历史与对比**：分页加载历史版本、勾选两个版本并排 diff、查看单版本 JSON、从历史版本恢复（生成新 rev，不改写历史）。
+- **客户端与 Token**：创建（一次性显示明文 Token + 复制）、按集合白名单授权、轮换（旧 Token 立即失效）、吊销。
+- **备份**：列表、立即备份、下载；恢复需停服后通过 CLI 执行。
+- **设置（只读）**：生效的网络/目录/限制/保留期/会话配置。
+
+## 同步 SDK
+
+源码在 `frontend/sync-sdk/`，构建产物由后端在 `/sdk/` 同源提供：
+
+- `/sdk/dataroost-sync.iife.js` → 全局变量 `window.Dataroost`
+- `/sdk/dataroost-sync.esm.js` → ESM 导入
+
+### 文档集合（doc）
+
+```js
+const client = await Dataroost.createClient({
+  baseUrl: '', // 同源默认；跨域时填写 http://127.0.0.1:8787 并配置 cors_allowed_origins
+  token: 'dr_xxx',
+  storage: Dataroost.adapters.indexedDB({ name: 'todo-app' }),
+  collections: { 'todo.tasks': 'doc' },
+})
+
+const tasks = client.collection('todo.tasks')
+tasks.subscribe((event) => {
+  if (event.type === 'conflict') console.warn('冲突副本已生成', event.conflictId)
+})
+
+// 首次接入：本地与服务器都有数据时必须显式选择 'merge' 或 'server-wins'
+await tasks.initialize({ strategy: 'merge' })
+
+await tasks.put('task-001', { title: '写方案', done: false }) // 先落盘（值 + outbox + base_rev）
+await tasks.sync() // 拉取 → 推送（自动生成冲突副本） → 再拉取
+```
+
+### KV 门面（localStorage 风格）
+
+```js
+const store = await Dataroost.createSyncedStorage({
+  collection: 'ext.page-scroll.settings',
+  storage: Dataroost.adapters.chromeStorage({ name: 'page-scroll' }),
+  initial: { theme: 'auto' }, // 仅本地集合为空且未初始化时应用
+  baseUrl: 'http://127.0.0.1:8787',
+  token: 'dr_xxx',
+})
+
+await store.initialize({ strategy: 'merge' })
+await store.setItem('theme', 'dark')
+await store.sync()
+console.log(await store.getItem('theme'), await store.keys())
+```
+
+- `getItem / setItem / removeItem / keys / entries / clear / sync / initialize / subscribe / stats`。
+- 应用 key 满足记录 ID 规则且不以 `k_` / `h_` 开头时直接作为记录 ID；否则透明包装为 `{ $dr_key, value }`：较短 key 用 `k_ + base64url(UTF-8 key)`，超过 200 字节限制的超长 key 用 `h_ + base64url(sha256(UTF-8 key))`。
+- 本地适配器保证一次原子状态替换（IndexedDB 单事务 / localStorage 单 key / chrome.storage.local 单 key 单次 `set`）。
+
+### 适配器
+
+| 适配器 | 适用场景 | 原子性 |
+| --- | --- | --- |
+| `adapters.indexedDB({ name })` | 单 HTML 应用、较大 KV 集合 | 单读写事务覆盖 `records` / `outbox` / `cursors` / `meta` 四个对象仓库 |
+| `adapters.localStorage({ name, storage? })` | 极简 / 小型页面 | 单个带前缀 key 一次 `setItem` |
+| `adapters.chromeStorage({ name, area?, chrome? })` | 浏览器扩展（MV3/MV2） | 保留 key `dataroost:<name>:state` 一次 `set`，与业务 key 隔离 |
+| `adapters.memory({ name, initial? })` | 测试 / 演示 | 仅内存 |
+
+### 浏览器扩展触发封装
+
+```js
+import { createClient, createExtensionSync, adapters } from './vendor/dataroost-sync.esm.js'
+
+const client = await createClient({
+  baseUrl: 'http://127.0.0.1:8787',
+  token,
+  storage: adapters.chromeStorage({ name: 'my-extension' }),
+  collections: { 'ext.my.settings': 'kv' },
+})
+
+const controller = createExtensionSync({
+  client,
+  chrome,
+  alarmName: 'dataroost-sync',
+  periodInMinutes: 5,
+  debounceMs: 1500,
+})
+controller.start()
+```
+
+接入启动/唤醒、`chrome.storage.onChanged`（防抖，忽略 `dataroost:` 保留前缀）、`chrome.alarms` 与手动 `syncNow()`；状态全部持久化，Service Worker 被回收后可从 outbox 继续。
+
+## 单 HTML 应用与浏览器扩展
+
+- **单 HTML 示例**：`frontend/examples/single-html/index.html`（Roost Todo，doc 模式 `demo.todo`，离线队列、手动同步、首次接入策略选择、冲突提示）。复制到数据目录即可同源访问：
+
+  ```bash
+  mkdir -p ~/.local/share/dataroost/apps/todo
+  cp frontend/examples/single-html/index.html ~/.local/share/dataroost/apps/todo/index.html
+  # 打开 http://127.0.0.1:8787/apps/todo/ ，粘贴管理台创建的 Token
+  ```
+
+- **浏览器扩展示例**：`frontend/examples/extension/`（MV3 Service Worker + 选项页）。构建前端后运行 `./scripts/build_frontend.sh` 会更新 `vendor/dataroost-sync.esm.js`；在 Chromium 系浏览器“加载已解压的扩展程序”选择该目录。`manifest.json` 只申请 `http://127.0.0.1:8787/*` 主机权限与 `storage` / `alarms` 权限。
+- `/apps/` 下的页面与管理员同源，**必须视为可信自有代码**，不要在 `apps/` 放置不可信的第三方 HTML。每个扩展/应用使用独立 Token 并按需限制集合白名单。
+
+## 运行环境二进制门禁
+
+最高优先级约束：**发布物在 UOS 上零安装、无第三方二进制、不启动第三方二进制程序**。
+
+| 门禁项 | 实现 |
+| --- | --- |
+| 源码导入白名单 | `tools/scan_release.py` AST 扫描：只允许标准库（含 stdlib 扩展）+ `starlette` + `uvicorn` + 自身模块 |
+| 禁止外部进程 / 原生加载 | 禁止导入 `subprocess`、`ctypes`、`cffi`、`pty`、`multiprocessing`，禁止调用 `os.system` / `os.exec*` / `os.spawn*` / `os.fork` / `importlib.import_module` / `__import__` |
+| 运行期模块追踪 | `tools/runtime_gate.py` 启动最小 Starlette + Uvicorn 服务后检查 `sys.modules`：所有非标准库模块必须来自 `.py` 源文件；`uvloop`/`httptools`/`websockets`/`watchfiles`/`ctypes`/`subprocess` 等不得加载 |
+| Uvicorn 纯运行时锁定 | `loop="asyncio"`、`http="h11"`、`ws="none"`、`workers=1`、`reload=False` |
+| 发布包内容扫描 | 白名单文本扩展名；拒绝二进制 magic、NUL、非法 UTF-8、可执行权限位、符号链接、隐藏文件、`node_modules`、`__pycache__`、`.pyc` |
+| 前端产物扫描 | 禁止 WASM、`@font-face` / 字体文件、CDN 与远程资源引用、source map 引用；无在线字体 / 图标 API |
+| 零安装验收 | 解压后只执行 `python3.12 -B ...`；`-B` 禁止写入 `.pyc` |
+
+```bash
+# 在仓库根目录构建发布目录 + tar.gz（自动执行发布扫描并校验归档）
+python3.12 -B tools/build_release.py
+
+# 仅扫描任意目录
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.1.0
+
+# 在目标机器上执行完整运行期门禁
+python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
+```
+
+> `runtime_gate.py` 与 `scan_release.py` 本身只使用标准库（`runtime_gate.py` 在函数内部导入运行期允许的 `starlette`/`uvicorn` 做最小服务验证）。真实 UOS 实机验收步骤见 [docs/runbook.md](docs/runbook.md)。
+
+## 仓库结构
+
+```text
+dataroost/
+├── server/dataroost/            # 纯 Python 后端包（仅 stdlib + starlette + uvicorn）
+│   ├── __main__.py cli.py config.py app.py logging_setup.py maintenance.py gatecheck.py
+│   ├── domain/                  # 领域逻辑：集合、记录/冲突矩阵、令牌、管理员会话、JSON 校验
+│   ├── storage/                 # SQLite 连接/迁移（0001_init.sql）、备份
+│   ├── http/                    # 同步 API、管理 API、安全中间件、静态托管
+│   └── web/                     # 构建产物：admin/（Vue SPA）与 sdk/（ESM + IIFE）
+├── frontend/
+│   ├── admin/                   # Vue 3 + TS + Vite + Element Plus 管理台
+│   ├── sync-sdk/                # 无框架 TS 同步 SDK
+│   └── examples/
+│       ├── single-html/         # Roost Todo 单 HTML 示例
+│       └── extension/           # MV3 浏览器扩展示例
+├── tools/                       # runtime_gate.py / scan_release.py / build_release.py
+├── tests/                       # pytest 单元、集成、模型收敛、CLI、门禁测试
+├── docs/                        # protocol.md / runbook.md / architecture.md / development.md
+├── scripts/                     # build_frontend.sh / test_all.sh
+├── pyproject.toml               # 开发期元数据（运行环境不依赖安装）
+├── config.example.toml
+├── LICENSE  README.md  CHANGELOG.md  CONTRIBUTING.md  SECURITY.md  CODE_OF_CONDUCT.md
+└── .github/                     # CI 工作流、Issue/PR 模板
+```
+
+## 开发与测试
+
+```bash
+# 后端测试（含冲突矩阵、管理 API、维护清理、备份恢复、CLI、随机模型收敛、门禁/发布）
+PYTHONPATH=server .venv/bin/python -m pytest -q
+
+# 管理台类型检查、单元测试、构建
+cd frontend/admin && pnpm run typecheck && pnpm test && pnpm build
+
+# 管理台 + 单 HTML 示例 Playwright E2E（真实后端；使用已安装 Chrome 或先 pnpm exec playwright install chromium）
+cd frontend/admin && PLAYWRIGHT_CHANNEL=chrome pnpm run test:e2e
+
+# 同步 SDK 类型检查、单元测试（含真实后端集成测试）
+cd frontend/sync-sdk && pnpm run typecheck && pnpm test && pnpm build
+
+# 一键运行全部测试（需要 .venv 与依赖已安装；RUN_E2E=1 时包含 Playwright E2E）
+./scripts/test_all.sh
+RUN_E2E=1 PLAYWRIGHT_CHANNEL=chrome ./scripts/test_all.sh
+
+# 构建发布目录并扫描
+python3.12 -B tools/build_release.py
+```
+
+SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并验证冲突副本、首次接入、幂等重放、离线恢复、`resync_required`、IndexedDB/localStorage 持久化等场景。开发约定与贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/development.md](docs/development.md)。
+
+## 文档
+
+- [docs/architecture.md](docs/architecture.md) — 架构、数据模型、门禁、安全模型与设计取舍
+- [docs/protocol.md](docs/protocol.md) — 同步协议、冲突矩阵、管理 API 契约、错误码
+- [docs/runbook.md](docs/runbook.md) — 安装、启动、UOS 验收、备份恢复、局域网/TLS、排障
+- [docs/development.md](docs/development.md) — 开发环境、测试、构建、发布流程
+- [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
+- [SECURITY.md](SECURITY.md) — 安全模型与漏洞报告方式
+- 发布包内附带：`README.md`、`RUNBOOK.md`、`PROTOCOL.md`、`CHANGELOG.md`、`LICENSE.txt`、`config.example.toml`
+
+## 非目标
+
+大文件 / 附件 / 对象存储；CRDT、多人实时协同、字段级自动合并；全文检索、复杂查询、报表图表；多租户、多用户、RBAC；自动读取第三方浏览器扩展的 `chrome.storage`；公网部署、云同步、Docker/Redis/PostgreSQL；运行期加密存储（门禁排除 `cryptography` 等二进制依赖，数据保护依赖主机账户权限、磁盘加密与备份访问控制）。
+
+## License
+
+[MIT](LICENSE) © 2026 dataroost contributors

@@ -1,0 +1,339 @@
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+
+const PASSWORD = 'e2e-password-123'
+
+async function loginViaApi(request: APIRequestContext): Promise<string> {
+  const response = await request.post('/api/admin/login', { data: { password: PASSWORD } })
+  expect(response.ok()).toBeTruthy()
+  const data = (await response.json()) as { csrf_token: string }
+  return data.csrf_token
+}
+
+async function setJsonEditor(page: Page, editorRoot: Locator, text: string): Promise<void> {
+  const content = editorRoot.locator('.cm-content').first()
+  await content.click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A')
+  await page.keyboard.insertText(text)
+}
+
+test('登录、未授权跳转与概览', async ({ page }) => {
+  const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
+  await page.goto('/admin/')
+  await expect(page).toHaveURL(/\/admin\/login/)
+  await expect(page.getByRole('heading', { name: 'dataroost' })).toBeVisible()
+
+  // Wrong password shows an inline error.
+  await page.getByPlaceholder('请输入管理员密码').fill('wrong-password')
+  await page.getByRole('button', { name: '登录管理台' }).click()
+  await expect(page.getByText('密码错误，请重试')).toBeVisible()
+
+  // Correct password logs in and redirects to the overview.
+  await page.getByPlaceholder('请输入管理员密码').fill(PASSWORD)
+  await page.getByRole('button', { name: '登录管理台' }).click()
+  await expect(page).toHaveURL(/\/admin\/?$/)
+  await expect(mainHeading('概览')).toBeVisible()
+  await expect(page.getByText('服务版本', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('数据库大小', { exact: true })).toBeVisible()
+  await expect(page.getByText('全局序号 head')).toBeVisible()
+
+  // Dark mode toggle.
+  const html = page.locator('html')
+  await expect(html).not.toHaveClass(/dark/)
+  await page.getByRole('button', { name: '切换到深色主题' }).click()
+  await expect(html).toHaveClass(/dark/)
+  await page.getByRole('button', { name: '切换到浅色主题' }).click()
+  await expect(html).not.toHaveClass(/dark/)
+
+  // Reload keeps the session (cookie + /session fetch).
+  await page.reload()
+  await expect(mainHeading('概览')).toBeVisible()
+
+  // Logout returns to the login page and protects routes again.
+  await page.getByRole('button', { name: '退出' }).click()
+  await expect(page).toHaveURL(/\/admin\/login/)
+  await page.goto('/admin/clients')
+  await expect(page).toHaveURL(/\/admin\/login/)
+})
+
+test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({ page }) => {
+  const request = page.request
+  const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
+  const csrf = await loginViaApi(request)
+  await page.goto('/admin/collections')
+  await expect(mainHeading('集合管理')).toBeVisible()
+
+  // Create collection.
+  await page.getByRole('button', { name: '新建集合' }).first().click()
+  const createDialog = page.getByRole('dialog', { name: '新建集合' })
+  await createDialog.getByPlaceholder('例如 todo.tasks 或 ext.page-scroll.settings').fill('e2e.tasks')
+  await createDialog.getByRole('button', { name: '创建', exact: true }).click()
+  await expect(page.getByRole('cell', { name: 'e2e.tasks' })).toBeVisible()
+  const row = page.getByRole('row', { name: /e2e\.tasks/ })
+  await expect(row.getByText('doc', { exact: true })).toBeVisible()
+  await expect(row.getByText('v1', { exact: true })).toBeVisible()
+
+  // Edit schema version.
+  await row.getByRole('button', { name: '修改 schema 版本' }).click()
+  const schemaDialog = page.getByRole('dialog', { name: '修改 schema 版本' })
+  await schemaDialog.locator('input').fill('3')
+  await schemaDialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(row.getByText('v3', { exact: true })).toBeVisible()
+
+  // Enter records and create a record via the JSON editor dialog.
+  await row.getByRole('button', { name: '查看记录' }).click()
+  await expect(page).toHaveURL(/\/admin\/collections\/e2e\.tasks\/records$/)
+  await page.getByRole('button', { name: '新建记录' }).first().click()
+  const recordDialog = page.getByRole('dialog', { name: '新建记录' })
+  await recordDialog.getByPlaceholder('例如 task-001').fill('task-1')
+  await setJsonEditor(page, recordDialog, '{"title":"hello","done":false}')
+  await recordDialog.getByRole('button', { name: '创建（base_rev = 0）' }).click()
+  await expect(page).toHaveURL(/\/admin\/collections\/e2e\.tasks\/records\/task-1$/)
+  await expect(page.getByRole('heading', { name: /task-1/ })).toBeVisible()
+  await expect(page.locator('.editor-panel .cm-content')).toContainText('"hello"')
+
+  // Edit and save -> rev 2.
+  await setJsonEditor(page, page.locator('.editor-panel'), '{"title":"edited","done":false}')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('已保存为 rev 2')).toBeVisible()
+  await expect(page.locator('.kv-list')).toContainText('#2')
+
+  // Another client updates the record -> stale UI save gets 409 with current record.
+  const apiUpdate = await request.put('/api/admin/collections/e2e.tasks/records/task-1', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: {
+      base_rev: 2,
+      payload: { title: 'from-api', done: false },
+      mutation_id: 'e2e-api-update-0001',
+    },
+  })
+  expect(apiUpdate.status()).toBe(200)
+  expect((await apiUpdate.json()) as { rev: number }).toMatchObject({ rev: 3 })
+
+  await setJsonEditor(page, page.locator('.editor-panel'), '{"title":"local-stale","done":false}')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  const conflictPanel = page.locator('.conflict-panel')
+  await expect(conflictPanel).toBeVisible()
+  await expect(conflictPanel).toContainText('409 rev_mismatch')
+  await expect(conflictPanel).toContainText('rev 3')
+  await expect(conflictPanel).toContainText('from-api')
+
+  // Compare local vs server in the merge view.
+  await conflictPanel.getByRole('button', { name: '对比差异' }).click()
+  const diffDialog = page.getByRole('dialog')
+  await expect(diffDialog.locator('.cm-mergeView')).toBeVisible()
+  await expect(diffDialog).toContainText('服务器当前 rev 3')
+  await page.keyboard.press('Escape')
+  await expect(diffDialog).toBeHidden()
+
+  // Load latest discards local edits and clears the conflict.
+  await conflictPanel.getByRole('button', { name: '加载最新版本（放弃本地修改）' }).click()
+  await expect(conflictPanel).toBeHidden()
+  await expect(page.locator('.editor-panel .cm-content')).toContainText('from-api')
+  await expect(page.locator('.kv-list')).toContainText('#3')
+
+  // Version history: default selects latest two; compare and restore rev 1.
+  await page.getByRole('button', { name: '版本历史' }).click()
+  await expect(page).toHaveURL(/\/versions$/)
+  await expect(page.getByRole('main').getByRole('heading', { name: /版本历史/ })).toBeVisible()
+  await expect(page.locator('.el-table__body tbody tr')).toHaveCount(3)
+  await page.getByRole('button', { name: /对比所选（2\/2）/ }).click()
+  const versionsDiff = page.getByRole('dialog', { name: '版本对比' })
+  await expect(versionsDiff.locator('.cm-mergeView')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(versionsDiff).toBeHidden()
+
+  const versionRow = page
+    .locator('.el-table__body tbody tr')
+    .filter({ has: page.locator('td:nth-child(2)', { hasText: '#1' }) })
+  await versionRow.getByRole('button', { name: '恢复', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: '从历史版本恢复' })
+  await confirm.getByRole('button', { name: '恢复此版本' }).click()
+  await expect(page.getByText(/已恢复版本 rev 1/)).toBeVisible()
+  await expect(page.locator('.el-table__body tbody tr')).toHaveCount(4)
+  await expect(page.locator('.el-table__body tbody tr').first()).toContainText('#4')
+
+  // Back to detail: restored payload and rev 4.
+  await page.getByRole('button', { name: '返回记录详情' }).first().click()
+  await expect(page.locator('.editor-panel .cm-content')).toContainText('"hello"')
+  await expect(page.locator('.kv-list')).toContainText('#4')
+
+  // Delete -> tombstone; save resurrects it on the tombstone rev.
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await page.getByRole('dialog', { name: '删除记录' }).getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByRole('heading', { name: /task-1/ })).toContainText('墓碑')
+  await expect(page.locator('.tombstone-banner')).toBeVisible()
+  await expect(page.locator('.kv-list')).toContainText('#5')
+  await page.getByRole('button', { name: '恢复为存活记录' }).click()
+  await expect(page.getByRole('heading', { name: /task-1/ })).toContainText('存活')
+  await expect(page.locator('.kv-list')).toContainText('#6')
+})
+
+test('客户端 Token、备份与只读设置', async ({ page }) => {
+  const request = page.request
+  const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
+  await loginViaApi(request)
+  await page.goto('/admin/clients')
+  await expect(mainHeading('客户端与 Token')).toBeVisible()
+
+  await page.getByRole('button', { name: '新建客户端' }).first().click()
+  const createDialog = page.getByRole('dialog', { name: '新建客户端' })
+  await createDialog.getByPlaceholder('例如 页面滚动按钮扩展 / 待办单页应用').fill('E2E 客户端')
+  await createDialog.getByText('单 HTML 应用', { exact: true }).click()
+  await createDialog.getByRole('button', { name: '创建并生成 Token' }).click()
+
+  const tokenDialog = page.getByRole('dialog', { name: '客户端已创建' })
+  await expect(tokenDialog).toBeVisible()
+  const token1 = (await tokenDialog.locator('.token-value').textContent())?.trim() ?? ''
+  expect(token1).toMatch(/^dr_[A-Za-z0-9_-]+$/)
+  await tokenDialog.getByRole('button', { name: '我已保存' }).click()
+  await expect(tokenDialog).toBeHidden()
+
+  const row = page.getByRole('row', { name: /E2E 客户端/ })
+  await expect(row).toBeVisible()
+  await expect(row.getByText('正常', { exact: true })).toBeVisible()
+  await expect(row.getByText('全部集合', { exact: true })).toBeVisible()
+
+  // Rotate issues a new token.
+  await row.getByRole('button', { name: '轮换 Token' }).click()
+  await page.getByRole('dialog', { name: '轮换 Token' }).getByRole('button', { name: '轮换 Token' }).click()
+  const rotateDialog = page.getByRole('dialog', { name: '新的客户端 Token' })
+  await expect(rotateDialog).toBeVisible()
+  const token2 = (await rotateDialog.locator('.token-value').textContent())?.trim() ?? ''
+  expect(token2).toMatch(/^dr_/)
+  expect(token2).not.toBe(token1)
+  await rotateDialog.getByRole('button', { name: '我已保存' }).click()
+
+  // Revoke disables actions and changes the status.
+  await row.getByRole('button', { name: '吊销', exact: true }).click()
+  await page.getByRole('dialog', { name: '吊销客户端' }).getByRole('button', { name: '确认吊销' }).click()
+  await expect(row.getByText('已吊销', { exact: true })).toBeVisible()
+  await expect(row.getByRole('button', { name: '轮换 Token' })).toBeDisabled()
+  await expect(row.getByRole('button', { name: '吊销', exact: true })).toBeDisabled()
+
+  // Old token is rejected by the sync API.
+  const denied = await request.get('/api/v1/meta', { headers: { Authorization: `Bearer ${token1}` } })
+  expect(denied.status()).toBe(401)
+
+  // Backups.
+  await page.goto('/admin/backups')
+  await expect(mainHeading('备份')).toBeVisible()
+  await page.getByRole('button', { name: '立即备份' }).first().click()
+  await expect(page.getByText(/备份已创建/)).toBeVisible()
+  const backupRow = page.locator('.el-table__body tbody tr').first()
+  await expect(backupRow).toContainText('dataroost-')
+  const href = await backupRow.locator('a.download-link').getAttribute('href')
+  expect(href).toMatch(/^\/api\/admin\/backups\/dataroost-/)
+  const download = await request.get(href as string)
+  expect(download.status()).toBe(200)
+  expect(download.headers()['content-type']).toContain('application/octet-stream')
+  const body = await download.body()
+  expect(body.subarray(0, 15).toString('utf8')).toBe('SQLite format 3')
+
+  // Settings (read-only).
+  await page.goto('/admin/settings')
+  await expect(mainHeading('设置（只读）')).toBeVisible()
+  await expect(page.getByText('网络与安全')).toBeVisible()
+  await expect(page.getByText('请求与数据限制')).toBeVisible()
+  await expect(page.getByText('limits.max_payload_bytes')).toBeVisible()
+  await expect(page.getByText('retention.tombstone_retention_days')).toBeVisible()
+})
+
+test('单 HTML 托管示例：首次接入、离线编辑、冲突副本与恢复同步', async ({ page, context }) => {
+  const request = page.request
+  const csrf = await loginViaApi(request)
+  const created = await request.post('/api/admin/clients', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: { name: 'demo-e2e', kind: 'app', collections: null },
+  })
+  expect(created.status()).toBe(201)
+  const { token } = (await created.json()) as { token: string }
+
+  await page.goto('/apps/todo/')
+  await expect(page.getByRole('heading', { name: 'Roost Todo' })).toBeVisible()
+  await page.locator('#token-input').fill(token)
+  await page.getByRole('button', { name: '保存并连接' }).click()
+  await expect(page.locator('#app-panel')).toBeVisible()
+  await expect(page.locator('#board-title')).toHaveValue('我的待办')
+
+  // Add a task online; it should sync automatically.
+  await page.locator('#new-task').fill('第一项')
+  await page.locator('#add-form button[type="submit"]').click()
+  await expect(page.locator('#task-list')).toContainText('第一项')
+  await expect.poll(async () => await page.locator('#meta-line').textContent()).toContain('待推送 0')
+  await expect.poll(async () => await page.locator('#meta-line').textContent()).toContain('游标 seq ')
+
+  const headers = { Authorization: `Bearer ${token}` }
+  const snapshot = async () => {
+    const response = await request.get('/api/v1/collections/demo.todo/changes?since=0', { headers })
+    expect(response.status()).toBe(200)
+    const data = (await response.json()) as {
+      records: Array<{ id: string; payload: { tasks?: Array<{ text: string }> }; rev: number }>
+    }
+    return data.records
+  }
+  let records = await snapshot()
+  expect(records.find((r) => r.id === 'board')?.payload.tasks?.map((t) => t.text)).toEqual(['第一项'])
+
+  // Go offline, add a task (pending in outbox), while another client updates the board.
+  await context.setOffline(true)
+  await page.locator('#new-task').fill('离线任务')
+  await page.locator('#add-form button[type="submit"]').click()
+  await expect(page.locator('#task-list')).toContainText('离线任务')
+  await expect.poll(async () => await page.locator('#meta-line').textContent()).toContain('待推送 1')
+
+  const remoteUpdate = await request.post('/api/v1/batch', {
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    data: {
+      mutations: [
+        {
+          mutation_id: 'e2e-demo-remote-0001',
+          collection: 'demo.todo',
+          id: 'board',
+          op: 'put',
+          base_rev: 1,
+          payload: {
+            title: '远程标题',
+            tasks: [
+              {
+                id: 'task-remote',
+                text: '远程任务',
+                done: false,
+                createdAt: '2026-12-25T08:00:00.000Z',
+              },
+            ],
+          },
+        },
+      ],
+    },
+  })
+  expect(remoteUpdate.status()).toBe(200)
+  const remoteResults = (await remoteUpdate.json()) as { results: Array<{ status: string }> }
+  expect(remoteResults.results[0].status).toBe('applied')
+
+  // Back online and sync: doc conflict -> conflict copy upload + server value adopted.
+  await context.setOffline(false)
+  await page.getByRole('button', { name: '立即同步' }).click()
+  await expect(page.locator('#conflict-panel')).toBeVisible()
+  await expect(page.locator('#conflict-list')).toContainText('~conflict~')
+  await expect(page.locator('#task-list')).toContainText('远程任务')
+  await expect(page.locator('#task-list')).not.toContainText('离线任务')
+  await expect.poll(async () => await page.locator('#meta-line').textContent()).toContain('待推送 0')
+
+  records = await snapshot()
+  const board = records.find((r) => r.id === 'board')
+  expect(board?.payload.tasks?.map((t) => t.text)).toEqual(['远程任务'])
+  const copy = records.find((r) => r.id.includes('~conflict~'))
+  expect(copy?.payload.tasks?.map((t) => t.text)).toEqual(['第一项', '离线任务'])
+
+  // Reload keeps the token and synced state (IndexedDB persistence).
+  await page.reload()
+  await expect(page.locator('#app-panel')).toBeVisible()
+  await expect(page.locator('#task-list')).toContainText('远程任务')
+  await expect(page.locator('#meta-line')).toContainText('待推送 0')
+
+  // Invalid token shows a clear error.
+  await page.getByRole('button', { name: '更换 Token' }).click()
+  await page.locator('#token-input').fill('dr_invalid-token')
+  await page.getByRole('button', { name: '保存并连接' }).click()
+  await expect(page.locator('#setup-alert')).toContainText('Token 无效或已吊销')
+})
