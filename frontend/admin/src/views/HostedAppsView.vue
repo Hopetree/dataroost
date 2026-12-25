@@ -276,17 +276,22 @@
               />
             </div>
             <div class="meta-field">
-              <label for="meta-accent">
+              <label>
                 强调色 <span class="field-key">accent</span>
               </label>
               <div class="accent-row">
-                <span class="accent-swatch" :style="{ background: accentSwatch }" aria-hidden="true" />
-                <el-input
-                  id="meta-accent"
-                  v-model="metaForm.accent"
-                  maxlength="7"
-                  placeholder="#2f5bea（留空自动配色）"
+                <el-color-picker
+                  v-model="accentPickerValue"
+                  :predefine="HOSTED_APP_ACCENT_PALETTE"
+                  color-format="hex"
+                  aria-label="强调色"
                 />
+                <span class="accent-value mono" :class="{ 'is-auto': !metaForm.accent }">
+                  {{ metaForm.accent || '自动配色' }}
+                </span>
+                <el-button v-if="metaForm.accent" size="small" text @click="metaForm.accent = ''">
+                  恢复自动
+                </el-button>
               </div>
               <div v-if="accentError" class="field-error">{{ accentError }}</div>
             </div>
@@ -369,7 +374,11 @@ import { errorMessage } from '@/api/http'
 import type { HostedAppInfo, HostedAppMetadata } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatDateTime } from '@/utils/format'
-import { hostedAppAccent, hostedAppInitial } from '@/utils/hostedApps'
+import {
+  HOSTED_APP_ACCENT_PALETTE,
+  hostedAppAccent,
+  hostedAppInitial,
+} from '@/utils/hostedApps'
 
 interface CategoryOption {
   value: string
@@ -574,11 +583,22 @@ const accentError = computed(() => {
   const value = metaForm.accent.trim()
   return value && !ACCENT_RE.test(value) ? '强调色必须是 #RRGGBB 格式' : ''
 })
-const accentSwatch = computed(() => {
-  const value = metaForm.accent.trim()
-  return ACCENT_RE.test(value)
-    ? value
-    : 'repeating-conic-gradient(var(--dr-border) 0% 25%, transparent 0% 50%) 50% / 10px 10px'
+
+function normalizeAccentInput(value: string): string {
+  const trimmed = value.trim()
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase()
+  const short = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(trimmed)
+  if (short) {
+    return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase()
+  }
+  return trimmed
+}
+
+const accentPickerValue = computed<string | null>({
+  get: () => metaForm.accent || null,
+  set: (value) => {
+    metaForm.accent = value ? normalizeAccentInput(String(value)) : ''
+  },
 })
 const metadataObject = computed<HostedAppMetadata>(() => {
   const obj: HostedAppMetadata = {}
@@ -1086,18 +1106,17 @@ async function saveMetadata(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 32px;
+  flex-wrap: wrap;
 }
 
-.accent-row :deep(.el-input) {
-  flex: 1;
+.accent-value {
+  color: var(--dr-text-secondary);
+  font-size: 11.5px;
 }
 
-.accent-swatch {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--dr-border);
-  border-radius: 8px;
+.accent-value.is-auto {
+  color: var(--dr-text-muted);
 }
 
 .switch-row {

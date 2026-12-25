@@ -1,6 +1,15 @@
 import type { HostedAppInfo } from '@/api/types'
 
-const ACCENTS = ['#2f5bea', '#0f9f6e', '#d97706', '#7c3aed', '#db2777', '#0891b2', '#4f46e5', '#059669']
+export const HOSTED_APP_ACCENT_PALETTE = [
+  '#2f5bea',
+  '#0f9f6e',
+  '#d97706',
+  '#7c3aed',
+  '#db2777',
+  '#0891b2',
+  '#4f46e5',
+  '#059669',
+]
 const ACCENT_RE = /^#[0-9a-f]{6}$/i
 
 export function hostedAppAccent(app: Pick<HostedAppInfo, 'name' | 'accent'>): string {
@@ -9,7 +18,10 @@ export function hostedAppAccent(app: Pick<HostedAppInfo, 'name' | 'accent'>): st
   for (const char of app.name) {
     hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0
   }
-  return ACCENTS[hash % ACCENTS.length] ?? ACCENTS[0]
+  return (
+    HOSTED_APP_ACCENT_PALETTE[hash % HOSTED_APP_ACCENT_PALETTE.length] ??
+    HOSTED_APP_ACCENT_PALETTE[0]
+  )
 }
 
 export function hostedAppInitial(app: Pick<HostedAppInfo, 'title' | 'name'>): string {

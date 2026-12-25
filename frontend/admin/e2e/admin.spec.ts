@@ -154,7 +154,11 @@ test('托管应用元数据生成器：表单、预览与下载 app.json', async
   await dialog.getByPlaceholder('例如 NEW / 示例').fill('NEW')
   await dialog.getByPlaceholder('用逗号分隔，例如：待办, 离线同步, 工具').fill('待办, 离线同步, 待办')
   await dialog.getByPlaceholder('例如 🏯 或单个字符').fill('🧪')
-  await dialog.getByPlaceholder('#2f5bea（留空自动配色）').fill('#123456')
+  await dialog.locator('.el-color-picker__trigger').click()
+  const colorPanel = page.locator('.el-color-picker__panel')
+  await colorPanel.getByRole('button', { name: '选择 #7c3aed 作为颜色' }).click()
+  await colorPanel.getByRole('button', { name: '确定' }).click()
+  await expect(dialog.locator('.accent-value')).toHaveText('#7c3aed')
   await dialog.locator('.el-input-number input').fill('5')
   await dialog.locator('.el-input-number input').blur()
   await dialog.locator('.el-switch').click()
@@ -163,7 +167,7 @@ test('托管应用元数据生成器：表单、预览与下载 app.json', async
   await expect(dialog.locator('.tag-preview')).toContainText('#待办')
   await expect(dialog.locator('.tag-preview')).toContainText('#离线同步')
   await expect(dialog.locator('.preview-code')).toContainText('"title": "测试应用"')
-  await expect(dialog.locator('.preview-code')).toContainText('"accent": "#123456"')
+  await expect(dialog.locator('.preview-code')).toContainText('"accent": "#7c3aed"')
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -179,7 +183,7 @@ test('托管应用元数据生成器：表单、预览与下载 app.json', async
     category: '工具',
     tags: ['待办', '离线同步'],
     icon: '🧪',
-    accent: '#123456',
+    accent: '#7c3aed',
     badge: 'NEW',
     featured: true,
     order: 5,
