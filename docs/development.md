@@ -35,7 +35,7 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 
 # 管理台
 cd frontend/admin
-pnpm run dev        # http://localhost:5173/admin/，/api 代理到 http://127.0.0.1:8787
+pnpm run dev        # http://localhost:5173/admin/，/api 代理到 http://127.0.0.1:8654
 pnpm run typecheck
 pnpm test           # Vitest
 pnpm run build      # 输出到 server/dataroost/web/admin

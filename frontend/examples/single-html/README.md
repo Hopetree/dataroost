@@ -4,7 +4,7 @@
 
 ## 运行
 
-1. 启动 dataroost 服务（默认 `http://127.0.0.1:8787`）。
+1. 启动 dataroost 服务（默认 `http://127.0.0.1:8654`）。
 2. 将本目录的 `index.html` 复制到数据目录的 `apps/todo/` 下：
 
    ```bash
@@ -13,7 +13,7 @@
    ```
 
 3. 在管理台「客户端与 Token」创建一个应用 Token（允许集合 `demo.todo` 或全部集合）。
-4. 打开 `http://127.0.0.1:8787/apps/todo/`，粘贴 Token 并保存。
+4. 打开 `http://127.0.0.1:8654/apps/todo/`，粘贴 Token 并保存。
 
 ## 功能
 

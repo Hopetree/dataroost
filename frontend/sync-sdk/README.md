@@ -82,7 +82,7 @@ const store = await Dataroost.createSyncedStorage({
   collection: 'ext.page-scroll.settings',
   storage: Dataroost.adapters.chromeStorage({ name: 'page-scroll' }),
   initial: { theme: 'auto' }, // 仅本地集合为空且未初始化时写入
-  baseUrl: 'http://127.0.0.1:8787',
+  baseUrl: 'http://127.0.0.1:8654',
   token: 'dr_xxx',
 })
 

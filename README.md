@@ -75,11 +75,11 @@ python3.12 -B -m dataroost init
 # 3) 检查配置、目录、数据库、管理员与源码导入白名单
 python3.12 -B -m dataroost check
 
-# 4) 启动服务（默认 http://127.0.0.1:8787）
+# 4) 启动服务（默认 http://127.0.0.1:8654）
 python3.12 -B -m dataroost serve
 ```
 
-浏览器打开 `http://127.0.0.1:8787/admin/` 登录管理台。首次启动会在数据目录下创建：
+浏览器打开 `http://127.0.0.1:8654/admin/` 登录管理台。首次启动会在数据目录下创建：
 
 ```text
 ~/.local/share/dataroost/
@@ -115,7 +115,7 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 ```toml
 [server]
 host = "127.0.0.1"
-port = 8787
+port = 8654
 allowed_hosts = ["127.0.0.1", "localhost"]
 # cors_allowed_origins = []          # 仅同步 API 的外部来源白名单；默认关闭；管理 API 永不跨域
 # tls_certfile = "/path/cert.pem"    # 可选，同时配置证书与私钥后启用 HTTPS
@@ -173,7 +173,7 @@ admin_session_ttl_hours = 24
 
 ```js
 const client = await Dataroost.createClient({
-  baseUrl: '', // 同源默认；跨域时填写 http://127.0.0.1:8787 并配置 cors_allowed_origins
+  baseUrl: '', // 同源默认；跨域时填写 http://127.0.0.1:8654 并配置 cors_allowed_origins
   token: 'dr_xxx',
   storage: Dataroost.adapters.indexedDB({ name: 'todo-app' }),
   collections: { 'todo.tasks': 'doc' },
@@ -198,7 +198,7 @@ const store = await Dataroost.createSyncedStorage({
   collection: 'ext.page-scroll.settings',
   storage: Dataroost.adapters.chromeStorage({ name: 'page-scroll' }),
   initial: { theme: 'auto' }, // 仅本地集合为空且未初始化时应用
-  baseUrl: 'http://127.0.0.1:8787',
+  baseUrl: 'http://127.0.0.1:8654',
   token: 'dr_xxx',
 })
 
@@ -227,7 +227,7 @@ console.log(await store.getItem('theme'), await store.keys())
 import { createClient, createExtensionSync, adapters } from './vendor/dataroost-sync.esm.js'
 
 const client = await createClient({
-  baseUrl: 'http://127.0.0.1:8787',
+  baseUrl: 'http://127.0.0.1:8654',
   token,
   storage: adapters.chromeStorage({ name: 'my-extension' }),
   collections: { 'ext.my.settings': 'kv' },
@@ -252,10 +252,10 @@ controller.start()
   ```bash
   mkdir -p ~/.local/share/dataroost/apps/todo
   cp frontend/examples/single-html/index.html ~/.local/share/dataroost/apps/todo/index.html
-  # 打开 http://127.0.0.1:8787/apps/todo/ ，粘贴管理台创建的 Token
+  # 打开 http://127.0.0.1:8654/apps/todo/ ，粘贴管理台创建的 Token
   ```
 
-- **浏览器扩展示例**：`frontend/examples/extension/`（MV3 Service Worker + 选项页）。构建前端后运行 `./scripts/build_frontend.sh` 会更新 `vendor/dataroost-sync.esm.js`；在 Chromium 系浏览器“加载已解压的扩展程序”选择该目录。`manifest.json` 只申请 `http://127.0.0.1:8787/*` 主机权限与 `storage` / `alarms` 权限。
+- **浏览器扩展示例**：`frontend/examples/extension/`（MV3 Service Worker + 选项页）。构建前端后运行 `./scripts/build_frontend.sh` 会更新 `vendor/dataroost-sync.esm.js`；在 Chromium 系浏览器“加载已解压的扩展程序”选择该目录。`manifest.json` 只申请 `http://127.0.0.1:8654/*` 主机权限与 `storage` / `alarms` 权限。
 - `/apps/` 下的页面与管理员同源，**必须视为可信自有代码**，不要在 `apps/` 放置不可信的第三方 HTML。每个扩展/应用使用独立 Token 并按需限制集合白名单。
 
 ## 运行环境二进制门禁

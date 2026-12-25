@@ -4,7 +4,7 @@
 
 [server]
 host = "127.0.0.1"
-port = 8787
+port = 8654
 allowed_hosts = ["127.0.0.1", "localhost"]
 # cors_allowed_origins = []          # External origins allowed to call /api/v1/* only; never the admin API. "*" is rejected.
 # tls_certfile = "/path/cert.pem"    # Optional; enable HTTPS when both cert and key are provided.

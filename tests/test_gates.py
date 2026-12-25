@@ -34,7 +34,7 @@ def test_clean_release_tree_passes(tmp_path):
     _write(root, "app.js", 'const docUrl = "https://vuejs.org/error-reference/"; console.log("ok")\n')
     _write(root, "style.css", "body { color: #111; font-family: system-ui, sans-serif; }\n")
     _write(root, "icon.svg", '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>')
-    _write(root, "config.toml", "[server]\nport = 8787\n")
+    _write(root, "config.toml", "[server]\nport = 8654\n")
     _write(root, "README.md", "# dataroost\n")
     _write(root, "LICENSE.txt", "MIT\n")
     _write(root, "schema.sql", "CREATE TABLE t (id INTEGER);\n")

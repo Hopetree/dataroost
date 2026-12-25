@@ -333,7 +333,7 @@ def test_cors_disabled_by_default_and_scoped_to_sync_api(make_env):
 def test_trusted_host_validation(env):
     bad = env.client.get("/api/v1/health", headers={"Host": "evil.example"})
     assert bad.status_code == 400
-    good = env.client.get("/api/v1/health", headers={"Host": "localhost:8787"})
+    good = env.client.get("/api/v1/health", headers={"Host": "localhost:8654"})
     assert good.status_code == 200
 
 

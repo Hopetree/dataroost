@@ -40,7 +40,7 @@ python3.12 -B -m dataroost init
 # 3) 自检
 python3.12 -B -m dataroost check
 
-# 4) 启动（默认 127.0.0.1:8787）
+# 4) 启动（默认 127.0.0.1:8654）
 python3.12 -B -m dataroost serve
 ```
 
@@ -49,7 +49,7 @@ python3.12 -B -m dataroost serve
   - 数据目录：`$XDG_DATA_HOME/dataroost` 或 `~/.local/share/dataroost`（SQLite `dataroost.db`、`backups/`、`apps/`、`logs/`），权限 `0700`。
   - 配置文件：`$XDG_CONFIG_HOME/dataroost/config.toml` 或 `~/.config/dataroost/config.toml`（默认不存在时使用内置默认值）。
   - 数据库与备份文件权限 `0600`。
-- 打开 `http://127.0.0.1:8787/admin/`，使用 `init` 设置的管理员密码登录。
+- 打开 `http://127.0.0.1:8654/admin/`，使用 `init` 设置的管理员密码登录。
 - 忘记密码：`python3.12 -B -m dataroost init --reset-password`（会使全部管理会话失效）。
 
 ### 自动化/脚本场景
@@ -78,7 +78,7 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
 3. `python3.12 -B -m dataroost init` → `python3.12 -B -m dataroost check`（预期退出码 0）。
 4. `python3.12 -B -m dataroost serve`，在 UOS 浏览器中完成：
    - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建/轮换/吊销 Token、创建/下载备份；
-   - 把 `examples/single-html` 的 `index.html`（仓库内提供）放到 `~/.local/share/dataroost/apps/todo/index.html`，访问 `http://127.0.0.1:8787/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
+   - 把 `examples/single-html` 的 `index.html`（仓库内提供）放到 `~/.local/share/dataroost/apps/todo/index.html`，访问 `http://127.0.0.1:8654/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
    - 如目标浏览器支持 MV3 扩展，加载扩展示例并验证 `chromeStorage` 适配器同步（见 §9）。
 5. 验收后检查：发布目录中**没有新增 `.pyc`**、没有 `__pycache__`、没有非白名单文件（可再次运行 `python3.12 -B tools/scan_release.py --root .`；若存在本地新增文件请先移出）。
 6. 留存 `runtime-gate-report.txt` 与 `dataroost check` 输出。
@@ -133,7 +133,7 @@ python3.12 -B -m dataroost check
 ```toml
 [server]
 host = "0.0.0.0"
-port = 8787
+port = 8654
 allowed_hosts = ["127.0.0.1", "localhost", "192.168.1.50", "dataroost.lan"]
 tls_certfile = "/home/user/.config/dataroost/tls/cert.pem"
 tls_keyfile = "/home/user/.config/dataroost/tls/key.pem"
@@ -210,13 +210,13 @@ python3.12 -B -m dataroost serve
 
 - 管理台「客户端与 Token」为每个扩展/应用创建独立 Token，建议按需设置集合白名单。
 - **单 HTML 应用**：
-  - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8787/apps/<name>/` 访问；
+  - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8654/apps/<name>/` 访问；
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
   - 示例：`examples/single-html/index.html`（Roost Todo）复制为 `apps/todo/index.html`。
 - **自有浏览器扩展**：
   - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/extension/`，构建脚本会复制到 `vendor/`）；
   - 使用 `adapters.chromeStorage` + `createSyncedStorage`（KV 门面）+ `createExtensionSync`；
-  - `host_permissions` 只申请实际 dataroost 地址（默认 `http://127.0.0.1:8787/*`），不申请无关站点权限；
+  - `host_permissions` 只申请实际 dataroost 地址（默认 `http://127.0.0.1:8654/*`），不申请无关站点权限；
   - Token 由用户在扩展选项页填写并保存在 `chrome.storage.local`；
   - 首次接入如本地与服务器都有数据，选项页必须让用户显式选择「合并」或「以服务器为准」，不静默覆盖。
 - **第三方扩展**：浏览器安全模型不允许读取其它扩展的 `chrome.storage`；请使用扩展自带导出/导入，或将数据整理为集合后经 SDK/API 导入。本项目不假设能自动接管第三方扩展存储。

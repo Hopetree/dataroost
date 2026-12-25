@@ -57,7 +57,7 @@
         show-icon
         title="无法连接 dataroost 服务"
       >
-        <p class="alert-text">请确认服务已启动，并且通过当前地址访问（默认 http://127.0.0.1:8787/admin/）。</p>
+        <p class="alert-text">请确认服务已启动，并且通过当前地址访问（默认 http://127.0.0.1:8654/admin/）。</p>
         <el-button size="small" :loading="checking" @click="retryBootstrap">重试</el-button>
       </el-alert>
 

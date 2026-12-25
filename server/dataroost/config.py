@@ -15,7 +15,7 @@ from typing import Any
 
 APP_NAME = "dataroost"
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8787
+DEFAULT_PORT = 8654
 
 
 class ConfigError(ValueError):

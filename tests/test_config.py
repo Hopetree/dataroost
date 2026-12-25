@@ -26,7 +26,7 @@ def test_missing_default_config_falls_back_to_defaults(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "missing"))
     config = load_config()
     assert config.config_file_exists is False
-    assert config.server.port == 8787
+    assert config.server.port == 8654
     assert config.paths.data_dir.name == "dataroost"
 
 
@@ -118,4 +118,4 @@ def test_example_config_is_valid():
     repo_root = Path(__file__).resolve().parents[1]
     config = load_config(repo_root / "config.example.toml")
     assert config.config_file_exists
-    assert config.server.port == 8787
+    assert config.server.port == 8654

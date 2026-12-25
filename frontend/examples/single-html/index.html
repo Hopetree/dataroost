@@ -827,7 +827,7 @@
               showSetupError('Token 无效或已吊销，请重新输入。')
               localStorage.removeItem(TOKEN_KEY)
             } else if (error && error.code === 'network_error') {
-              showSetupError('无法连接本地 dataroost 服务，请确认服务已启动（默认 http://127.0.0.1:8787）。')
+              showSetupError('无法连接本地 dataroost 服务，请确认服务已启动（默认 http://127.0.0.1:8654）。')
             } else {
               showSetupError('连接失败：' + (error && error.message ? error.message : String(error)))
             }

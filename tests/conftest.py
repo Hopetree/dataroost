@@ -20,7 +20,7 @@ from dataroost.domain.admin import set_admin_password
 from dataroost.storage.db import Database, ensure_data_dirs, init_database
 
 ADMIN_PASSWORD = "admin-password-123"
-BASE_URL = "http://127.0.0.1:8787"
+BASE_URL = "http://127.0.0.1:8654"
 _counter = itertools.count()
 
 

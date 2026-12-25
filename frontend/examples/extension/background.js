@@ -9,7 +9,7 @@ const ALARM_NAME = 'dataroost-example-sync'
 const CONFIG_KEY = 'dataroost:example:config'
 const STATUS_KEY = 'dataroost:example:status'
 const DEFAULT_CONFIG = {
-  baseUrl: 'http://127.0.0.1:8787',
+  baseUrl: 'http://127.0.0.1:8654',
   token: '',
   collection: 'ext.example.settings',
 }

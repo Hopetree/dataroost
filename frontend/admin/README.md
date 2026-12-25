@@ -6,7 +6,7 @@ dataroost 管理台（Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Rou
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm run dev        # http://localhost:5173/admin/，/api 代理到 http://127.0.0.1:8787
+pnpm run dev        # http://localhost:5173/admin/，/api 代理到 http://127.0.0.1:8654
 pnpm run typecheck  # vue-tsc --noEmit
 pnpm test           # Vitest + jsdom 单元测试
 pnpm run build      # 类型检查并构建到 ../../server/dataroost/web/admin/
