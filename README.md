@@ -185,8 +185,8 @@ allowed_hosts = ["127.0.0.1", "localhost"]
 # tls_keyfile = "/path/key.pem"
 
 [limits]
-max_payload_bytes = 262144          # 单条 payload 规范化后上限（256 KiB）
-max_request_bytes = 2097152         # 单请求体上限（2 MiB）
+max_payload_bytes = 524288          # 单条 payload 规范化后上限（512 KiB）
+max_request_bytes = 4194304         # 单请求体上限（4 MiB）
 max_batch_items = 100
 pull_page_size = 500
 pull_page_size_max = 1000

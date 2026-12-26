@@ -30,7 +30,8 @@ def test_meta_requires_auth_and_hides_internals(env):
     assert data["protocol_version"] == 1
     assert data["server_version"]
     assert data["head"] == 0
-    assert data["limits"]["max_payload_bytes"] == 262144
+    assert data["limits"]["max_payload_bytes"] == 524288
+    assert data["limits"]["max_request_bytes"] == 4194304
     assert "data_dir" not in str(data)
     assert token not in str(data)
 

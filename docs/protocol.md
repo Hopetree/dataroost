@@ -15,7 +15,7 @@
   - 拒绝 `NaN`、`Infinity`、`-Infinity`；
   - 拒绝非法 Unicode 代理项；
   - 嵌套深度上限 `limits.json_max_depth`（默认 64，容器从第 1 层开始计数）；
-  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 2 MiB）立即返回 HTTP 413，不把整个超限请求读入内存。JSON 端点要求 `Content-Type: application/json`（否则 415）。
+  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存。JSON 端点要求 `Content-Type: application/json`（否则 415）。
 - 除 `/api/v1/health` 与 `/api/admin/login` 外均需对应认证。错误统一格式：
 
 ```json
@@ -62,7 +62,7 @@
 - **集合名**：`^[a-z0-9][a-z0-9._-]{0,63}$`，固定小写，模式 `kv` 或 `doc` 创建后不可修改。
 - **记录 ID**：字符串，UTF-8 编码 1–200 字节，不含 `/`，不含 Unicode 控制字符（C0/C1），区分大小写。
 - **`mutation_id`**：8–64 个字符，字符集 `[A-Za-z0-9._:-]`。同一客户端内唯一，重试保持不变；管理台写操作的幂等命名空间为 `admin`。
-- **`payload`**：任意合法 JSON 值（对象、数组、字符串、数字、布尔、`null`）。服务端以规范化 JSON 文本持久化：`sort_keys=True`、`ensure_ascii=False`、紧凑分隔符、拒绝 NaN/Infinity。`op=put` 必须携带 `payload` 键（值可以是 `null`）；`op=delete` 不允许出现 `payload` 键。规范化后 UTF-8 字节数上限 `limits.max_payload_bytes`（默认 262144）。服务端不校验业务 schema。
+- **`payload`**：任意合法 JSON 值（对象、数组、字符串、数字、布尔、`null`）。服务端以规范化 JSON 文本持久化：`sort_keys=True`、`ensure_ascii=False`、紧凑分隔符、拒绝 NaN/Infinity。`op=put` 必须携带 `payload` 键（值可以是 `null`）；`op=delete` 不允许出现 `payload` 键。规范化后 UTF-8 字节数上限 `limits.max_payload_bytes`（默认 524288，512 KiB）。服务端不校验业务 schema。
 - **`base_rev`**：非负整数。
 - **未知字段**：请求体中的未知字段被忽略（向前兼容）；管理端集合 PATCH 除外（明确拒绝未知字段）。
 - `payload` 为 JSON `null` 的存活记录与墓碑是不同状态：前者存储文本 `"null"` 且 `deleted=false`，后者存储 SQL `NULL` 且 `deleted=true`，对外均表现为 `payload: null`。
@@ -117,8 +117,8 @@ Bearer 鉴权。
   "head": 42,
   "tombstone_watermark": 0,
   "limits": {
-    "max_payload_bytes": 262144,
-    "max_request_bytes": 2097152,
+    "max_payload_bytes": 524288,
+    "max_request_bytes": 4194304,
     "max_batch_items": 100,
     "pull_page_size": 500,
     "pull_page_size_max": 1000,

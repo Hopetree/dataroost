@@ -14,8 +14,8 @@ allowed_hosts = ["127.0.0.1", "localhost"]
 # data_dir = "~/.local/share/dataroost"   # Defaults to $XDG_DATA_HOME/dataroost or ~/.local/share/dataroost
 
 [limits]
-max_payload_bytes = 262144        # 256 KiB (canonical UTF-8 JSON)
-max_request_bytes = 2097152       # 2 MiB
+max_payload_bytes = 524288        # 512 KiB (canonical UTF-8 JSON)
+max_request_bytes = 4194304       # 4 MiB
 max_batch_items = 100
 pull_page_size = 500
 pull_page_size_max = 1000

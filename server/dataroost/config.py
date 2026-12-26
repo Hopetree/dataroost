@@ -77,8 +77,8 @@ class PathsConfig:
 
 @dataclass(frozen=True)
 class LimitsConfig:
-    max_payload_bytes: int = 262144
-    max_request_bytes: int = 2097152
+    max_payload_bytes: int = 524288
+    max_request_bytes: int = 4194304
     max_batch_items: int = 100
     pull_page_size: int = 500
     pull_page_size_max: int = 1000

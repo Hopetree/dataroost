@@ -330,7 +330,7 @@ await store.initialize({ strategy: 'merge' }) // 或 'server-wins'
 | `strategy_required` | 两侧都有数据；按第 5 节让用户选择策略后重试 |
 | `network_error` / `Failed to fetch` | 服务未启动、`baseUrl`/端口错误，或 `manifest.json` 的 `host_permissions` 未包含该来源 |
 | `protocol_mismatch` | SDK 与服务端协议版本不兼容；升级插件内置的 SDK 文件 |
-| `payload_too_large` / `invalid_payload` | 单条 payload 超过限制（默认 256 KiB）或不是合法 JSON；精简/拆分数据 |
+| `payload_too_large` / `invalid_payload` | 单条 payload 超过限制（默认 512 KiB）或不是合法 JSON；精简/拆分数据 |
 | alarm 不触发 | 缺少 `alarms` 权限、Service Worker 启动报错，或周期低于内核允许的最小值；在 `chrome://extensions` 查看 Service Worker 控制台 |
 | 保存后页面仍显示旧状态 | 确认后台写入状态后更新了 `chrome.storage.local` 并通知页面刷新（`storage.onChanged` 或消息响应） |
 

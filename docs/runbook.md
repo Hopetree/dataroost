@@ -253,7 +253,7 @@ python3.12 -B -m dataroost serve
 | 管理台写操作 403 | 缺少/错误的 `X-CSRF-Token`（刷新页面重新登录）或会话过期；集合白名单外的同步请求也返回 403（不泄露集合是否存在） |
 | 管理端保存/删除/恢复 409 `rev_mismatch` | 记录已被其他客户端或另一个标签页修改；界面会显示服务器当前版本，加载最新/对比后再提交 |
 | 客户端同步收到 `resync_required` | 墓碑已过保留期被清理或服务端从备份恢复导致游标失效；SDK 会自动全量重同步，本地未推送修改会保留为冲突副本，无需手工干预。检查 `tombstone_retention_days` 是否过短 |
-| 推送结果 `payload_too_large` | 单条 payload 规范化后超过 `max_payload_bytes`（默认 256 KiB）；SDK 会将其标记为失败并停止自动重试，拆分/压缩数据后重新编辑该记录即可替换失败项 |
+| 推送结果 `payload_too_large` | 单条 payload 规范化后超过 `max_payload_bytes`（默认 512 KiB）；SDK 会将其标记为失败并停止自动重试，拆分/压缩数据后重新编辑该记录即可替换失败项 |
 | 客户端 `strategy_required` | 本地与服务器都已有数据；必须在接入 UI 中显式选择 `merge` 或 `server-wins` |
 | 同步 API 返回 401 且提示“访问令牌已过期” | 客户端 Token 已超过 `expires_at`；在管理台「客户端」点击「有效期」延长或改为永不过期，或吊销后删除并新建客户端 |
 | 管理台 409 `client_expired` / `client_not_revoked` | 过期客户端不能轮换 Token，需先修改有效期；未吊销客户端不能删除，请先吊销再删除 |

@@ -246,7 +246,7 @@ def test_bad_mutation_shapes_do_not_break_batch(make_env):
 
 def test_payload_limits_and_strict_json(make_env):
     env, token = _setup(make_env, "doc")
-    big = {"data": "x" * 300000}
+    big = {"data": "x" * 600000}
     too_big = env.batch(token, [mutation("m-00000001", payload=big)])[0]
     assert too_big["status"] == "error"
     assert too_big["error"]["code"] == "payload_too_large"

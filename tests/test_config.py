@@ -120,7 +120,8 @@ def test_with_overrides_and_public_config(tmp_path):
     overridden = with_overrides(config, data_dir=tmp_path / "d")
     assert overridden.paths.data_dir == tmp_path / "d"
     public = public_config(overridden)
-    assert public["limits"]["max_payload_bytes"] == 262144
+    assert public["limits"]["max_payload_bytes"] == 524288
+    assert public["limits"]["max_request_bytes"] == 4194304
     assert public["retention"]["backup_keep"] == 14
     assert public["server"]["tls_enabled"] is False
     assert public["branding"] == {"name": "DataRoost", "description": "本地数据中枢"}
