@@ -29,6 +29,7 @@ from .storage.db import (
     Database,
     DatabaseError,
     SchemaError,
+    compact_database,
     ensure_data_dirs,
     init_database,
     inspect_database,
@@ -85,6 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_restore.add_argument("backup", metavar="BACKUP_DB", help="备份文件路径")
     p_restore.add_argument("--yes", action="store_true", help="跳过交互确认")
     _add_data_options(p_restore, suppress=True)
+
+    p_vacuum = sub.add_parser(
+        "vacuum", help="压缩数据库文件（VACUUM），回收已删除数据占用的空闲页；需先停止服务"
+    )
+    _add_data_options(p_vacuum, suppress=True)
 
     p_check = sub.add_parser("check", help="检查配置、数据目录、数据库、管理员与源码导入白名单")
     _add_data_options(p_check, suppress=True)
@@ -275,6 +281,42 @@ def _cmd_restore(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _format_bytes(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    value = float(size)
+    units = ("KiB", "MiB", "GiB", "TiB")
+    index = 0
+    value /= 1024
+    while value >= 1024 and index < len(units) - 1:
+        value /= 1024
+        index += 1
+    digits = 0 if value >= 100 else 1 if value >= 10 else 2
+    return f"{value:.{digits}f} {units[index]}"
+
+
+def _cmd_vacuum(args: argparse.Namespace) -> int:
+    config = _resolve_config(args)
+    if not config.paths.database_path.exists():
+        return _fatal(
+            f"数据库尚未初始化: {config.paths.database_path}\n请先运行: python3.12 -B -m dataroost init",
+            EXIT_NOT_READY,
+        )
+    result = compact_database(config.paths.database_path)
+    print("数据库压缩完成。")
+    print(
+        f"  文件大小: {_format_bytes(result['before_bytes'])} -> "
+        f"{_format_bytes(result['after_bytes'])}"
+    )
+    print(f"  已回收空间: {_format_bytes(result['reclaimed_bytes'])}")
+    print(
+        f"  页数: {result['pages_before']} -> {result['pages_after']} "
+        f"（空闲页 {result['freelist_before']} -> {result['freelist_after']}，页大小 {result['page_size']} B）"
+    )
+    print("请重新启动服务: python3.12 -B -m dataroost serve")
+    return EXIT_OK
+
+
 def _cmd_create_token(args: argparse.Namespace) -> int:
     config = _resolve_config(args)
     paths = config.paths
@@ -393,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_backup(args)
         if args.command == "restore":
             return _cmd_restore(args)
+        if args.command == "vacuum":
+            return _cmd_vacuum(args)
         if args.command == "check":
             return _cmd_check(args)
         if args.command == "create-token":

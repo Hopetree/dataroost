@@ -279,6 +279,57 @@ def get_tombstone_watermark(conn: sqlite3.Connection) -> int:
     return get_meta_int(conn, "tombstone_watermark", 0)
 
 
+def compact_database(db_path: Path) -> dict[str, int]:
+    """Reclaim free pages with ``VACUUM``; requires the service to be stopped."""
+    db_path = Path(db_path)
+    before_bytes = db_path.stat().st_size if db_path.exists() else 0
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=5.0, isolation_level=None, check_same_thread=False)
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"无法打开数据库 {db_path}: {exc}") from exc
+    try:
+        conn.execute("PRAGMA busy_timeout = 5000")
+        conn.execute("PRAGMA foreign_keys = ON")
+        page_size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+        pages_before = int(conn.execute("PRAGMA page_count").fetchone()[0])
+        freelist_before = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
+        conn.execute("VACUUM")
+        pages_after = int(conn.execute("PRAGMA page_count").fetchone()[0])
+        freelist_after = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
+    except sqlite3.Error as exc:
+        if conn.in_transaction:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+        message = str(exc)
+        if "locked" in message.lower() or "busy" in message.lower():
+            raise DatabaseError("数据库正被占用，请先停止 DataRoost 服务后重试") from exc
+        raise DatabaseError(f"压缩数据库失败: {message}") from exc
+    finally:
+        conn.close()
+    chmod_private_file(db_path)
+    for suffix in ("-wal", "-shm"):
+        sidecar = Path(str(db_path) + suffix)
+        if sidecar.exists():
+            chmod_private_file(sidecar)
+    after_bytes = db_path.stat().st_size if db_path.exists() else 0
+    return {
+        "before_bytes": before_bytes,
+        "after_bytes": after_bytes,
+        "reclaimed_bytes": max(before_bytes - after_bytes, 0),
+        "page_size": page_size,
+        "pages_before": pages_before,
+        "pages_after": pages_after,
+        "freelist_before": freelist_before,
+        "freelist_after": freelist_after,
+    }
+
+
 def inspect_database(db_path: Path) -> dict[str, object]:
     """Read-only health inspection used by ``dataroost check``."""
     info: dict[str, object] = {

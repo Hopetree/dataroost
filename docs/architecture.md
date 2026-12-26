@@ -93,6 +93,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - 管理端删除集合会清理该集合的记录、墓碑、版本历史、审计行、关联幂等结果并移除客户端白名单授权；已有历史序号时同时推进 `head` 与 `tombstone_watermark`，强制旧游标客户端全量重同步。
 - 备份使用 `sqlite3.Connection.backup()`（在线备份 API）；`dataroost-*` 常规备份按 `backup_keep` 轮转；`pre-migrate-*`、`pre-restore-*` 安全副本不自动清理（更安全，代价是需人工归档）。恢复前校验完整性、schema 版本与必要表，自动生成 `pre-restore-*`，原子替换并清理 WAL/SHM。
 - 自动备份通过 `meta.last_backup_at` 记录上次成功备份时间，服务启动时补检，24 小时间隔。
+- SQLite 不开启 `auto_vacuum`，删除/清理释放的页留在空闲链表中，数据库文件不会自动缩小；需要回收时停服执行 `dataroost vacuum`（`VACUUM`），该操作重建数据库文件并清除空闲页，不改变 WAL 模式、schema 版本与现有数据。
 
 ## 7. 安全模型
 

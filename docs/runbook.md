@@ -199,6 +199,26 @@ python3.12 -B -m dataroost serve
 - 客户端本地游标可能领先或落后于恢复后的服务端：下次同步若 `since > head`（或 `since < tombstone_watermark`）会收到 `resync_required`，自动走完整重同步流程，不会静默覆盖；本地有未推送修改的记录按合并规则保留为冲突副本。
 - 数据库 schema 版本不一致的备份不能用于恢复（请使用相同版本或按升级流程处理）。
 
+### 6.3 数据库体积与压缩（VACUUM）
+
+- 概览页「数据库大小」统计的是 `dataroost.db` 主文件与 `-wal` 文件的实际磁盘大小；集合列表「数据大小」只统计该集合存活记录与历史版本的规范化 JSON 载荷 UTF-8 字节数，不含 SQLite 页开销、索引、`change_log`、`mutations`、AI 对话、管理会话与数据库元数据，因此集合数据之和通常远小于数据库文件。
+- SQLite 默认不开启 `auto_vacuum`：删除记录、清理过期墓碑/版本历史、删除集合或 AI 对话后，只会把页面标记为空闲，数据库文件不会自动缩小。大量删除后空闲页（`PRAGMA freelist_count`）可能占文件的大部分；常规备份是完整文件副本，也会复制相同大小。
+- 需要回收空间时，停止服务后执行内置 `vacuum` 命令。它执行 SQLite `VACUUM` 重建数据库文件并清除空闲页，保持 WAL 模式、schema 版本与全部现有数据；执行期间独占数据库并需要额外临时磁盘空间，建议先备份：
+
+```bash
+# 1) 停止 DataRoost 服务
+# 2) 建议先创建一份备份
+python3.12 -B -m dataroost backup
+# 3) 压缩数据库（输出压缩前后文件大小、页数与空闲页）
+python3.12 -B -m dataroost vacuum
+# 4) 重新启动服务
+python3.12 -B -m dataroost serve
+```
+
+- systemd 部署：先 `sudo systemctl stop dataroost`，用与部署文档相同的 `$CLI` 执行 `backup` 与 `vacuum`，再 `sudo systemctl start dataroost`。
+- Docker Compose 部署：先 `docker compose stop dataroost`，执行 `docker compose run --rm dataroost vacuum`，再 `docker compose start dataroost`。
+- 不建议在维护任务中无条件自动执行 `VACUUM`（整库重建、锁库与 I/O 成本较高）；在删除大集合或大量对话、或确认空闲页占比很高后手动执行即可。
+
 ## 7. 维护任务与日志
 
 - 维护任务在服务进程内执行：启动时一次，之后每 `retention.maintenance_interval_hours`（默认 24h）一次：
@@ -257,6 +277,7 @@ python3.12 -B -m dataroost serve
 | 客户端 `strategy_required` | 本地与服务器都已有数据；必须在接入 UI 中显式选择 `merge` 或 `server-wins` |
 | 同步 API 返回 401 且提示“访问令牌已过期” | 客户端 Token 已超过 `expires_at`；在管理台「客户端」点击「有效期」延长或改为永不过期，或吊销后删除并新建客户端 |
 | 管理台 409 `client_expired` / `client_not_revoked` | 过期客户端不能轮换 Token，需先修改有效期；未吊销客户端不能删除，请先吊销再删除 |
+| 数据库文件明显大于集合数据 | SQLite 删除后保留空闲页；停服后执行 `python3.12 -B -m dataroost vacuum` 回收空间，说明见 §6.3 |
 | 配置文件报 `branding.name` / `branding.description` 错误 | `name` ≤ 32 字符、`description` ≤ 80 字符，须为非空单行文本且不能包含控制字符 |
 | 首次接入后出现 `~conflict~` 记录 | `doc` 集合两侧都有不同修改时按协议生成冲突副本，属预期行为；核对内容后可在管理台删除不需要的副本 |
 | 管理台 `/admin/` 返回 503 文本提示 | 静态资源未构建（仅开发仓库可能出现）；运行 `./scripts/build_frontend.sh` 后重启或刷新 |

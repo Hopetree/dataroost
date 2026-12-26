@@ -104,7 +104,7 @@ python3.12 -B -m dataroost serve
 └── logs/dataroost.log    # 轮转日志（5 MiB × 5）
 ```
 
-CLI 命令：`init` / `serve` / `backup` / `restore` / `check` / `create-token`（支持 `--expires-in-days N` 设置有效期）/ `version`。全局选项 `--config PATH`、`--data-dir PATH` 可放在子命令前后。
+CLI 命令：`init` / `serve` / `backup` / `restore` / `vacuum`（停服后压缩数据库、回收删除产生的空闲页）/ `check` / `create-token`（支持 `--expires-in-days N` 设置有效期）/ `version`。全局选项 `--config PATH`、`--data-dir PATH` 可放在子命令前后。
 
 ### 方式二：开发环境
 

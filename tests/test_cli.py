@@ -220,6 +220,58 @@ def test_backup_requires_initialized_database(tmp_path, capsys):
     assert "初始化" in capsys.readouterr().err
 
 
+def test_vacuum_compacts_database(tmp_path, monkeypatch, capsys):
+    data_dir = tmp_path / "data"
+    assert _run_init(data_dir, monkeypatch) == 0
+    capsys.readouterr()
+    client, headers = _make_admin_client(data_dir)
+    with client:
+        created = client.post(
+            "/api/admin/collections", json={"name": "tmp.big", "mode": "doc"}, headers=headers
+        )
+        assert created.status_code == 201
+        put = client.put(
+            "/api/admin/collections/tmp.big/records/r1",
+            json={
+                "base_rev": 0,
+                "payload": {"text": "x" * 120_000},
+                "mutation_id": "put-0000-0001",
+            },
+            headers=headers,
+        )
+        assert put.status_code == 200
+        deleted = client.delete("/api/admin/collections/tmp.big", headers=headers)
+        assert deleted.status_code == 200
+
+    db_path = data_dir / "dataroost.db"
+    before_size = db_path.stat().st_size
+    conn = sqlite3.connect(db_path)
+    freelist_before = conn.execute("PRAGMA freelist_count").fetchone()[0]
+    conn.close()
+    assert freelist_before > 0
+
+    assert main(["--data-dir", str(data_dir), "vacuum"]) == 0
+    out = capsys.readouterr().out
+    assert "数据库压缩完成" in out
+    assert "文件大小" in out and "已回收空间" in out and "空闲页" in out
+    assert db_path.stat().st_size < before_size
+    assert (db_path.stat().st_mode & 0o777) == 0o600
+
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert conn.execute("PRAGMA freelist_count").fetchone()[0] == 0
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == latest_schema_version()
+    finally:
+        conn.close()
+    db = Database(db_path)
+    assert is_admin_initialized(db)
+
+    assert main(["--data-dir", str(tmp_path / "empty"), "vacuum"]) == 2
+    assert "初始化" in capsys.readouterr().err
+
+
 def test_create_token_command(tmp_path, monkeypatch, capsys):
     data_dir = tmp_path / "data"
     assert main(["--data-dir", str(data_dir), "create-token", "--name", "x"]) == 2

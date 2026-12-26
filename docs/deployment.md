@@ -107,6 +107,15 @@ sudo -u dataroost env PYTHONPATH=/opt/dataroost /usr/bin/python3.12 -B -m dataro
 sudo systemctl start dataroost
 ```
 
+需要压缩数据库回收删除产生的空闲页时（同样必须先停止服务，详见 RUNBOOK §6.3）：
+
+```bash
+sudo systemctl stop dataroost
+sudo -u dataroost env PYTHONPATH=/opt/dataroost /usr/bin/python3.12 -B -m dataroost \
+  --config /etc/dataroost/config.toml vacuum
+sudo systemctl start dataroost
+```
+
 ### 1.5 局域网访问与 TLS
 
 systemd 配置模板默认只监听 `127.0.0.1:8654` 且只信任 `127.0.0.1` / `localhost`。需要局域网访问时编辑 `/etc/dataroost/config.toml`：
@@ -234,6 +243,14 @@ docker compose run --rm dataroost init --reset-password
 ```bash
 docker compose stop dataroost
 docker compose run --rm dataroost restore /data/dataroost/backups/dataroost-YYYYMMDDTHHMMSSZ.db --yes
+docker compose start dataroost
+```
+
+回收数据库空闲页（需先停止服务，详见 RUNBOOK §6.3）：
+
+```bash
+docker compose stop dataroost
+docker compose run --rm dataroost vacuum
 docker compose start dataroost
 ```
 
