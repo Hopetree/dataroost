@@ -677,7 +677,8 @@ def test_admin_record_list_filters_and_pagination(env):
 
     default = env.client.get("/api/admin/collections/todo.tasks/records", headers=headers).json()
     assert default["total"] == 4
-    assert [item["id"] for item in default["items"]] == ["task-1", "task-3", "task-4", "task-5"]
+    # Records are ordered by most recently updated first (seq breaks timestamp ties).
+    assert [item["id"] for item in default["items"]] == ["task-5", "task-4", "task-3", "task-1"]
     assert "payload" not in default["items"][0]
     assert default["items"][0]["rev"] == 1
 
@@ -696,7 +697,19 @@ def test_admin_record_list_filters_and_pagination(env):
     ).json()
     assert prefix["total"] == 4
     assert prefix["offset"] == 1 and prefix["limit"] == 2
-    assert [item["id"] for item in prefix["items"]] == ["task-3", "task-4"]
+    assert [item["id"] for item in prefix["items"]] == ["task-4", "task-3"]
+
+    # Updating an older record moves it to the front of the list.
+    updated = env.client.put(
+        "/api/admin/collections/todo.tasks/records/task-1",
+        json={"base_rev": 1, "payload": {"index": 10}, "mutation_id": "update-0000-0001"},
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    reordered = env.client.get(
+        "/api/admin/collections/todo.tasks/records?limit=2", headers=headers
+    ).json()
+    assert [item["id"] for item in reordered["items"]] == ["task-1", "task-5"]
 
     assert env.client.get(
         "/api/admin/collections/todo.tasks/records?q=Task", headers=headers

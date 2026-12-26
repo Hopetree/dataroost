@@ -152,7 +152,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool(
         "list_records",
-        "列出或按记录 ID 前缀搜索集合中的记录摘要（不含 payload）；q 仅匹配 ID 前缀，不能搜索 payload 内容。删除记录（墓碑）需用 get_record 查看完整内容。",
+        "列出或按记录 ID 前缀搜索集合中的记录摘要（不含 payload），按最近更新倒序返回；q 仅匹配 ID 前缀，不能搜索 payload 内容。删除记录（墓碑）需用 get_record 查看完整内容。",
         _object_schema(
             {
                 "collection": _string_schema("集合名"),

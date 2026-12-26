@@ -782,7 +782,8 @@ def list_admin_records(
         total = int(total_row["c"]) if total_row is not None else 0
         rows = conn.execute(
             "SELECT collection, id, payload, rev, seq, deleted, updated_at, updated_by "
-            f"FROM records WHERE {where} ORDER BY id ASC LIMIT ? OFFSET ?",  # noqa: S608
+            f"FROM records WHERE {where} "  # noqa: S608
+            "ORDER BY updated_at DESC, seq DESC, id ASC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         ).fetchall()
         items = [row_to_record(row).summary_dict() for row in rows]

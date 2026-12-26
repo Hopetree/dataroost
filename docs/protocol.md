@@ -403,7 +403,7 @@ meta = { editSeq }
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |
 | `PATCH` | `/api/admin/collections/{name}` | 仅允许 `{schema_version}`；携带 `mode` 或未知字段 → 400；返回 `{collection}` |
 | `DELETE` | `/api/admin/collections/{name}` | 永久删除集合及其记录、墓碑、版本历史、审计行、关联幂等结果，并移除客户端白名单授权；返回 `{ok:true, collection, deleted:{records,versions,change_log,mutations,clients_updated}}`；不存在 → 404 |
-| `GET` | `/api/admin/collections/{name}/records` | `offset`(≥0) / `limit`(1..admin_page_size_max) / `q`(区分大小写的 ID 前缀) / `deleted=exclude\|include\|only`；返回 `{items,total,offset,limit}`，items 为不含 `payload` 的记录摘要，按 `id` 升序 |
+| `GET` | `/api/admin/collections/{name}/records` | `offset`(≥0) / `limit`(1..admin_page_size_max) / `q`(区分大小写的 ID 前缀) / `deleted=exclude\|include\|only`；返回 `{items,total,offset,limit}`，items 为不含 `payload` 的记录摘要，按最近更新倒序（`updated_at DESC, seq DESC, id ASC`） |
 | `GET` | `/api/admin/collections/{name}/records/{id}` | 当前记录详情（含载荷与墓碑）：`{record}` |
 | `PUT` | `/api/admin/collections/{name}/records/{id}` | `{base_rev, payload, mutation_id}`；严格乐观锁；409 附 `current`；墓碑上 `base_rev=墓碑 rev` 可显式复活 |
 | `POST` | `/api/admin/collections/{name}/records/{id}/delete` | `{base_rev, mutation_id}`；生成墓碑；记录不存在且 `base_rev=0` 或已是墓碑（`base_rev=rev`）→ `noop` |
