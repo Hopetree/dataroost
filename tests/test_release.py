@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from tools import build_release, scan_release  # noqa: E402
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 
 
 def _free_port() -> int:

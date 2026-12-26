@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
 ### Added
 
 - **AI 助手**：管理台新增「AI 助手」页面（`/admin/ai`），支持在管理台配置单个 OpenAI 兼容模型渠道、多个模型与默认模型（API Key 仅返回脱敏值，HTTPS 上游不校验证书）；对话通过工具调用读取和操作平台资源，支持概览、只读设置、集合（查询/创建/更新 schema_version）、记录（查询/写入/墓碑删除/版本历史恢复）、托管应用元数据、客户端 Token（列表/创建/有效期/轮换/吊销/删除，一次性 Token 仅在确认响应返回）与备份（列表/创建）。
@@ -89,6 +91,7 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.2.0
 [0.1.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.0

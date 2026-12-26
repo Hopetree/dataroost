@@ -78,7 +78,7 @@ describe('client handshake and configuration', () => {
     const { client } = await makeClient(collection, 'doc', { fetch: wrappedFetch })
     expect(headersSeen.length).toBeGreaterThanOrEqual(1)
     expect(headersSeen[0].Authorization).toBe(`Bearer ${token}`)
-    expect(headersSeen[0]['X-Dataroost-SDK']).toBe('0.1.1')
+    expect(headersSeen[0]['X-Dataroost-SDK']).toBe('0.2.0')
     const meta = await client.meta()
     expect(meta.protocol_version).toBe(1)
     expect(typeof meta.server_version).toBe('string')
@@ -622,7 +622,7 @@ describe('idempotency, crashes and offline behaviour', () => {
     const events: SyncEvent[] = []
     handle.subscribe((event) => events.push(event))
 
-    await handle.put('too-big', 'x'.repeat(300_000))
+    await handle.put('too-big', 'x'.repeat(600_000))
     const summary = await handle.sync()
     expect(summary.pushed).toBe(0)
     expect(events.some((event) => event.type === 'error' && event.error.code === 'payload_too_large')).toBe(true)

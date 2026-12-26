@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
-    image: dataroost:${DATAROOST_VERSION:-0.1.1}
+    image: dataroost:${DATAROOST_VERSION:-0.2.0}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${DATAROOST_PORT:-8654}:8654"

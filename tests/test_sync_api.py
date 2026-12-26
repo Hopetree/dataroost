@@ -12,7 +12,7 @@ from dataroost.maintenance import cleanup_database
 def test_health_is_public_and_minimal(env):
     response = env.client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.1.1"}
+    assert response.json() == {"status": "ok", "version": "0.2.0"}
     assert response.headers["content-type"] == "application/json; charset=utf-8"
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"

@@ -730,7 +730,7 @@ const index = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePropert
   memoryAdapter
 }, Symbol.toStringTag, { value: "Module" }));
 const PROTOCOL_VERSION = 1;
-const SDK_VERSION = "0.1.1";
+const SDK_VERSION = "0.2.0";
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -2013,7 +2013,7 @@ async function createClient(options) {
   }
   return client;
 }
-const SDK_VERSION_STRING = "0.1.1";
+const SDK_VERSION_STRING = "0.2.0";
 function createExtensionSync(options) {
   var _a, _b, _c, _d;
   const resolvedChrome = (_a = options.chrome) != null ? _a : typeof globalThis !== "undefined" ? globalThis.chrome : void 0;

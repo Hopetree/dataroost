@@ -1,6 +1,6 @@
 {
   "name": "@dataroost/admin",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "DataRoost admin console (Vue 3 + TypeScript + Vite + Element Plus)",
   "type": "module",

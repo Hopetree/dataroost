@@ -1,6 +1,6 @@
 {
   "name": "@dataroost/sync-sdk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Framework-free sync SDK for DataRoost (browser extensions, single-HTML apps)",
   "license": "MIT",
   "type": "module",
