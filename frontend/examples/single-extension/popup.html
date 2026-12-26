@@ -55,9 +55,15 @@
       <section id="entries-card" class="card">
         <div class="section-head">
           <h2>当前数据（本地已同步）</h2>
-          <span id="collection-name" class="mono"></span>
         </div>
-        <div id="records" class="records"></div>
+        <div class="data-group">
+          <div class="data-group-label">KV · <span id="collection-name" class="mono"></span></div>
+          <div id="records" class="records"></div>
+        </div>
+        <div class="data-group">
+          <div class="data-group-label">DOC · <span id="doc-collection-name" class="mono"></span></div>
+          <div id="doc-records" class="records"></div>
+        </div>
       </section>
 
       <div id="actions-row" class="actions">
@@ -66,7 +72,7 @@
       </div>
 
       <p class="hint">
-        定时同步由 <code>chrome.alarms</code> 在后台执行，关闭弹窗也会继续。配置修改、初始化策略与 KV 数据管理都在管理页完成。
+        定时同步由 <code>chrome.alarms</code> 在后台执行，关闭弹窗也会继续。配置修改、初始化策略与 KV / DOC 数据管理都在管理页完成。
       </p>
     </main>
     <script src="popup.js"></script>

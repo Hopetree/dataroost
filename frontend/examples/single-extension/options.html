@@ -35,7 +35,7 @@
         </div>
         <p class="muted">
           配置保存在当前浏览器扩展的 <code>chrome.storage.local</code> 中。保存后插件会重置定时器并立即连接同步；
-          Token 通过客户端白名单限制在下方集合内。
+          Token 通过客户端白名单限制在下方两个集合内（KV 集合与 DOC 集合都需要授权）。
         </p>
         <form id="config-form" class="grid">
           <label>
@@ -50,8 +50,12 @@
             </div>
           </label>
           <label>
-            <span>集合名 collection</span>
+            <span>KV 集合名 collection</span>
             <input id="collection" type="text" placeholder="ext.timer.demo" spellcheck="false" />
+          </label>
+          <label>
+            <span>DOC 集合名 docCollection</span>
+            <input id="doc-collection" type="text" placeholder="ext.timer.doc" spellcheck="false" />
           </label>
           <label>
             <span>定时同步间隔</span>
@@ -101,9 +105,10 @@
           <button id="btn-refresh" type="button">刷新状态</button>
         </div>
         <p class="muted note">
-          首次接入时若本地与服务器都已有数据，必须显式选择策略；“以服务器为准”会丢弃本地该集合的数据与未推送修改。
-          每次定时器触发时，插件会更新 <code>syncCount</code> 与 <code>lastTimerTick</code>（先写本地 outbox，再推送与拉取），
-          可在管理台集合中看到这两个记录更新。
+          首次接入时若本地与服务器都已有数据，必须显式选择策略；“以服务器为准”会丢弃本地两个集合的数据与未推送修改。
+          每次定时器触发时，插件会更新 KV 集合的 <code>syncCount</code> 与 <code>lastTimerTick</code>（先写本地 outbox，再推送与拉取），
+          同时更新 DOC 集合的 <code>extension-status</code> 文档（包含触发方式、同步次数、定时时间与最近同步时间），
+          可在管理台集合中观察 KV 与 DOC 两种数据的变化。
         </p>
       </section>
 
@@ -113,7 +118,7 @@
           <span id="stats-line" class="muted mono"></span>
         </div>
         <p class="muted">
-          对当前集合的键值做读写：写入会立即保存到本地 outbox 并同步到服务端；删除生成墓碑并同步。
+          对当前 KV 集合的键值做读写：写入会立即保存到本地 outbox 并同步到服务端；删除生成墓碑并同步。
         </p>
         <form id="entry-form" class="entry-form">
           <input id="entry-key" type="text" placeholder="key（任意字符串）" spellcheck="false" />
@@ -121,6 +126,25 @@
           <button type="submit" class="primary">写入 / 更新</button>
         </form>
         <div id="entries" class="entries"></div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>数据管理（DOC 文档）</h2>
+          <span id="doc-stats-line" class="muted mono"></span>
+        </div>
+        <p class="muted">
+          对当前 DOC 集合的 JSON 文档做读写：写入会立即进入本地 outbox 并在同步时推送，删除生成墓碑并同步。
+          每次同步还会自动更新保留记录 <code>extension-status</code>，便于在管理台观察 rev、seq 与版本历史变化。
+        </p>
+        <form id="doc-entry-form" class="doc-entry-form">
+          <input id="doc-entry-id" type="text" placeholder="记录 ID，例如 note-001（不能是 extension-status）" spellcheck="false" />
+          <textarea id="doc-entry-payload" rows="4" placeholder='{"title": "示例文档", "count": 1}' spellcheck="false"></textarea>
+          <div class="form-actions">
+            <button type="submit" class="primary">写入 / 更新文档</button>
+          </div>
+        </form>
+        <div id="doc-entries" class="entries"></div>
       </section>
 
       <section class="card">
@@ -147,7 +171,7 @@
 
       <footer>
         <span>DataRoost 同步助手 · single-extension example</span>
-        <span>SDK 状态保存在 chrome.storage.local 的 dataroost:single:state 键</span>
+        <span>SDK 状态保存在 chrome.storage.local 的 dataroost:single:state / dataroost:single:doc-state 键</span>
       </footer>
     </main>
     <div id="toast" class="toast" role="status"></div>

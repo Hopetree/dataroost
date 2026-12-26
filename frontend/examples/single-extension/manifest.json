@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "DataRoost 同步助手",
-  "version": "1.0.0",
-  "description": "DataRoost 单扩展示例：弹出显示页 + 管理页，按配置的间隔通过 chrome.alarms 定时双向同步。",
+  "version": "1.1.0",
+  "description": "DataRoost 单扩展示例：弹出显示页 + 管理页，按配置的间隔通过 chrome.alarms 定时双向同步 KV 与 DOC 数据。",
   "permissions": ["storage", "alarms"],
   "host_permissions": ["http://127.0.0.1:8654/*"],
   "icons": {

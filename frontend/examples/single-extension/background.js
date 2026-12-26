@@ -1,9 +1,11 @@
-import { createSyncedStorage } from './vendor/dataroost-sync.esm.js'
+import { createClient, createSyncedStorage } from './vendor/dataroost-sync.esm.js'
 
 const ALARM_NAME = 'dataroost-single-sync'
 const CONFIG_KEY = 'dataroost:single:config'
 const STATUS_KEY = 'dataroost:single:status'
 const STATE_KEY = 'dataroost:single:state'
+const DOC_STATE_KEY = 'dataroost:single:doc-state'
+const DOC_STATUS_RECORD_ID = 'extension-status'
 const MIN_INTERVAL_MINUTES = 0.5
 const MAX_INTERVAL_MINUTES = 60
 const COLLECTION_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/
@@ -12,10 +14,12 @@ const DEFAULT_CONFIG = {
   baseUrl: 'http://127.0.0.1:8654',
   token: '',
   collection: 'ext.timer.demo',
+  docCollection: 'ext.timer.doc',
   intervalMinutes: 0.5,
 }
 
 let storePromise = null
+let docClientPromise = null
 let syncChain = Promise.resolve()
 let lastStatus = null
 let configCache = null
@@ -65,8 +69,13 @@ function normalizeConfig(input) {
     typeof raw.collection === 'string' && COLLECTION_RE.test(raw.collection.trim())
       ? raw.collection.trim()
       : DEFAULT_CONFIG.collection
+  let docCollection =
+    typeof raw.docCollection === 'string' && COLLECTION_RE.test(raw.docCollection.trim())
+      ? raw.docCollection.trim()
+      : DEFAULT_CONFIG.docCollection
+  if (docCollection === collection) docCollection = `${collection}.doc`
   const intervalMinutes = clampInterval(raw.intervalMinutes)
-  return { baseUrl, token, collection, intervalMinutes }
+  return { baseUrl, token, collection, docCollection, intervalMinutes }
 }
 
 function validateConfigInput(input) {
@@ -83,8 +92,18 @@ function validateConfigInput(input) {
   if (!COLLECTION_RE.test(collection)) {
     throw codeError(
       'invalid_config',
-      '集合名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$（小写字母、数字、点、下划线、连字符）',
+      'KV 集合名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$（小写字母、数字、点、下划线、连字符）',
     )
+  }
+  const docCollection = String(raw.docCollection ?? '').trim()
+  if (!COLLECTION_RE.test(docCollection)) {
+    throw codeError(
+      'invalid_config',
+      'DOC 集合名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$（小写字母、数字、点、下划线、连字符）',
+    )
+  }
+  if (docCollection === collection) {
+    throw codeError('invalid_config', 'KV 集合名与 DOC 集合名不能相同')
   }
   const intervalMinutes = Number(raw.intervalMinutes)
   if (
@@ -97,7 +116,7 @@ function validateConfigInput(input) {
       `定时同步间隔必须在 ${MIN_INTERVAL_MINUTES} 到 ${MAX_INTERVAL_MINUTES} 分钟之间（Chrome 最小 0.5 分钟）`,
     )
   }
-  return { baseUrl, token, collection, intervalMinutes }
+  return { baseUrl, token, collection, docCollection, intervalMinutes }
 }
 
 function isConfigured(config) {
@@ -127,9 +146,13 @@ function baseStatus(config) {
     intervalMinutes: cfg.intervalMinutes,
     baseUrl: cfg.baseUrl,
     collection: cfg.collection,
+    docCollection: cfg.docCollection,
     records: {},
     stats: null,
+    docRecords: [],
+    docStats: null,
     lastSummary: null,
+    lastDocSummary: null,
     lastError: null,
     updatedAt: new Date().toISOString(),
   }
@@ -140,17 +163,17 @@ async function writeStatus(status) {
   await chrome.storage.local.set({ [STATUS_KEY]: status })
 }
 
-function createStorageAdapter() {
+function createStorageAdapter(storageKey, name) {
   return {
-    name: 'single-extension:state',
+    name,
     async read() {
-      const items = await chrome.storage.local.get(STATE_KEY)
-      const raw = items[STATE_KEY]
+      const items = await chrome.storage.local.get(storageKey)
+      const raw = items[storageKey]
       if (!raw) return null
       return typeof raw === 'string' ? JSON.parse(raw) : raw
     },
     async write(state) {
-      await chrome.storage.local.set({ [STATE_KEY]: JSON.stringify(state) })
+      await chrome.storage.local.set({ [storageKey]: JSON.stringify(state) })
     },
   }
 }
@@ -163,7 +186,7 @@ async function getStore() {
   if (!storePromise) {
     storePromise = createSyncedStorage({
       collection: config.collection,
-      storage: createStorageAdapter(),
+      storage: createStorageAdapter(STATE_KEY, 'single-extension:state'),
       baseUrl: config.baseUrl,
       token: config.token,
       maxRetries: 1,
@@ -176,6 +199,28 @@ async function getStore() {
   return storePromise
 }
 
+async function getDocHandle() {
+  const config = await getConfig()
+  if (!isConfigured(config)) {
+    throw codeError('config_missing', '尚未配置客户端 Token，请在管理页保存连接配置')
+  }
+  if (!docClientPromise) {
+    docClientPromise = createClient({
+      collections: { [config.docCollection]: 'doc' },
+      storage: createStorageAdapter(DOC_STATE_KEY, 'single-extension:doc-state'),
+      baseUrl: config.baseUrl,
+      token: config.token,
+      maxRetries: 1,
+      retryBaseDelayMs: 400,
+    }).catch((error) => {
+      docClientPromise = null
+      throw error
+    })
+  }
+  const client = await docClientPromise
+  return client.collection(config.docCollection)
+}
+
 async function ensureReadyStore() {
   const store = await getStore()
   const stats = await store.stats()
@@ -186,6 +231,16 @@ async function ensureReadyStore() {
     log('auto initialized (merge)', summary)
   }
   return store
+}
+
+async function ensureReadyDocHandle() {
+  const handle = await getDocHandle()
+  const stats = await handle.stats()
+  if (!stats.initialized) {
+    const summary = await handle.initialize({ strategy: 'merge' })
+    log('doc auto initialized (merge)', summary)
+  }
+  return handle
 }
 
 async function ensureAlarmForConfig(config, force = false) {
@@ -215,7 +270,10 @@ async function performSync(trigger) {
     return status
   }
   const previous =
-    lastStatus && lastStatus.configured && lastStatus.collection === config.collection
+    lastStatus &&
+    lastStatus.configured &&
+    lastStatus.collection === config.collection &&
+    lastStatus.docCollection === config.docCollection
       ? lastStatus
       : baseStatus(config)
   await writeStatus({
@@ -227,32 +285,58 @@ async function performSync(trigger) {
     intervalMinutes: config.intervalMinutes,
     baseUrl: config.baseUrl,
     collection: config.collection,
+    docCollection: config.docCollection,
     updatedAt: new Date().toISOString(),
   })
   try {
     const store = await ensureReadyStore()
+    const docHandle = await ensureReadyDocHandle()
+    let syncCount = Number((await store.getItem('syncCount')) || '0')
+    if (!Number.isFinite(syncCount)) syncCount = 0
+    let lastTimerTick = (await store.getItem('lastTimerTick')) || null
     if (trigger === 'timer') {
-      const currentCount = Number((await store.getItem('syncCount')) || '0')
-      const nextCount = Number.isFinite(currentCount) ? currentCount + 1 : 1
       const stamp = formatLocal(new Date())
-      // 每次定时触发先写两个本地键，再同步：验证定时器真的触发，也验证 push + pull。
-      await store.setItem('syncCount', String(nextCount))
+      // 每次定时触发先写两个本地 KV 键，再同步：验证定时器真的触发，也验证 push + pull。
+      syncCount += 1
+      lastTimerTick = stamp
+      await store.setItem('syncCount', String(syncCount))
       await store.setItem('lastTimerTick', stamp)
     }
+    const now = new Date()
+    const lastSyncIso = now.toISOString()
+    const manifest =
+      typeof chrome.runtime.getManifest === 'function' ? chrome.runtime.getManifest() : null
+    // 每次同步都更新一条 doc 记录：管理台可以看到 JSON 文档的 rev/seq/版本历史变化。
+    await docHandle.put(DOC_STATUS_RECORD_ID, {
+      extension: 'DataRoost 同步助手',
+      extensionVersion: manifest && manifest.version ? manifest.version : '1.0.0',
+      trigger,
+      syncCount,
+      lastTimerTick,
+      lastSyncAt: lastSyncIso,
+      intervalMinutes: config.intervalMinutes,
+      kvCollection: config.collection,
+      docCollection: config.docCollection,
+    })
     const summary = await store.sync()
-    const stats = await store.stats()
-    const entries = await store.entries()
-    const syncCount = Number((await store.getItem('syncCount')) || '0')
-    const lastTimerTick = (await store.getItem('lastTimerTick')) || null
+    const docSummary = await docHandle.sync()
+    const [stats, docStats, entries, docList] = await Promise.all([
+      store.stats(),
+      docHandle.stats(),
+      store.entries(),
+      docHandle.list(),
+    ])
+    const docRecords = [...docList].sort((a, b) => b.seq - a.seq || a.id.localeCompare(b.id))
     const status = {
       ...previous,
       state: 'synced',
       configured: true,
       trigger,
-      lastSyncAt: formatLocal(new Date()),
-      lastSyncIso: new Date().toISOString(),
+      lastSyncAt: formatLocal(now),
+      lastSyncIso,
       lastSummary: summary,
-      syncCount: Number.isFinite(syncCount) ? syncCount : 0,
+      lastDocSummary: docSummary,
+      syncCount,
       lastTimerTick,
       records: entries,
       stats: {
@@ -263,9 +347,19 @@ async function performSync(trigger) {
         pendingCount: stats.pendingCount,
         failedCount: stats.failedCount,
       },
+      docRecords,
+      docStats: {
+        initialized: docStats.initialized,
+        cursorSince: docStats.cursorSince,
+        recordCount: docStats.recordCount,
+        tombstoneCount: docStats.tombstoneCount,
+        pendingCount: docStats.pendingCount,
+        failedCount: docStats.failedCount,
+      },
       intervalMinutes: config.intervalMinutes,
       baseUrl: config.baseUrl,
       collection: config.collection,
+      docCollection: config.docCollection,
       lastError: null,
       updatedAt: new Date().toISOString(),
     }
@@ -273,7 +367,10 @@ async function performSync(trigger) {
     log(
       'sync ok',
       trigger,
+      'kv=',
       summary,
+      'doc=',
+      docSummary,
       'syncCount=',
       status.syncCount,
       'lastTimerTick=',
@@ -291,6 +388,7 @@ async function performSync(trigger) {
       intervalMinutes: config.intervalMinutes,
       baseUrl: config.baseUrl,
       collection: config.collection,
+      docCollection: config.docCollection,
       lastError: info,
       updatedAt: new Date().toISOString(),
     }
@@ -321,7 +419,10 @@ async function initializeWithStrategy(strategy) {
   await ensureAlarmForConfig(config, false)
   return enqueue(async () => {
     const store = await getStore()
-    const summary = await store.initialize({ strategy })
+    const docHandle = await getDocHandle()
+    const kvSummary = await store.initialize({ strategy })
+    const docSummary = await docHandle.initialize({ strategy })
+    const summary = { kv: kvSummary, doc: docSummary }
     log('explicit initialize', strategy, summary)
     const status = await performSync('manual')
     return { summary, status }
@@ -333,6 +434,7 @@ async function saveConfig(input) {
   await chrome.storage.local.set({ [CONFIG_KEY]: next })
   configCache = next
   storePromise = null
+  docClientPromise = null
   lastStatus = null
   await writeStatus({ ...baseStatus(next), state: 'starting', configured: true })
   await ensureAlarmForConfig(next, true)
@@ -383,6 +485,36 @@ async function removeEntry(key) {
   })
 }
 
+async function writeDoc(id, payload) {
+  const config = await getConfig()
+  if (!isConfigured(config)) {
+    throw codeError('config_missing', '尚未配置客户端 Token，请在管理页保存连接配置')
+  }
+  const cleanId = typeof id === 'string' ? id.trim() : ''
+  if (!cleanId) throw codeError('invalid_request', '记录 ID 不能为空')
+  if (cleanId === DOC_STATUS_RECORD_ID) {
+    throw codeError('invalid_request', `记录 ID ${DOC_STATUS_RECORD_ID} 为插件自动状态文档保留 ID`)
+  }
+  return enqueue(async () => {
+    const handle = await ensureReadyDocHandle()
+    await handle.put(cleanId, payload === undefined ? null : payload)
+    return performSync('manual')
+  })
+}
+
+async function removeDoc(id) {
+  const cleanId = typeof id === 'string' ? id.trim() : ''
+  if (!cleanId) throw codeError('invalid_request', '记录 ID 不能为空')
+  if (cleanId === DOC_STATUS_RECORD_ID) {
+    throw codeError('invalid_request', `记录 ID ${DOC_STATUS_RECORD_ID} 为插件自动状态文档保留 ID`)
+  }
+  return enqueue(async () => {
+    const handle = await ensureReadyDocHandle()
+    await handle.delete(cleanId)
+    return performSync('manual')
+  })
+}
+
 async function handleMessage(message) {
   if (!message || typeof message.type !== 'string') {
     throw codeError('invalid_request', '未知消息')
@@ -411,6 +543,14 @@ async function handleMessage(message) {
     }
     case 'dataroost-single:remove-item': {
       await removeEntry(message.key)
+      return getStateSnapshot()
+    }
+    case 'dataroost-single:set-doc': {
+      await writeDoc(message.id, message.payload)
+      return getStateSnapshot()
+    }
+    case 'dataroost-single:remove-doc': {
+      await removeDoc(message.id)
       return getStateSnapshot()
     }
     default:

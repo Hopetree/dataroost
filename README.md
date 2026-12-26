@@ -327,7 +327,7 @@ controller.start()
   # 打开 http://127.0.0.1:8654/apps/todo/ ，粘贴管理台创建的 Token
   ```
 
-- **浏览器扩展示例（single-extension）**：`frontend/examples/single-extension/`（MV3，唯一扩展示例：点击图标的**显示页**展示同步状态与数据，**管理页**集中所有配置、初始化与数据管理；通过 `chrome.alarms` 按配置间隔定时同步，并更新 `syncCount` / `lastTimerTick` 便于验证定时同步）。构建前端后运行 `./scripts/build_frontend.sh` 会更新 `vendor/dataroost-sync.esm.js`；在 Chromium 系浏览器“加载已解压的扩展程序”选择该目录，首次安装会自动打开管理页填写服务地址、Token、集合与同步间隔。`manifest.json` 只申请 `http://127.0.0.1:8654/*` 主机权限与 `storage` / `alarms` 权限。
+- **浏览器扩展示例（single-extension）**：`frontend/examples/single-extension/`（MV3，唯一扩展示例：点击图标的**显示页**展示同步状态与数据，**管理页**集中所有配置、初始化与数据管理；通过 `chrome.alarms` 按配置间隔定时同步，并更新 `syncCount` / `lastTimerTick` 便于验证定时同步）。构建前端后运行 `./scripts/build_frontend.sh` 会更新 `vendor/dataroost-sync.esm.js`；在 Chromium 系浏览器“加载已解压的扩展程序”选择该目录，首次安装会自动打开管理页填写服务地址、Token、集合与同步间隔。示例同时同步一个 KV 集合（默认 `ext.timer.demo`）与一个 DOC 集合（默认 `ext.timer.doc`）：每次同步自动更新 DOC 文档 `extension-status`，也可在管理页写入/删除自定义文档；`manifest.json` 只申请 `http://127.0.0.1:8654/*` 主机权限与 `storage` / `alarms` 权限。
 - `/apps/` 下的页面与管理员同源，**必须视为可信自有代码**，不要在 `apps/` 放置不可信的第三方 HTML。每个扩展/应用使用独立 Token 并按需限制集合白名单。
 
 ## 运行环境二进制门禁

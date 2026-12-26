@@ -10,6 +10,7 @@
     token: document.getElementById('token'),
     toggleToken: document.getElementById('toggle-token'),
     collection: document.getElementById('collection'),
+    docCollection: document.getElementById('doc-collection'),
     interval: document.getElementById('interval'),
     saveConfig: document.getElementById('save-config'),
     configHint: document.getElementById('config-hint'),
@@ -29,6 +30,11 @@
     entryKey: document.getElementById('entry-key'),
     entryValue: document.getElementById('entry-value'),
     entries: document.getElementById('entries'),
+    docStatsLine: document.getElementById('doc-stats-line'),
+    docEntryForm: document.getElementById('doc-entry-form'),
+    docEntryId: document.getElementById('doc-entry-id'),
+    docEntryPayload: document.getElementById('doc-entry-payload'),
+    docEntries: document.getElementById('doc-entries'),
     toast: document.getElementById('toast'),
   }
 
@@ -112,6 +118,7 @@
     els.baseUrl.value = config.baseUrl || ''
     els.token.value = config.token || ''
     els.collection.value = config.collection || ''
+    els.docCollection.value = config.docCollection || ''
     const intervalValue = String(config.intervalMinutes ?? 0.5)
     let hasOption = Array.from(els.interval.options).some((option) => option.value === intervalValue)
     if (!hasOption) {
@@ -137,6 +144,7 @@
     els.btnMerge.disabled = value || !configured
     els.btnServerWins.disabled = value || !configured
     els.entryForm.querySelector('button[type="submit"]').disabled = value || !configured
+    els.docEntryForm.querySelector('button[type="submit"]').disabled = value || !configured
   }
 
   function renderEntries(status, configured) {
@@ -162,13 +170,48 @@
       .join('')
   }
 
+  function renderDocEntries(status, configured) {
+    if (!configured) {
+      els.docEntries.innerHTML = '<div class="empty">保存配置并连接后，这里会显示当前 DOC 集合的文档数据。</div>'
+      return
+    }
+    const records = Array.isArray(status.docRecords) ? status.docRecords : []
+    if (records.length === 0) {
+      els.docEntries.innerHTML = '<div class="empty">暂无文档数据，写入第一条 JSON 文档或等待同步。</div>'
+      return
+    }
+    els.docEntries.innerHTML = records
+      .map((record) => {
+        let payloadText = ''
+        try {
+          payloadText = JSON.stringify(record.payload)
+        } catch {
+          payloadText = String(record.payload)
+        }
+        const reserved = record.id === 'extension-status'
+        return (
+          `<div class="entry doc-entry" data-id="${escapeHtml(record.id)}">` +
+          `<span class="key">${escapeHtml(record.id)}<span class="rev">rev #${escapeHtml(record.rev ?? 0)}${
+            reserved ? ' · 自动状态文档' : ''
+          }</span></span>` +
+          `<span class="value mono-value">${escapeHtml(payloadText)}</span>` +
+          (reserved
+            ? ''
+            : '<button type="button" class="small" data-action="delete-doc">删除</button>') +
+          `</div>`
+        )
+      })
+      .join('')
+  }
+
   function renderDetail(state) {
     const status = state.status || {}
     const config = state.config || {}
     const lines = []
     lines.push(`状态：${stateLabel(status)}${status.trigger ? ` · ${triggerText(status.trigger)}` : ''}`)
     lines.push(`服务：${status.baseUrl || config.baseUrl || '—'}`)
-    lines.push(`集合：${status.collection || config.collection || '—'}`)
+    lines.push(`KV 集合：${status.collection || config.collection || '—'}`)
+    lines.push(`DOC 集合：${status.docCollection || config.docCollection || '—'}`)
     lines.push(
       `定时：${intervalText(status.intervalMinutes || config.intervalMinutes)} · ${
         state.scheduled ? 'alarm 已创建' : 'alarm 未创建'
@@ -179,14 +222,27 @@
     }
     if (status.stats) {
       lines.push(
-        `本地统计：记录 ${status.stats.recordCount ?? 0} · 墓碑 ${status.stats.tombstoneCount ?? 0} · 待推送 ${
+        `KV 本地统计：记录 ${status.stats.recordCount ?? 0} · 墓碑 ${status.stats.tombstoneCount ?? 0} · 待推送 ${
           status.stats.pendingCount ?? 0
         } · 失败 ${status.stats.failedCount ?? 0} · 游标 seq ${status.stats.cursorSince ?? 0}`,
       )
     }
+    if (status.docStats) {
+      lines.push(
+        `DOC 本地统计：记录 ${status.docStats.recordCount ?? 0} · 墓碑 ${
+          status.docStats.tombstoneCount ?? 0
+        } · 待推送 ${status.docStats.pendingCount ?? 0} · 失败 ${
+          status.docStats.failedCount ?? 0
+        } · 游标 seq ${status.docStats.cursorSince ?? 0}`,
+      )
+    }
     if (status.lastSummary) {
       const s = status.lastSummary
-      lines.push(`最近一轮：拉取 ${s.pulled ?? 0} · 推送 ${s.pushed ?? 0} · 冲突 ${s.conflicts ?? 0}`)
+      lines.push(`KV 最近一轮：拉取 ${s.pulled ?? 0} · 推送 ${s.pushed ?? 0} · 冲突 ${s.conflicts ?? 0}`)
+    }
+    if (status.lastDocSummary) {
+      const s = status.lastDocSummary
+      lines.push(`DOC 最近一轮：拉取 ${s.pulled ?? 0} · 推送 ${s.pushed ?? 0} · 冲突 ${s.conflicts ?? 0}`)
     }
     if (status.updatedAt) lines.push(`更新时间：${status.updatedAt}`)
     els.statusDetail.textContent = lines.join('\n')
@@ -250,8 +306,16 @@
     } else {
       els.statsLine.textContent = ''
     }
+    if (status.docStats) {
+      els.docStatsLine.textContent = `记录 ${status.docStats.recordCount ?? 0} · 墓碑 ${
+        status.docStats.tombstoneCount ?? 0
+      } · 待推送 ${status.docStats.pendingCount ?? 0} · 失败 ${status.docStats.failedCount ?? 0}`
+    } else {
+      els.docStatsLine.textContent = ''
+    }
 
     renderEntries(status, configured)
+    renderDocEntries(status, configured)
     setBusy(busy)
   }
 
@@ -285,7 +349,7 @@
   }
 
   // mark config form dirty when user edits any field
-  for (const input of [els.baseUrl, els.token, els.collection]) {
+  for (const input of [els.baseUrl, els.token, els.collection, els.docCollection]) {
     input.addEventListener('input', () => {
       formDirty = true
     })
@@ -306,6 +370,7 @@
       baseUrl: els.baseUrl.value.trim(),
       token: els.token.value.trim(),
       collection: els.collection.value.trim(),
+      docCollection: els.docCollection.value.trim(),
       intervalMinutes: Number(els.interval.value),
     }
     if (!/^dr_[A-Za-z0-9_-]+$/.test(config.token)) {
@@ -377,6 +442,43 @@
     runAction(
       () => send({ type: 'dataroost-single:remove-item', key }),
       `已删除 ${key} 并同步`,
+    )
+  })
+
+  els.docEntryForm.addEventListener('submit', (event) => {
+    event.preventDefault()
+    const id = els.docEntryId.value.trim()
+    const raw = els.docEntryPayload.value.trim()
+    if (!id) {
+      toast('请输入文档记录 ID')
+      return
+    }
+    let payload
+    try {
+      payload = JSON.parse(raw)
+    } catch {
+      toast('JSON 载荷格式不正确，请检查引号、逗号与括号')
+      return
+    }
+    runAction(
+      () => send({ type: 'dataroost-single:set-doc', id, payload }),
+      `已写入文档 ${id} 并同步`,
+    ).then(() => {
+      els.docEntryId.value = ''
+      els.docEntryPayload.value = ''
+    })
+  })
+
+  els.docEntries.addEventListener('click', (event) => {
+    const target = event.target
+    if (!target || !target.getAttribute) return
+    if (target.getAttribute('data-action') !== 'delete-doc') return
+    const row = target.closest('.entry')
+    if (!row) return
+    const id = row.getAttribute('data-id')
+    runAction(
+      () => send({ type: 'dataroost-single:remove-doc', id }),
+      `已删除文档 ${id} 并同步`,
     )
   })
 

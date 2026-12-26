@@ -15,7 +15,9 @@
     lastTick: document.getElementById('last-tick'),
     errorBox: document.getElementById('error-box'),
     collection: document.getElementById('collection-name'),
+    docCollection: document.getElementById('doc-collection-name'),
     records: document.getElementById('records'),
+    docRecords: document.getElementById('doc-records'),
     syncNow: document.getElementById('sync-now'),
     openOptions: document.getElementById('open-options'),
   }
@@ -120,6 +122,7 @@
       : '—'
     els.lastTick.textContent = status.lastTimerTick || '—'
     els.collection.textContent = status.collection || ''
+    els.docCollection.textContent = status.docCollection || ''
 
     if (status.state === 'needs_init') {
       els.errorBox.hidden = false
@@ -147,20 +150,43 @@
       return a.localeCompare(b)
     })
     if (keys.length === 0) {
-      els.records.innerHTML = '<div class="empty">暂无本地数据，等待首次同步…</div>'
-      return
+      els.records.innerHTML = '<div class="empty">暂无 KV 数据，等待首次同步…</div>'
+    } else {
+      els.records.innerHTML = keys
+        .map((key) => {
+          const highlight = key === 'syncCount' || key === 'lastTimerTick' || key === 'serverNote'
+          return (
+            `<div class="record${highlight ? ' highlight' : ''}">` +
+            `<span class="key">${escapeHtml(key)}</span>` +
+            `<span class="value">${escapeHtml(records[key])}</span>` +
+            `</div>`
+          )
+        })
+        .join('')
     }
-    els.records.innerHTML = keys
-      .map((key) => {
-        const highlight = key === 'syncCount' || key === 'lastTimerTick' || key === 'serverNote'
-        return (
-          `<div class="record${highlight ? ' highlight' : ''}">` +
-          `<span class="key">${escapeHtml(key)}</span>` +
-          `<span class="value">${escapeHtml(records[key])}</span>` +
-          `</div>`
-        )
-      })
-      .join('')
+
+    const docRecords = Array.isArray(status.docRecords) ? status.docRecords : []
+    if (docRecords.length === 0) {
+      els.docRecords.innerHTML = '<div class="empty">暂无 DOC 文档，等待首次同步…</div>'
+    } else {
+      els.docRecords.innerHTML = docRecords
+        .map((record) => {
+          let payloadText = ''
+          try {
+            payloadText = JSON.stringify(record.payload)
+          } catch {
+            payloadText = String(record.payload)
+          }
+          const highlight = record.id === 'extension-status'
+          return (
+            `<div class="record${highlight ? ' highlight' : ''}">` +
+            `<span class="key">${escapeHtml(record.id)} · #${escapeHtml(record.rev ?? 0)}</span>` +
+            `<span class="value">${escapeHtml(payloadText)}</span>` +
+            `</div>`
+          )
+        })
+        .join('')
+    }
   }
 
   async function refresh() {

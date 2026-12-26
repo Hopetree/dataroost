@@ -8,6 +8,7 @@
 
 ### Added
 
+- 浏览器扩展示例（`single-extension`）新增 DOC 集合同步与文档数据管理：可配置 KV / DOC 两个集合，管理页支持 JSON 文档的写入、查看与删除，每次同步自动更新 DOC 状态文档 `extension-status`（含触发方式、同步次数、定时时间与最近同步时间），显示页同时展示 KV 与 DOC 数据。
 - 集合管理支持删除集合：管理台集合列表与 `DELETE /api/admin/collections/{name}` 可永久删除集合及其记录、墓碑、版本历史、审计日志与关联幂等记录，清理客户端白名单授权，并使已有客户端的旧游标触发全量重同步；AI 助手新增需确认的 `delete_collection` 工具。
 
 ### Changed
