@@ -28,3 +28,12 @@ export function updateSchemaVersion(
     },
   )
 }
+
+export function deleteCollection(
+  name: string,
+): Promise<{ ok: boolean; collection: string }> {
+  return apiFetch<{ ok: boolean; collection: string }>(
+    `/api/admin/collections/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+  )
+}

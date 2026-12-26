@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from typing import Any
 
-from ..storage.db import Database
+from ..storage.db import Database, get_head, get_tombstone_watermark, set_meta
 from .errors import bad_request, not_found
 from .models import Collection, row_to_collection
 from .timeutil import now_iso
@@ -162,3 +163,86 @@ def update_schema_version(db: Database, name: str, schema_version: int) -> Colle
         updated = get_collection(conn, name)
         assert updated is not None
         return updated
+
+
+def delete_collection(db: Database, name: str) -> dict[str, int]:
+    """Permanently delete a collection and all data owned by it.
+
+    Records, tombstones, versions, audit rows and related idempotency results
+    are removed, and client collection whitelists are scrubbed.  When the
+    platform has any history, the global head advances and the tombstone
+    watermark is raised to the new head so existing client cursors are forced
+    to resynchronize instead of retaining stale records after re-creation.
+    """
+    validate_collection_name(name)
+    with db.write() as conn:
+        existing = get_collection(conn, name)
+        if existing is None:
+            raise not_found("集合不存在", details={"field": "collection", "collection": name})
+
+        mutation_keys: list[tuple[str, str]] = []
+        for row in conn.execute("SELECT client_id, mutation_id, result_json FROM mutations"):
+            try:
+                result = json.loads(row["result_json"])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(result, dict) and result.get("collection") == name:
+                mutation_keys.append((row["client_id"], row["mutation_id"]))
+
+        records_deleted = max(
+            conn.execute("DELETE FROM records WHERE collection = ?", (name,)).rowcount, 0
+        )
+        versions_deleted = max(
+            conn.execute("DELETE FROM record_versions WHERE collection = ?", (name,)).rowcount, 0
+        )
+        change_log_deleted = max(
+            conn.execute("DELETE FROM change_log WHERE collection = ?", (name,)).rowcount, 0
+        )
+        for client_id, mutation_id in mutation_keys:
+            conn.execute(
+                "DELETE FROM mutations WHERE client_id = ? AND mutation_id = ?",
+                (client_id, mutation_id),
+            )
+
+        clients_updated = 0
+        client_rows = conn.execute(
+            "SELECT id, collections_json FROM clients WHERE collections_json != 'null'"
+        ).fetchall()
+        for row in client_rows:
+            try:
+                allowed = json.loads(row["collections_json"])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(allowed, list) and name in allowed:
+                remaining = [item for item in allowed if item != name]
+                conn.execute(
+                    "UPDATE clients SET collections_json = ? WHERE id = ?",
+                    (json.dumps(remaining, ensure_ascii=False, separators=(",", ":")), row["id"]),
+                )
+                clients_updated += 1
+
+        conn.execute("DELETE FROM collections WHERE name = ?", (name,))
+
+        old_head = get_head(conn)
+        if old_head > 0:
+            # Consume one autoincrement seq without retaining a fake audit row,
+            # then move head + watermark together so old cursors must resync.
+            now = now_iso()
+            seq_cursor = conn.execute(
+                "INSERT INTO change_log(collection, record_id, rev, op, actor, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (name, "__collection_deleted__", 1, "delete", "admin", now),
+            )
+            new_head = int(seq_cursor.lastrowid)
+            conn.execute("DELETE FROM change_log WHERE seq = ?", (new_head,))
+            set_meta(conn, "last_seq", str(new_head))
+            watermark = max(get_tombstone_watermark(conn), new_head)
+            set_meta(conn, "tombstone_watermark", str(watermark))
+
+        return {
+            "records": records_deleted,
+            "versions": versions_deleted,
+            "change_log": change_log_deleted,
+            "mutations": len(mutation_keys),
+            "clients_updated": clients_updated,
+        }

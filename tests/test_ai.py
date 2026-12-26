@@ -440,6 +440,21 @@ def test_ai_crud_actions_for_resources(env):
     assert ai._execute_read_tool(env.db, env.config, "get_collection", {"name": "notes.docs"})["collection"]["schema_version"] == 3
     assert ai._execute_read_tool(env.db, env.config, "list_collections", {})["collections"]
 
+    temp_created = ai.propose_action(
+        env.db, conv_id, "create_collection", {"name": "notes.temp", "mode": "kv"}
+    )
+    assert _confirm(env, temp_created["id"]).status_code == 200
+    temp_deleted = ai.propose_action(
+        env.db, conv_id, "delete_collection", {"name": "notes.temp"}
+    )
+    temp_deleted_response = _confirm(env, temp_deleted["id"])
+    assert temp_deleted_response.status_code == 200
+    assert temp_deleted_response.json()["result"]["ok"] is True
+    assert "notes.temp" not in [
+        item["name"]
+        for item in ai._execute_read_tool(env.db, env.config, "list_collections", {})["collections"]
+    ]
+
     # Records: create/update/versions/restore/delete.
     put1 = ai.propose_action(
         env.db,

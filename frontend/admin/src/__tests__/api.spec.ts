@@ -10,7 +10,12 @@ import {
   rotateClient,
   updateClientExpiry,
 } from '@/api/clients'
-import { createCollection, listCollections, updateSchemaVersion } from '@/api/collections'
+import {
+  createCollection,
+  deleteCollection,
+  listCollections,
+  updateSchemaVersion,
+} from '@/api/collections'
 import {
   deleteRecord,
   getRecord,
@@ -99,6 +104,9 @@ describe('resource API modules', () => {
     expect(fetchMock.mock.calls[4][0]).toBe('/api/admin/collections/c')
     expect(fetchMock.mock.calls[4][1].method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[4][1].body)).toEqual({ schema_version: 2 })
+    await deleteCollection('c')
+    expect(fetchMock.mock.calls[5][0]).toBe('/api/admin/collections/c')
+    expect(fetchMock.mock.calls[5][1].method).toBe('DELETE')
 
     await listClients()
     await createClient({

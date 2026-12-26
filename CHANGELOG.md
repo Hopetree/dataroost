@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 集合管理支持删除集合：管理台集合列表与 `DELETE /api/admin/collections/{name}` 可永久删除集合及其记录、墓碑、版本历史、审计日志与关联幂等记录，清理客户端白名单授权，并使已有客户端的旧游标触发全量重同步；AI 助手新增需确认的 `delete_collection` 工具。
+
 ### Changed
 
 - 恢复数据保留默认值为初始配置：`versions_per_record` 100、`version_retention_days` 180、`tombstone_retention_days` 90、`mutation_retention_days` 180、`change_log_retention_days` 30、`backup_keep` 14；维护任务间隔保持 24 小时。

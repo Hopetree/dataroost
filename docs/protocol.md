@@ -75,6 +75,7 @@
 - **版本历史 `record_versions`**：每次被接受的写入将**新状态**插入为该 `rev` 的版本行（`op` 为 `put` / `delete` / `restore`）；旧版本保持不变。
 - **墓碑**：删除写入 `deleted=1, payload=NULL` 的新 `rev`/`seq`，不物理抹除。
 - **清理水位线 `tombstone_watermark`**：后台清理过期墓碑后更新为被清理墓碑的最大 `seq`（全局、单调递增、只增不减）。清理同时删除其版本行。
+- 管理端删除集合会永久移除该集合及其记录、墓碑、版本历史、审计行与关联幂等结果，并清理客户端白名单中的该集合授权；若平台已有历史序号，`head` 与 `tombstone_watermark` 同步前进 1，使旧游标客户端在下次同步时触发 `resync_required` 而不是保留过期本地数据。
 - 记录对象（同步拉取、批量结果、管理 API 共用）：
 
 ```json
@@ -387,7 +388,7 @@ meta = { editSeq }
 - `POST /api/admin/logout`：需会话 + CSRF，删除会话并清除 Cookie。
 - 所有非 `GET` 管理请求（包括 logout）必须携带 `X-CSRF-Token` 头且匹配会话的 `csrf_token`，否则 403 `forbidden`。
 - 重置管理员密码（`init --reset-password`）会删除全部管理会话。
-- 管理端写操作与同步使用同一领域写入流程：生成正常 `rev/seq/change_log/record_versions`，actor/updated_by 为 `admin`，幂等命名空间 `admin`（`mutation_id` 重试返回已保存结果并标记 `replayed:true`）；集合缺少删除 API。
+- 管理端写操作与同步使用同一领域写入流程：生成正常 `rev/seq/change_log/record_versions`，actor/updated_by 为 `admin`，幂等命名空间 `admin`（`mutation_id` 重试返回已保存结果并标记 `replayed:true`）。集合删除仅通过管理端 `DELETE /api/admin/collections/{name}` 提供，同步 API 不提供删除集合。
 - 所有管理端写响应都是完整 mutation 结果：`{mutation_id, status, replayed, collection, id, rev, seq, record}`；乐观锁失败返回 409，响应顶层 `current` 为当前记录或 `null`，事务回滚（不保存幂等结果）。
 
 ### 7.2 端点清单
@@ -401,6 +402,7 @@ meta = { editSeq }
 | `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`last_change_at`） |
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |
 | `PATCH` | `/api/admin/collections/{name}` | 仅允许 `{schema_version}`；携带 `mode` 或未知字段 → 400；返回 `{collection}` |
+| `DELETE` | `/api/admin/collections/{name}` | 永久删除集合及其记录、墓碑、版本历史、审计行、关联幂等结果，并移除客户端白名单授权；返回 `{ok:true, collection, deleted:{records,versions,change_log,mutations,clients_updated}}`；不存在 → 404 |
 | `GET` | `/api/admin/collections/{name}/records` | `offset`(≥0) / `limit`(1..admin_page_size_max) / `q`(区分大小写的 ID 前缀) / `deleted=exclude\|include\|only`；返回 `{items,total,offset,limit}`，items 为不含 `payload` 的记录摘要，按 `id` 升序 |
 | `GET` | `/api/admin/collections/{name}/records/{id}` | 当前记录详情（含载荷与墓碑）：`{record}` |
 | `PUT` | `/api/admin/collections/{name}/records/{id}` | `{base_rev, payload, mutation_id}`；严格乐观锁；409 附 `current`；墓碑上 `base_rev=墓碑 rev` 可显式复活 |

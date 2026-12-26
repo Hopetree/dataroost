@@ -55,7 +55,7 @@
             <span class="cell-nowrap">{{ formatDateTime(row.last_change_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <div class="table-actions">
               <el-button
@@ -67,6 +67,15 @@
                 查看记录
               </el-button>
               <el-button size="small" text @click="openEdit(row)">修改 schema 版本</el-button>
+              <el-button
+                size="small"
+                type="danger"
+                text
+                :loading="deletingName === row.name"
+                @click="handleDelete(row)"
+              >
+                删除
+              </el-button>
             </div>
           </template>
         </el-table-column>
@@ -143,9 +152,14 @@
 <script setup lang="ts">
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
-import { createCollection, listCollections, updateSchemaVersion } from '@/api/collections'
+import {
+  createCollection,
+  deleteCollection,
+  listCollections,
+  updateSchemaVersion,
+} from '@/api/collections'
 import { errorMessage } from '@/api/http'
 import type { CollectionStats, CollectionMode } from '@/api/types'
 import { formatDateTime, formatNumber } from '@/utils/format'
@@ -227,6 +241,34 @@ async function submitEdit(): Promise<void> {
     ElMessage.error(errorMessage(err))
   } finally {
     editing.value = false
+  }
+}
+
+const deletingName = ref<string | null>(null)
+
+async function handleDelete(row: CollectionStats): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `删除集合“${row.name}”后，该集合内的 ${formatNumber(row.record_count)} 条存活记录、${formatNumber(row.tombstone_count)} 条墓碑记录、全部历史版本和审计记录将被永久删除，无法恢复；客户端白名单中的该集合授权也会被移除。`,
+      '删除集合',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  deletingName.value = row.name
+  try {
+    await deleteCollection(row.name)
+    ElMessage.success(`集合 ${row.name} 已删除`)
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['collections'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+      queryClient.invalidateQueries({ queryKey: ['clients'] }),
+    ])
+  } catch (err) {
+    ElMessage.error(errorMessage(err))
+  } finally {
+    deletingName.value = null
   }
 }
 </script>

@@ -24,6 +24,7 @@ from ..domain.admin import (
 )
 from ..domain.collections import (
     create_collection,
+    delete_collection,
     list_collections_with_stats,
     update_schema_version,
 )
@@ -316,6 +317,14 @@ async def admin_patch_collection(request: Request) -> JSONResponse:
         update_schema_version, ctx.db, name, body["schema_version"]
     )
     return json_response({"collection": collection.to_dict()})
+
+
+async def admin_delete_collection(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    name = request.path_params["name"]
+    deleted = await run_in_threadpool(delete_collection, ctx.db, name)
+    return json_response({"ok": True, "collection": name, "deleted": deleted})
 
 
 # ---------------------------------------------------------------------------
@@ -617,6 +626,7 @@ def admin_routes() -> list[Route]:
         Route("/api/admin/collections", admin_list_collections, methods=["GET"]),
         Route("/api/admin/collections", admin_create_collection, methods=["POST"]),
         Route("/api/admin/collections/{name}", admin_patch_collection, methods=["PATCH"]),
+        Route("/api/admin/collections/{name}", admin_delete_collection, methods=["DELETE"]),
         Route("/api/admin/collections/{name}/records", admin_list_records, methods=["GET"]),
         Route(
             "/api/admin/collections/{name}/records/{record_id}",

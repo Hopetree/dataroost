@@ -5,7 +5,7 @@ import os
 import sqlite3
 import time
 
-from conftest import ADMIN_PASSWORD
+from conftest import ADMIN_PASSWORD, mutation
 
 
 def test_admin_api_returns_not_initialized_before_init(make_env):
@@ -480,6 +480,84 @@ def test_collections_admin_create_patch_and_stats(env):
     assert item["record_count"] == 1
     assert item["tombstone_count"] == 1
     assert item["last_change_at"]
+
+
+def test_admin_collection_delete_cascades_and_invalidates_clients(env):
+    headers = env.admin_client()
+    env.create_collection("del.notes", "doc")
+    env.create_collection("keep.notes", "doc")
+    scoped_client, scoped_token = env.create_client(
+        name="scoped", collections=["del.notes", "keep.notes"]
+    )
+    all_client, all_token = env.create_client(name="all", collections=None)
+    env.batch(
+        scoped_token,
+        [
+            mutation("m-del-0001", collection="del.notes", record_id="a", base_rev=0, payload={"v": 1}),
+            mutation("m-del-0002", collection="del.notes", record_id="b", base_rev=0, payload={"v": 2}),
+            mutation("m-keep-0001", collection="keep.notes", record_id="k", base_rev=0, payload={"v": 9}),
+        ],
+    )
+    env.batch(
+        scoped_token,
+        [mutation("m-del-0003", collection="del.notes", record_id="a", base_rev=1, op="delete")],
+    )
+    with env.db.read() as conn:
+        old_head = int(conn.execute("SELECT value FROM meta WHERE key = 'last_seq'").fetchone()[0])
+
+    no_csrf = env.client.delete("/api/admin/collections/del.notes")
+    assert no_csrf.status_code == 403
+    deleted = env.client.delete("/api/admin/collections/del.notes", headers=headers)
+    assert deleted.status_code == 200, deleted.text
+    payload = deleted.json()
+    assert payload["ok"] is True
+    assert payload["collection"] == "del.notes"
+    assert payload["deleted"] == {
+        "records": 2,
+        "versions": 3,
+        "change_log": 3,
+        "mutations": 3,
+        "clients_updated": 1,
+    }
+
+    remaining = env.client.get("/api/admin/collections", headers=headers).json()["collections"]
+    assert [item["name"] for item in remaining] == ["keep.notes"]
+    assert env.client.get("/api/admin/collections/del.notes/records", headers=headers).status_code == 404
+    assert env.client.delete("/api/admin/collections/del.notes", headers=headers).status_code == 404
+    with env.db.read() as conn:
+        for table in ("records", "record_versions", "change_log"):
+            count = conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE collection = ?", ("del.notes",)  # noqa: S608
+            ).fetchone()[0]
+            assert count == 0
+        assert conn.execute("SELECT COUNT(*) FROM records WHERE collection = 'keep.notes'").fetchone()[0] == 1
+        assert conn.execute(
+            "SELECT COUNT(*) FROM mutations WHERE result_json LIKE '%del.notes%'"
+        ).fetchone()[0] == 0
+        new_head = int(conn.execute("SELECT value FROM meta WHERE key = 'last_seq'").fetchone()[0])
+        watermark = int(
+            conn.execute("SELECT value FROM meta WHERE key = 'tombstone_watermark'").fetchone()[0]
+        )
+        scoped_row = conn.execute(
+            "SELECT collections_json FROM clients WHERE id = ?", (scoped_client["id"],)
+        ).fetchone()
+        all_row = conn.execute(
+            "SELECT collections_json FROM clients WHERE id = ?", (all_client["id"],)
+        ).fetchone()
+    assert new_head == old_head + 1
+    assert watermark >= new_head
+    assert json.loads(scoped_row[0]) == ["keep.notes"]
+    assert json.loads(all_row[0]) is None
+
+    # The scoped token lost access to the deleted collection and is told to resync.
+    forbidden = env.client.get(
+        "/api/v1/collections/del.notes/changes", headers=env.auth(scoped_token)
+    )
+    assert forbidden.status_code == 403
+    resync = env.changes(scoped_token, "keep.notes", since=old_head)
+    assert resync["resync_required"] is True
+    # Unscoped clients still see the surviving collection.
+    assert [c["name"] for c in env.client.get("/api/v1/collections", headers=env.auth(all_token)).json()["collections"]] == ["keep.notes"]
 
 
 def test_admin_record_put_strict_optimistic_locking_and_replay(env):

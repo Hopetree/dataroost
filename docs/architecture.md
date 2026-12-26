@@ -90,6 +90,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - 版本清理同时受条数（`versions_per_record`）与天数（`version_retention_days`）约束；当前版本（`records.rev` 对应版本）**永不清理**；按条数裁剪使用窗口函数 `ROW_NUMBER()`。
 - 墓碑清理删除过期墓碑记录及其全部版本行并推进水位线；`change_log` 清理不影响 `seq` 连续性（`sqlite_sequence` 保留）与增量拉取（拉取基于 `records.seq`）。
 - 幂等记录与过期会话清理独立按各自保留期/过期时间执行。
+- 管理端删除集合会清理该集合的记录、墓碑、版本历史、审计行、关联幂等结果并移除客户端白名单授权；已有历史序号时同时推进 `head` 与 `tombstone_watermark`，强制旧游标客户端全量重同步。
 - 备份使用 `sqlite3.Connection.backup()`（在线备份 API）；`dataroost-*` 常规备份按 `backup_keep` 轮转；`pre-migrate-*`、`pre-restore-*` 安全副本不自动清理（更安全，代价是需人工归档）。恢复前校验完整性、schema 版本与必要表，自动生成 `pre-restore-*`，原子替换并清理 WAL/SHM。
 - 自动备份通过 `meta.last_backup_at` 记录上次成功备份时间，服务启动时补检，24 小时间隔。
 

@@ -353,6 +353,15 @@ test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({
   await page.getByRole('button', { name: '恢复为存活记录' }).click()
   await expect(page.getByRole('heading', { name: /task-1/ })).toContainText('存活')
   await expect(page.locator('.kv-list')).toContainText('#6')
+
+  // Delete the collection and its contents from the collection list.
+  await page.goto('/admin/collections')
+  await expect(row.getByText('v3', { exact: true })).toBeVisible()
+  await row.getByRole('button', { name: '删除', exact: true }).click()
+  const deleteCollectionDialog = page.getByRole('dialog', { name: '删除集合' })
+  await deleteCollectionDialog.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('集合 e2e.tasks 已删除')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'e2e.tasks' })).toHaveCount(0)
 })
 
 test('客户端 Token、备份与只读设置', async ({ page }) => {

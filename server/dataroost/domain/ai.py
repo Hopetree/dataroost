@@ -27,6 +27,7 @@ from ..storage.backups import backup_file_info, list_backups
 from ..storage.db import Database
 from .collections import (
     create_collection,
+    delete_collection,
     list_collections_with_stats,
     update_schema_version,
 )
@@ -234,7 +235,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool(
         "update_collection",
-        _write_note("更新已有集合的 schema_version（集合模式不可修改；没有删除集合的 API）"),
+        _write_note("更新已有集合的 schema_version（集合模式不可修改；删除集合请使用 delete_collection）"),
         _object_schema(
             {
                 "name": _string_schema("集合名"),
@@ -242,6 +243,11 @@ TOOLS: list[dict[str, Any]] = [
             },
             ["name", "schema_version"],
         ),
+    ),
+    _tool(
+        "delete_collection",
+        _write_note("永久删除集合及其全部记录、墓碑、版本历史、审计日志和相关幂等记录，无法恢复"),
+        _object_schema({"name": _string_schema("集合名")}, ["name"]),
     ),
     _tool(
         "put_record",
@@ -407,6 +413,7 @@ CONFIRM_REQUIRED_TOOLS = frozenset(
     {
         "create_collection",
         "update_collection",
+        "delete_collection",
         "put_record",
         "delete_record",
         "restore_record_version",
@@ -668,6 +675,8 @@ def _summarize_action(tool_name: str, args: dict[str, Any]) -> str:
         return f"创建集合 {args.get('name')}（{args.get('mode')}）"
     if tool_name == "update_collection":
         return f"更新集合 {args.get('name')} 的 schema_version 为 {args.get('schema_version')}"
+    if tool_name == "delete_collection":
+        return f"删除集合 {args.get('name')} 及其全部记录和历史版本"
     if tool_name == "put_record":
         return f"写入记录 {args.get('collection')}/{args.get('id')}（base_rev={args.get('base_rev')}）"
     if tool_name == "delete_record":
@@ -1156,6 +1165,9 @@ def _execute_write_tool(
     if tool_name == "update_collection":
         collection = update_schema_version(db, args["name"], args["schema_version"])
         return {"collection": collection.to_dict()}
+    if tool_name == "delete_collection":
+        deleted = delete_collection(db, args["name"])
+        return {"ok": True, "collection": args["name"], "deleted": deleted}
     if tool_name == "put_record":
         return admin_put_record(
             db,
