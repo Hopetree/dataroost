@@ -195,10 +195,10 @@ admin_page_size_max = 200
 json_max_depth = 64
 
 [retention]
-versions_per_record = 50
-version_retention_days = 90
-tombstone_retention_days = 30
-mutation_retention_days = 90        # 不得小于 tombstone_retention_days
+versions_per_record = 10
+version_retention_days = 30
+tombstone_retention_days = 15
+mutation_retention_days = 30        # 不得小于 tombstone_retention_days
 change_log_retention_days = 14
 backup_keep = 7
 maintenance_interval_hours = 24
