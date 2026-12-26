@@ -1,0 +1,708 @@
+"""AI assistant tests: model settings, tool loop, pending actions and CRUD resources."""
+
+from __future__ import annotations
+
+import io
+import json
+import ssl
+import urllib.error
+
+import pytest
+
+import dataroost.domain.ai as ai
+from dataroost.domain.errors import DomainError
+
+BASE_URL = "http://model.local/v1"
+
+
+def _save_settings(env, **overrides):
+    body = {
+        "base_url": BASE_URL,
+        "api_key": "test-secret-key-1234",
+        "models": ["model-a", "model-b"],
+        "default_model": "model-a",
+    }
+    body.update(overrides)
+    response = env.client.put("/api/admin/ai/settings", json=body, headers=env.admin_client())
+    assert response.status_code == 200, response.text
+    return response.json()["settings"]
+
+
+def _assistant_text(content: str) -> dict:
+    return {"role": "assistant", "content": content}
+
+
+def _assistant_tool_calls(calls: list[tuple[str, dict]], content: str | None = None) -> dict:
+    return {
+        "role": "assistant",
+        "content": content,
+        "tool_calls": [
+            {
+                "id": f"call_{index}",
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+            }
+            for index, (name, args) in enumerate(calls)
+        ],
+    }
+
+
+class FakeModel:
+    def __init__(self, responses: list[dict | Exception]) -> None:
+        self.responses = list(responses)
+        self.calls: list[dict] = []
+
+    def __call__(self, settings, model, messages, tools):
+        self.calls.append(
+            {
+                "settings": dict(settings),
+                "model": model,
+                "messages": json.loads(json.dumps(messages)),
+                "tools": tools,
+            }
+        )
+        if not self.responses:
+            raise AssertionError("unexpected extra model call")
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def _patch_model(monkeypatch, *responses):
+    fake = FakeModel(list(responses))
+    monkeypatch.setattr(ai, "_request_chat_completion", fake)
+    return fake
+
+
+def _chat(env, *, message="你好", conversation_id=None, model=None):
+    body = {"message": message}
+    if conversation_id is not None:
+        body["conversation_id"] = conversation_id
+    if model is not None:
+        body["model"] = model
+    return env.client.post("/api/admin/ai/chat", json=body, headers=env.admin_client())
+
+
+def _insert_conversation(env, conversation_id: str = "conv_test_0001") -> str:
+    now = ai.now_iso()
+    with env.db.write() as conn:
+        conn.execute(
+            "INSERT INTO ai_conversations(id, title, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (conversation_id, "测试对话", "model-a", now, now),
+        )
+    return conversation_id
+
+
+def _confirm(env, action_id: str):
+    return env.client.post(
+        f"/api/admin/ai/actions/{action_id}/confirm", headers=env.admin_client()
+    )
+
+
+def _cancel(env, action_id: str):
+    return env.client.post(
+        f"/api/admin/ai/actions/{action_id}/cancel", headers=env.admin_client()
+    )
+
+
+def test_ai_endpoints_require_init_and_auth(make_env):
+    env = make_env(init_admin=False)
+    assert env.client.get("/api/admin/ai/settings").status_code == 503
+    env = make_env()
+    for method, path in [
+        ("GET", "/api/admin/ai/settings"),
+        ("GET", "/api/admin/ai/conversations"),
+        ("POST", "/api/admin/ai/chat"),
+    ]:
+        response = env.client.request(method, path, json={} if method == "POST" else None)
+        assert response.status_code == 401, (path, response.text)
+
+
+def test_ai_settings_validation_masking_and_updates(env):
+    settings = env.client.get("/api/admin/ai/settings", headers=env.admin_client())
+    assert settings.status_code == 200
+    data = settings.json()["settings"]
+    assert data == {
+        "configured": False,
+        "base_url": "",
+        "api_key_configured": False,
+        "api_key_masked": "",
+        "models": [],
+        "default_model": "",
+        "updated_at": None,
+    }
+
+    # CSRF is required for writes.
+    no_csrf = env.client.put(
+        "/api/admin/ai/settings",
+        json={"base_url": BASE_URL, "models": ["m1"], "default_model": "m1"},
+    )
+    assert no_csrf.status_code == 403
+
+    invalid_bodies = [
+        {"base_url": "", "models": ["m1"], "default_model": "m1"},
+        {"base_url": "ftp://host/v1", "models": ["m1"], "default_model": "m1"},
+        {"base_url": "http://host/v1?x=1", "models": ["m1"], "default_model": "m1"},
+        {"base_url": BASE_URL, "models": [], "default_model": "m1"},
+        {"base_url": BASE_URL, "models": ["m1"], "default_model": "m2"},
+        {"base_url": BASE_URL, "models": [""], "default_model": ""},
+        {"base_url": BASE_URL, "models": "m1", "default_model": "m1"},
+    ]
+    for body in invalid_bodies:
+        response = env.client.put("/api/admin/ai/settings", json=body, headers=env.admin_client())
+        assert response.status_code == 400, (body, response.text)
+
+    saved = _save_settings(
+        env,
+        base_url=BASE_URL + "/",
+        models=["model-a", "model-a", "model-b"],
+        default_model="model-a",
+    )
+    assert saved == {
+        "configured": True,
+        "base_url": BASE_URL,
+        "api_key_configured": True,
+        "api_key_masked": "••••1234",
+        "models": ["model-a", "model-b"],
+        "default_model": "model-a",
+        "updated_at": saved["updated_at"],
+    }
+    raw = env.client.get("/api/admin/ai/settings", headers=env.admin_client()).text
+    assert "test-secret-key-1234" not in raw
+
+    # Omitting api_key keeps the stored key.
+    kept = _save_settings(env, default_model="model-b", api_key=None)
+    assert kept["api_key_configured"] is True
+    assert kept["api_key_masked"] == "••••1234"
+    assert kept["default_model"] == "model-b"
+
+    # Explicit empty string clears the key.
+    cleared = _save_settings(env, api_key="")
+    assert cleared["api_key_configured"] is False
+    assert cleared["api_key_masked"] == ""
+    internal = ai.get_ai_settings(env.db)
+    assert internal is not None and internal["api_key"] == ""
+
+
+def test_chat_requires_configuration_and_valid_model(env):
+    response = _chat(env)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ai_not_configured"
+
+    _save_settings(env)
+    response = _chat(env, model="not-configured")
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["field"] == "model"
+
+    response = env.client.post("/api/admin/ai/chat", json={"message": "  "}, headers=env.admin_client())
+    assert response.status_code == 400
+
+
+def test_chat_with_read_tools_context_history_and_conversation_lifecycle(env, monkeypatch):
+    _save_settings(env)
+    env.create_collection("todo.tasks", "doc")
+    headers = env.admin_client()
+    put = env.client.put(
+        "/api/admin/collections/todo.tasks/records/task-1",
+        json={"base_rev": 0, "payload": {"title": "hello ai"}, "mutation_id": "put-0000-1001"},
+        headers=headers,
+    )
+    assert put.status_code == 200
+
+    fake = _patch_model(
+        monkeypatch,
+        _assistant_tool_calls(
+            [
+                ("list_collections", {}),
+                ("get_record", {"collection": "todo.tasks", "id": "task-1"}),
+            ]
+        ),
+        _assistant_text("记录 task-1 的标题是 hello ai"),
+    )
+    response = _chat(env, message="查看一下 task-1")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    conversation_id = data["conversation"]["id"]
+    assert conversation_id.startswith("conv_")
+    assert data["conversation"]["title"] == "查看一下 task-1"
+    assert data["model"] == "model-a"
+    assert data["assistant_message"]["content"] == "记录 task-1 的标题是 hello ai"
+    assert data["pending_actions"] == []
+    assert data["user_message"]["role"] == "user"
+
+    assert len(fake.calls) == 2
+    first = fake.calls[0]
+    assert first["model"] == "model-a"
+    assert first["settings"]["api_key"] == "test-secret-key-1234"
+    assert first["messages"][0]["role"] == "system"
+    assert first["messages"][-1] == {"role": "user", "content": "查看一下 task-1"}
+    tool_names = {tool["function"]["name"] for tool in first["tools"]}
+    assert {"get_record", "put_record", "list_records", "create_client"} <= tool_names
+
+    second_messages = fake.calls[1]["messages"]
+    tool_messages = [item for item in second_messages if item["role"] == "tool"]
+    assert len(tool_messages) == 2
+    collections_result = json.loads(tool_messages[0]["content"])
+    assert collections_result["ok"] is True
+    assert collections_result["result"]["collections"][0]["name"] == "todo.tasks"
+    record_result = json.loads(tool_messages[1]["content"])
+    assert record_result["ok"] is True
+    assert record_result["result"]["record"]["payload"] == {"title": "hello ai"}
+
+    listed = env.client.get("/api/admin/ai/conversations", headers=headers)
+    assert listed.status_code == 200
+    conversations = listed.json()["conversations"]
+    assert conversations[0]["id"] == conversation_id
+    assert conversations[0]["message_count"] == 2
+
+    detail = env.client.get(f"/api/admin/ai/conversations/{conversation_id}", headers=headers)
+    assert detail.status_code == 200
+    detail_data = detail.json()
+    assert [item["role"] for item in detail_data["messages"]] == ["user", "assistant"]
+    assert detail_data["messages"][1]["content"] == "记录 task-1 的标题是 hello ai"
+    assert detail_data["pending_actions"] == []
+
+    # Second turn uses history and an explicitly selected model from the configured list.
+    fake2 = _patch_model(monkeypatch, _assistant_text("继续回答"))
+    second = _chat(env, message="继续", conversation_id=conversation_id, model="model-b")
+    assert second.status_code == 200, second.text
+    assert second.json()["model"] == "model-b"
+    sent_messages = fake2.calls[0]["messages"]
+    assert [item["role"] for item in sent_messages[:3]] == ["system", "user", "assistant"]
+    assert sent_messages[1]["content"] == "查看一下 task-1"
+    assert sent_messages[2]["content"] == "记录 task-1 的标题是 hello ai"
+    assert sent_messages[-1] == {"role": "user", "content": "继续"}
+    assert env.client.get(f"/api/admin/ai/conversations/{conversation_id}", headers=headers).json()["conversation"]["model"] == "model-b"
+
+    # Delete conversation (needs CSRF) and cascade messages.
+    assert env.client.delete(f"/api/admin/ai/conversations/{conversation_id}").status_code == 403
+    deleted = env.client.delete(
+        f"/api/admin/ai/conversations/{conversation_id}", headers=headers
+    )
+    assert deleted.status_code == 200
+    assert env.client.get(f"/api/admin/ai/conversations/{conversation_id}", headers=headers).status_code == 404
+    assert env.client.get("/api/admin/ai/conversations", headers=headers).json()["conversations"] == []
+
+
+def test_tool_errors_are_returned_to_model_instead_of_failing_chat(env, monkeypatch):
+    _save_settings(env)
+    fake = _patch_model(
+        monkeypatch,
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": "bad1", "type": "function", "function": {"name": "unknown_tool", "arguments": "{}"}},
+                {"id": "bad2", "type": "function", "function": {"name": "get_record", "arguments": "{not-json"}},
+                {
+                    "id": "bad3",
+                    "type": "function",
+                    "function": {
+                        "name": "get_record",
+                        "arguments": json.dumps({"collection": "missing", "id": "x"}),
+                    },
+                },
+            ],
+        },
+        _assistant_text("工具调用有误，已反馈"),
+    )
+    response = _chat(env, message="测试错误")
+    assert response.status_code == 200, response.text
+    assert response.json()["assistant_message"]["content"] == "工具调用有误，已反馈"
+    tool_messages = [item for item in fake.calls[1]["messages"] if item["role"] == "tool"]
+    assert len(tool_messages) == 3
+    assert json.loads(tool_messages[0]["content"])["error"]["code"] == "unknown_tool"
+    assert json.loads(tool_messages[1]["content"])["error"]["code"] == "invalid_tool_arguments"
+    assert json.loads(tool_messages[2]["content"])["error"]["code"] == "not_found"
+
+
+def test_pending_write_action_confirm_cancel_and_optimistic_lock(env, monkeypatch):
+    _save_settings(env)
+    env.create_collection("todo.tasks", "doc")
+    headers = env.admin_client()
+
+    fake = _patch_model(
+        monkeypatch,
+        _assistant_tool_calls(
+            [
+                (
+                    "put_record",
+                    {
+                        "collection": "todo.tasks",
+                        "id": "task-2",
+                        "base_rev": 0,
+                        "payload": {"title": "created via ai"},
+                    },
+                )
+            ]
+        ),
+        _assistant_text("已生成创建记录 task-2 的待确认操作，请确认。"),
+    )
+    response = _chat(env, message="创建 task-2")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    conversation_id = data["conversation"]["id"]
+    assert len(data["pending_actions"]) == 1
+    action = data["pending_actions"][0]
+    assert action["status"] == "pending"
+    assert action["tool_name"] == "put_record"
+    assert action["summary"].startswith("写入记录 todo.tasks/task-2")
+
+    # The model saw only a pending confirmation result; nothing was written yet.
+    tool_message = [m for m in fake.calls[1]["messages"] if m["role"] == "tool"][0]
+    tool_payload = json.loads(tool_message["content"])
+    assert tool_payload["status"] == "pending_confirmation"
+    assert tool_payload["action_id"] == action["id"]
+    assert env.record("todo.tasks", "task-2") is None
+
+    detail = env.client.get(f"/api/admin/ai/conversations/{conversation_id}", headers=headers).json()
+    assert detail["pending_actions"][0]["status"] == "pending"
+
+    # Confirm requires CSRF and executes exactly once.
+    assert env.client.post(f"/api/admin/ai/actions/{action['id']}/confirm").status_code == 403
+    confirmed = _confirm(env, action["id"])
+    assert confirmed.status_code == 200, confirmed.text
+    confirmed_data = confirmed.json()
+    assert confirmed_data["action"]["status"] == "executed"
+    assert confirmed_data["result"]["status"] == "applied"
+    record = env.record("todo.tasks", "task-2")
+    assert record is not None and record["payload"] == {"title": "created via ai"}
+    assert record["updated_by"] == "ai"
+    assert record["rev"] == 1
+
+    again = _confirm(env, action["id"])
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "ai_action_not_pending"
+
+    # Cancel path leaves record untouched.
+    _patch_model(
+        monkeypatch,
+        _assistant_tool_calls(
+            [("delete_record", {"collection": "todo.tasks", "id": "task-2", "base_rev": 1})]
+        ),
+        _assistant_text("已生成删除记录的待确认操作。"),
+    )
+    cancelled_chat = _chat(env, message="删除 task-2", conversation_id=conversation_id)
+    assert cancelled_chat.status_code == 200
+    cancel_action = cancelled_chat.json()["pending_actions"][0]
+    assert _cancel(env, cancel_action["id"]).json()["action"]["status"] == "cancelled"
+    assert _confirm(env, cancel_action["id"]).status_code == 409
+    assert env.record("todo.tasks", "task-2")["deleted"] is False
+
+    # Stale base_rev: confirmation fails with 409 rev_mismatch and marks action failed.
+    _patch_model(
+        monkeypatch,
+        _assistant_tool_calls(
+            [
+                (
+                    "put_record",
+                    {
+                        "collection": "todo.tasks",
+                        "id": "task-2",
+                        "base_rev": 0,
+                        "payload": {"title": "stale"},
+                    },
+                )
+            ]
+        ),
+        _assistant_text("已生成更新操作。"),
+    )
+    stale_chat = _chat(env, message="更新 task-2", conversation_id=conversation_id)
+    stale_action = stale_chat.json()["pending_actions"][0]
+    failed = _confirm(env, stale_action["id"])
+    assert failed.status_code == 409
+    assert failed.json()["error"]["code"] == "rev_mismatch"
+    assert failed.json()["current"]["rev"] == 1
+    assert env.record("todo.tasks", "task-2")["payload"] == {"title": "created via ai"}
+    detail = env.client.get(f"/api/admin/ai/conversations/{conversation_id}", headers=headers).json()
+    by_id = {item["id"]: item for item in detail["pending_actions"]}
+    assert by_id[stale_action["id"]]["status"] == "failed"
+    assert by_id[stale_action["id"]]["error"]["code"] == "rev_mismatch"
+
+
+def test_ai_crud_actions_for_resources(env):
+    env.create_collection("todo.tasks", "doc")
+    conv_id = _insert_conversation(env)
+
+    # Collections: create and update schema_version through pending actions.
+    created = ai.propose_action(
+        env.db, conv_id, "create_collection", {"name": "notes.docs", "mode": "kv", "schema_version": 1}
+    )
+    assert _confirm(env, created["id"]).status_code == 200
+    updated = ai.propose_action(
+        env.db, conv_id, "update_collection", {"name": "notes.docs", "schema_version": 3}
+    )
+    updated_response = _confirm(env, updated["id"])
+    assert updated_response.status_code == 200
+    assert updated_response.json()["result"]["collection"]["schema_version"] == 3
+    assert ai._execute_read_tool(env.db, env.config, "get_collection", {"name": "notes.docs"})["collection"]["schema_version"] == 3
+    assert ai._execute_read_tool(env.db, env.config, "list_collections", {})["collections"]
+
+    # Records: create/update/versions/restore/delete.
+    put1 = ai.propose_action(
+        env.db,
+        conv_id,
+        "put_record",
+        {"collection": "notes.docs", "id": "n1", "base_rev": 0, "payload": {"v": 1}},
+    )
+    assert _confirm(env, put1["id"]).status_code == 200
+    put2 = ai.propose_action(
+        env.db,
+        conv_id,
+        "put_record",
+        {"collection": "notes.docs", "id": "n1", "base_rev": 1, "payload": {"v": 2}},
+    )
+    assert _confirm(env, put2["id"]).status_code == 200
+    versions = ai._execute_read_tool(
+        env.db, env.config, "list_record_versions", {"collection": "notes.docs", "id": "n1"}
+    )
+    assert [item["rev"] for item in versions["items"]] == [2, 1]
+    version = ai._execute_read_tool(
+        env.db, env.config, "get_record_version", {"collection": "notes.docs", "id": "n1", "rev": 1}
+    )
+    assert version["version"]["payload"] == {"v": 1}
+    restore = ai.propose_action(
+        env.db,
+        conv_id,
+        "restore_record_version",
+        {"collection": "notes.docs", "id": "n1", "version_rev": 1, "base_rev": 2},
+    )
+    restore_response = _confirm(env, restore["id"])
+    assert restore_response.status_code == 200
+    assert restore_response.json()["result"]["record"]["payload"] == {"v": 1}
+    assert restore_response.json()["result"]["rev"] == 3
+
+    listed = ai._execute_read_tool(
+        env.db, env.config, "list_records", {"collection": "notes.docs", "q": "n", "limit": 10}
+    )
+    assert listed["total"] == 1
+    fetched = ai._execute_read_tool(
+        env.db, env.config, "get_record", {"collection": "notes.docs", "id": "n1"}
+    )
+    assert fetched["record"]["rev"] == 3
+
+    delete = ai.propose_action(
+        env.db, conv_id, "delete_record", {"collection": "notes.docs", "id": "n1", "base_rev": 3}
+    )
+    assert _confirm(env, delete["id"]).status_code == 200
+    tombstoned = ai._execute_read_tool(
+        env.db, env.config, "list_records", {"collection": "notes.docs", "deleted": "only"}
+    )
+    assert tombstoned["total"] == 1
+
+    # Hosted apps: read + update metadata.
+    app_dir = env.config.paths.apps_dir / "todo"
+    app_dir.mkdir(parents=True)
+    (app_dir / "index.html").write_text("<html><head><title>Todo</title></head></html>", encoding="utf-8")
+    apps = ai._execute_read_tool(env.db, env.config, "list_hosted_apps", {})
+    assert apps["apps"][0]["name"] == "todo"
+    assert ai._execute_read_tool(env.db, env.config, "get_hosted_app", {"name": "todo"})["app"]["name"] == "todo"
+    meta_action = ai.propose_action(
+        env.db,
+        conv_id,
+        "update_hosted_app_metadata",
+        {"name": "todo", "metadata": {"title": "AI Todo", "category": "效率", "tags": ["ai"]}},
+    )
+    meta_response = _confirm(env, meta_action["id"])
+    assert meta_response.status_code == 200, meta_response.text
+    assert meta_response.json()["result"]["app"]["title"] == "AI Todo"
+    stored = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
+    assert stored["title"] == "AI Todo" and stored["category"] == "效率"
+
+    # Clients: list/create/expiry/rotate/revoke/delete; one-time token only in confirm response.
+    assert ai._execute_read_tool(env.db, env.config, "list_clients", {})["clients"] == []
+    create_client_action = ai.propose_action(
+        env.db,
+        conv_id,
+        "create_client",
+        {
+            "name": "AI 客户端",
+            "kind": "extension",
+            "collections": ["notes.docs"],
+            "expires_at": None,
+        },
+    )
+    created_client = _confirm(env, create_client_action["id"])
+    assert created_client.status_code == 200, created_client.text
+    client_data = created_client.json()
+    token1 = client_data["token"]
+    assert token1.startswith("dr_")
+    client_id = client_data["result"]["client"]["id"]
+    assert "token" not in client_data["action"]["result"]
+    with env.db.read() as conn:
+        raw_action = conn.execute(
+            "SELECT result_json FROM ai_pending_actions WHERE id = ?", (create_client_action["id"],)
+        ).fetchone()["result_json"]
+    assert token1 not in raw_action
+    clients = ai._execute_read_tool(env.db, env.config, "list_clients", {})["clients"]
+    assert len(clients) == 1 and clients[0]["id"] == client_id
+
+    expire_at = "2099-01-01T00:00:00.000Z"
+    expiry_action = ai.propose_action(
+        env.db,
+        conv_id,
+        "update_client_expiry",
+        {"client_id": client_id, "expires_at": expire_at},
+    )
+    expiry_response = _confirm(env, expiry_action["id"])
+    assert expiry_response.status_code == 200
+    assert expiry_response.json()["result"]["client"]["expires_at"] == expire_at
+
+    rotate_action = ai.propose_action(env.db, conv_id, "rotate_client", {"client_id": client_id})
+    rotated = _confirm(env, rotate_action["id"])
+    assert rotated.status_code == 200
+    assert rotated.json()["token"].startswith("dr_")
+    assert rotated.json()["token"] != token1
+    assert "token" not in rotated.json()["action"]["result"]
+
+    # Deleting a non-revoked client fails and marks the action failed.
+    delete_unrevoked = ai.propose_action(env.db, conv_id, "delete_client", {"client_id": client_id})
+    failed_delete = _confirm(env, delete_unrevoked["id"])
+    assert failed_delete.status_code == 409
+    assert failed_delete.json()["error"]["code"] == "client_not_revoked"
+
+    revoke_action = ai.propose_action(env.db, conv_id, "revoke_client", {"client_id": client_id})
+    revoked = _confirm(env, revoke_action["id"])
+    assert revoked.status_code == 200
+    assert revoked.json()["result"]["client"]["revoked_at"] is not None
+
+    delete_revoked = ai.propose_action(env.db, conv_id, "delete_client", {"client_id": client_id})
+    deleted_client = _confirm(env, delete_revoked["id"])
+    assert deleted_client.status_code == 200
+    assert deleted_client.json()["result"] == {"ok": True, "client_id": client_id}
+    assert ai._execute_read_tool(env.db, env.config, "list_clients", {})["clients"] == []
+
+    # Backup: list + create.
+    assert ai._execute_read_tool(env.db, env.config, "list_backups", {})["backups"] == []
+    backup_action = ai.propose_action(env.db, conv_id, "create_backup", {})
+    backup_response = _confirm(env, backup_action["id"])
+    assert backup_response.status_code == 200
+    backup = backup_response.json()["result"]["backup"]
+    assert (env.config.paths.backups_dir / backup["filename"]).is_file()
+    assert len(ai._execute_read_tool(env.db, env.config, "list_backups", {})["backups"]) == 1
+
+    # Overview and read-only settings.
+    overview = ai._execute_read_tool(env.db, env.config, "get_overview", {})
+    assert overview["collections_count"] == 2
+    assert ai._execute_read_tool(env.db, env.config, "get_settings", {})["server"]["host"] == "127.0.0.1"
+
+
+def test_chat_max_tool_rounds_fallback(env, monkeypatch):
+    _save_settings(env)
+    responses = [_assistant_tool_calls([("list_collections", {})]) for _ in range(ai.MAX_TOOL_ROUNDS)]
+    _patch_model(monkeypatch, *responses)
+    response = _chat(env, message="循环调用工具")
+    assert response.status_code == 200, response.text
+    assert "工具调用上限" in response.json()["assistant_message"]["content"]
+
+
+def test_upstream_request_payload_ssl_and_error_handling(env, monkeypatch):
+    captured: dict = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {"choices": [{"message": {"role": "assistant", "content": "HTTP 模型回复"}}]}
+            ).encode()
+
+    def fake_urlopen(request, timeout=None, context=None):
+        captured["url"] = request.full_url
+        captured["headers"] = {key.lower(): value for key, value in request.header_items()}
+        captured["body"] = json.loads(request.data.decode())
+        captured["timeout"] = timeout
+        captured["context"] = context
+        return FakeResponse()
+
+    monkeypatch.setattr(ai.urllib.request, "urlopen", fake_urlopen)
+    message = ai._request_chat_completion(
+        {"base_url": "https://model.local/v1/", "api_key": "secret"},
+        "model-a",
+        [{"role": "user", "content": "hi"}],
+        ai.TOOLS,
+    )
+    assert message["content"] == "HTTP 模型回复"
+    assert captured["url"] == "https://model.local/v1/chat/completions"
+    assert captured["headers"]["authorization"] == "Bearer secret"
+    assert captured["body"]["model"] == "model-a"
+    assert captured["body"]["tools"] and captured["body"]["stream"] is False
+    assert captured["timeout"] == ai.HTTP_TIMEOUT_SECONDS
+    context = captured["context"]
+    assert context.verify_mode == ssl.CERT_NONE
+    assert context.check_hostname is False
+
+    # Full endpoint URLs are accepted without appending a duplicate path.
+    assert ai._chat_completions_url("http://host/v1/chat/completions/") == "http://host/v1/chat/completions"
+
+    def http_error(request, timeout=None, context=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            401,
+            "Unauthorized",
+            {},
+            io.BytesIO(b'{"error":{"message":"invalid api key"}}'),
+        )
+
+    monkeypatch.setattr(ai.urllib.request, "urlopen", http_error)
+    with pytest.raises(DomainError) as exc_info:
+        ai._request_chat_completion(
+            {"base_url": BASE_URL, "api_key": ""},
+            "model-a",
+            [{"role": "user", "content": "hi"}],
+            ai.TOOLS,
+        )
+    assert exc_info.value.code == "ai_upstream_error"
+    assert exc_info.value.status == 502
+    assert "invalid api key" in exc_info.value.message
+
+    def url_error(request, timeout=None, context=None):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(ai.urllib.request, "urlopen", url_error)
+    with pytest.raises(DomainError) as exc_info:
+        ai._request_chat_completion(
+            {"base_url": BASE_URL, "api_key": ""},
+            "model-a",
+            [{"role": "user", "content": "hi"}],
+            ai.TOOLS,
+        )
+    assert exc_info.value.code == "ai_upstream_error"
+    assert "无法连接模型接口" in exc_info.value.message
+
+
+def test_chat_upstream_failure_returns_502_and_keeps_user_message(env, monkeypatch):
+    _save_settings(env)
+    _patch_model(monkeypatch, DomainError("ai_upstream_error", "模型挂了", status=502))
+    response = _chat(env, message="你好")
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "ai_upstream_error"
+    conversations = env.client.get(
+        "/api/admin/ai/conversations", headers=env.admin_client()
+    ).json()["conversations"]
+    assert len(conversations) == 1
+    detail = env.client.get(
+        f"/api/admin/ai/conversations/{conversations[0]['id']}", headers=env.admin_client()
+    ).json()
+    assert [item["role"] for item in detail["messages"]] == ["user"]
+
+
+def test_tool_argument_validation_helpers():
+    with pytest.raises(DomainError) as exc_info:
+        ai.validate_tool_arguments("put_record", {"collection": "c", "id": "r"})
+    assert exc_info.value.code == "invalid_request"
+    with pytest.raises(DomainError):
+        ai.validate_tool_arguments("list_records", {"collection": "c", "limit": 101})
+    with pytest.raises(DomainError):
+        ai.validate_tool_arguments("list_records", {"collection": "c", "extra": 1})
+    with pytest.raises(DomainError):
+        ai.validate_tool_arguments("unknown_tool", {})
+    assert ai.validate_tool_arguments("put_record", {"collection": "c", "id": "r", "base_rev": 0, "payload": None})
+    assert ai.validate_tool_arguments("create_client", {"name": "x", "kind": "app", "collections": None})
+    assert ai._new_mutation_id().startswith("ai-")
+    assert ai.now_iso().endswith("Z")

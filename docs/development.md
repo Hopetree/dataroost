@@ -104,6 +104,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 | 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越、过期 Token 401 |
 | 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、概览、集合、记录 CRUD/409、版本/恢复、客户端 Token 创建/有效期/修改/轮换/吊销/删除、`/api/branding` 与 `/api/admin/settings` 平台标识、备份 |
 | 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、排序/筛选数据、`PUT …/metadata` 原子写入与未知字段保留、路径/符号链接边界、管理台鉴权与 CSRF |
+| AI 助手 | `tests/test_ai.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 不校验证书、错误处理 |
 | 存储与备份 | `tests/test_storage.py` | WAL、`0001_init.sql` + `0002_client_expiry.sql` 迁移与 `pre-migrate` 备份、备份白名单/清理/校验/恢复 |
 | 维护任务 | `tests/test_maintenance.py` | 版本/墓碑/审计/幂等/会话清理、水位线、自动备份 |
 | 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |

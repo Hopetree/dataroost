@@ -1,0 +1,59 @@
+# DataRoost AI 助手能力清单
+
+管理台「AI 助手」页面（`/admin/ai`）通过 OpenAI 兼容模型接口读取和操作 DataRoost 平台资源。本文按资源列出 AI 工具能力、确认规则与边界。
+
+## 1. 模型配置
+
+- 在管理台「AI 助手 → 模型配置」中配置**一个渠道**：`API Base URL`、`API Key`（可留空）、**多个模型**与**默认模型**。
+- 请求地址为 `<base_url>/chat/completions`（也支持直接填写完整的 `/chat/completions` 地址）；上游需要支持 OpenAI Chat Completions 的 `tools` / `tool_calls` 工具调用格式，使用非流式 JSON 响应。
+- 对话未指定模型时使用默认模型；也可以在对话顶部切换已配置的其他模型。
+- API Key 只保存在服务端数据库 `ai_settings` 中，读取接口只返回脱敏值（如 `••••1234`）；配置文件与数据库依赖主机权限/磁盘加密保护。
+- 按内部模型对接要求，HTTPS 上游请求不校验服务端证书（`ssl.CERT_NONE`）。
+- AI 模型配置本身不提供 AI 工具（不会被模型自行修改），只能通过管理台管理员会话 + CSRF 修改。
+
+## 2. 执行与确认机制
+
+- **只读工具**在对话请求中直接执行，结果返回给模型用于生成回复。
+- **写入类工具**不会立即修改平台数据：模型调用时只创建一个「待确认操作」（`ai_pending_actions`，状态 `pending`），并在回复中告知用户操作摘要；用户必须在聊天界面点击「确认执行」才会真正调用对应领域逻辑。
+- 写入工具使用平台现有领域写入流程与乐观锁：记录修改/删除/恢复必须提供 `base_rev`；`base_rev` 不匹配返回 `409 rev_mismatch` 且不修改数据，待确认操作标记为 `failed`。
+- 通过 AI 助手执行的写入记录 `updated_by` / `change_log.actor` 记为 `ai`，正常生成新 `rev` / `seq` / 版本历史，可像其他变更一样追溯与恢复。
+- 待确认操作只能确认或取消一次；已处理的操作再次确认返回 `409 ai_action_not_pending`。
+- **一次性 Token**：`create_client` / `rotate_client` 的明文 Token 只在确认执行的 HTTP 响应中返回一次并在界面弹窗展示，不写入对话消息、不写入待确认操作结果或日志。
+
+## 3. 按资源划分的能力清单
+
+| 资源 | 读取能力（只读工具） | 增删改能力（写入工具，确认后执行） | 说明与边界 |
+| --- | --- | --- | --- |
+| 平台概览 | `get_overview` | — | 版本、数据库/WAL 大小、集合/记录/墓碑/客户端数量、`head`、墓碑水位线、备份数量、最近备份、实例信息 |
+| 平台设置 | `get_settings` | — | 只读生效配置（网络/目录/限制/保留期/平台标识）；配置修改需编辑 `config.toml` 并重启 |
+| 集合 | `list_collections`、`get_collection` | `create_collection`（增）、`update_collection`（改 `schema_version`） | 集合名须匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`；模式 `kv`/`doc` 创建后不可修改；平台没有删除集合 API，AI 也不提供删除集合能力；创建已存在集合同样返回冲突 |
+| 记录 | `list_records`、`get_record`、`list_record_versions`、`get_record_version` | `put_record`（新增/修改/复活墓碑）、`delete_record`（生成墓碑）、`restore_record_version`（恢复历史版本） | 列表只支持记录 ID 前缀 `q` 与墓碑筛选，**不支持按 payload 全文搜索**；`put/delete/restore` 必须携带正确 `base_rev`；payload 遵循平台 `limits.max_payload_bytes` 等 JSON 校验；删除为墓碑而非物理删除；恢复历史版本生成新 `rev` 且不能选择删除态版本 |
+| 托管应用 | `list_hosted_apps`、`get_hosted_app` | `update_hosted_app_metadata` | 读取 `apps/` 下的应用展示信息；写入仅更新 `apps/<name>/app.json` 元数据（`title`/`description`/`category`/`tags`/`icon`/`accent`/`badge`/`featured`/`order`），应先读取并提交完整字段，保留已有未知字段；不提供 HTML 上传、HTML 编辑、应用删除能力 |
+| 客户端 | `list_clients` | `create_client`（新增）、`update_client_expiry`（改有效期）、`rotate_client`（轮换 Token）、`revoke_client`（吊销）、`delete_client`（删除） | 只返回列表元数据，不返回 Token 明文/哈希；`create_client`/`rotate_client` 的明文 Token 仅在确认响应中一次性返回；`delete_client` 只能删除已吊销客户端（未吊销返回 `client_not_revoked`）；过期/已吊销客户端不能轮换 |
+| 备份 | `list_backups` | `create_backup` | 读取备份文件名/类型/大小/时间；创建使用 SQLite 在线备份 API 并更新保留策略；备份下载通过管理台备份页/API，恢复必须停服后通过 CLI 执行，AI 不提供恢复能力 |
+| AI 模型配置 | —（无 AI 工具） | —（仅管理台「模型配置」） | 单渠道、多模型、默认模型；API Key 仅返回脱敏值 |
+| 对话记录 | 管理台自动加载当前对话历史 | 管理台新建/删除对话（`POST /api/admin/ai/chat` 自动创建、`DELETE /api/admin/ai/conversations/{id}` 级联删除） | 对话历史仅保存用户/助手消息文本与待确认操作；工具原始返回不持久化进对话消息；删除对话会级联删除消息与待确认操作 |
+
+## 4. 对话控制与保护限制
+
+- 单轮工具调用最多 `6` 轮；单轮最多生成 `10` 个待确认操作。
+- 单条工具结果超过 `64,000` 字符时截断后返回给模型。
+- 对话历史仅带最近 `20` 条消息、最多约 `24,000` 字符；单条用户消息上限 `32,000` 字符。
+- 上游模型接口超时 `120` 秒；超时/连接失败/非 2xx/非法响应返回 `502 ai_upstream_error`。
+- 模型配置限制：最多 `100` 个模型，模型名 1–200 字符；`default_model` 必须在模型列表中。
+- 待确认操作与对话数据保存在 SQLite（schema v3 的 `ai_*` 表），备份会包含这些表；运行期不提供字段级加密，请依赖主机账户与备份访问控制。
+
+## 5. 管理 API 摘要
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/ai/settings` | 读取脱敏后的模型配置 |
+| `PUT` | `/api/admin/ai/settings` | 保存模型配置（需 CSRF）：`{base_url, models, default_model, api_key?}`；`api_key` 缺省保持原值、空字符串清除 |
+| `GET` | `/api/admin/ai/conversations` | 对话列表（含 `message_count`） |
+| `GET` | `/api/admin/ai/conversations/{id}` | 对话详情：消息与待确认操作列表 |
+| `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话及级联数据（需 CSRF） |
+| `POST` | `/api/admin/ai/chat` | 发送消息：`{message, conversation_id?, model?}`（需 CSRF），返回对话/用户消息/助手消息/新建待确认操作 |
+| `POST` | `/api/admin/ai/actions/{id}/confirm` | 确认执行待确认操作（需 CSRF），返回操作结果；创建/轮换客户端时额外返回一次性 `token` |
+| `POST` | `/api/admin/ai/actions/{id}/cancel` | 取消待确认操作（需 CSRF） |
+
+详细请求/响应字段与错误码见 `docs/protocol.md`（发布包内为 `PROTOCOL.md`）。

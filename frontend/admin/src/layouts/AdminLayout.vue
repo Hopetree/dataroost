@@ -119,6 +119,7 @@
 
 <script setup lang="ts">
 import {
+  ChatDotRound,
   Collection,
   Download,
   Expand,
@@ -174,6 +175,13 @@ const navItems: NavItem[] = [
     to: { name: 'clients' },
     prefix: '/clients',
   },
+  {
+    name: 'ai',
+    label: 'AI 助手',
+    icon: ChatDotRound,
+    to: { name: 'ai' },
+    prefix: '/ai',
+  },
   { name: 'backups', label: '备份', icon: Download, to: { name: 'backups' }, prefix: '/backups' },
   { name: 'settings', label: '设置', icon: Setting, to: { name: 'settings' }, prefix: '/settings' },
 ]
@@ -210,6 +218,7 @@ const pageTitle = computed(() => {
     'record-detail': '记录详情',
     'record-versions': '版本历史',
     clients: '客户端',
+    ai: 'AI 助手',
     backups: '备份',
     settings: '设置',
     'not-found': '页面不存在',

@@ -267,6 +267,9 @@ python3.12 -B -m dataroost serve
 | systemd 启动失败并提示尚未初始化 | 使用 `dataroost` 用户与 `--config /etc/dataroost/config.toml` 先执行 `init`；查看 `journalctl -u dataroost`；确认 `/var/lib/dataroost` 属主为 `dataroost` |
 | Docker 容器反复重启 / unhealthy | `docker compose logs dataroost`：确认已执行 `docker compose run --rm dataroost init`、`deploy/docker/config/config.toml` 对 UID 10001 可读、端口映射与 `allowed_hosts` 一致；`docker compose exec -T dataroost python3 -B -m dataroost check` 自检 |
 | Docker 构建拉取基础镜像或 pip 失败 | 检查宿主机到镜像仓库/PyPI 的网络；可用 `PIP_INDEX_URL=<可用 PyPI 镜像> docker compose build`，或配置 Docker registry mirror 后重试 |
+| AI 助手提示 `ai_not_configured` | 在管理台「AI 助手 → 模型配置」填写 OpenAI 兼容 `API Base URL`、模型列表和默认模型；保存后重试对话 |
+| AI 助手返回 `502 ai_upstream_error` | 检查模型服务地址/端口、模型名是否正确，以及上游是否支持 OpenAI Chat Completions 的 `tools`/`tool_calls`；HTTPS 上游不校验证书。详细错误消息会显示上游状态与返回信息 |
+| AI 写入操作未生效 | 写入类工具只生成待确认操作，需在对话中点击「确认执行」；若 `base_rev` 已变化会返回 `409 rev_mismatch` 并标记操作失败，重新让 AI 读取最新记录后再操作 |
 
 ## 11. 安全提示
 

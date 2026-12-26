@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **AI 助手**：管理台新增「AI 助手」页面（`/admin/ai`），支持在管理台配置单个 OpenAI 兼容模型渠道、多个模型与默认模型（API Key 仅返回脱敏值，HTTPS 上游不校验证书）；对话通过工具调用读取和操作平台资源，支持概览、只读设置、集合（查询/创建/更新 schema_version）、记录（查询/写入/墓碑删除/版本历史恢复）、托管应用元数据、客户端 Token（列表/创建/有效期/轮换/吊销/删除，一次性 Token 仅在确认响应返回）与备份（列表/创建）。
+- **待确认写入机制**：AI 的写入类工具不直接执行，生成 `ai_pending_actions` 待确认操作，需管理员在界面确认后执行；记录类写入携带 `base_rev` 乐观锁校验，失败返回冲突并标记操作失败；写入者记为 `ai`。
+- **AI 数据表与接口**：schema v3 新增 `0003_ai.sql`（`ai_settings`、`ai_conversations`、`ai_messages`、`ai_pending_actions`）；管理 API 新增 `/api/admin/ai/settings`、`/api/admin/ai/conversations`、`/api/admin/ai/chat`、`/api/admin/ai/actions/{id}/confirm|cancel`。
+- **文档**：新增 `docs/ai-capabilities.md`（发布包内 `AI_CAPABILITIES.md`），按资源列出 AI 的读写能力、确认规则与边界。
+
 ## [0.1.1] - 2026-12-26
 
 ### Added

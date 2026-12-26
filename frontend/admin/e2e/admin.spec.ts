@@ -541,3 +541,38 @@ test('单 HTML 托管示例：首次接入、离线编辑、冲突副本与恢�
   await page.getByRole('button', { name: '保存并连接' }).click()
   await expect(page.locator('#setup-alert')).toContainText('Token 无效或已吊销')
 })
+
+test('AI 助手：模型配置与对话输入状态', async ({ page }) => {
+  const request = page.request
+  const csrf = await loginViaApi(request)
+  const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
+  await page.goto('/admin/ai')
+  await expect(mainHeading('AI 助手')).toBeVisible()
+  await expect(page.getByText('尚未配置 AI 模型渠道')).toBeVisible()
+
+  await page.getByRole('button', { name: '模型配置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '模型配置' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByPlaceholder('例如 http://127.0.0.1:8000/v1')).toBeVisible()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toBeHidden()
+
+  const response = await request.put('/api/admin/ai/settings', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: {
+      base_url: 'http://127.0.0.1:18080/v1',
+      api_key: 'e2e-model-key',
+      models: ['e2e-model-a', 'e2e-model-b'],
+      default_model: 'e2e-model-a',
+    },
+  })
+  expect(response.ok()).toBeTruthy()
+
+  await page.reload()
+  await expect(mainHeading('AI 助手')).toBeVisible()
+  await expect(page.getByText('尚未配置 AI 模型渠道')).toBeHidden()
+  await expect(page.locator('.ai-chat-head .el-select')).toContainText('e2e-model-a')
+  await expect(
+    page.getByPlaceholder('描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...'),
+  ).toBeEnabled()
+})

@@ -4,7 +4,7 @@
 
 ## 1. 目标与约束
 
-- **场景**：纯内网、本地自用、单用户、单进程的个人 JSON 数据中枢；为浏览器扩展与单 HTML 应用提供本地持久化与双向同步，并提供管理后台。
+- **场景**：纯内网、本地自用、单用户、单进程的个人 JSON 数据中枢；为浏览器扩展与单 HTML 应用提供本地持久化与双向同步，并提供管理后台与可选外部模型驱动的 AI 助手（OpenAI 兼容接口，工具调用操作平台资源）。
 - **最高优先级约束（二进制门禁）**：发布物必须在零安装 Python 3.12 环境中直接运行；运行期只允许标准库（含 Python 自带 stdlib 扩展模块）+ `starlette` + `uvicorn` 及其纯 Python 传递依赖；不加载第三方原生扩展、不启动外部进程、不调用外部二进制；前端产物只能是纯文本静态资源，无 CDN / 在线字体 / 在线图标 / WASM。
 - **开发环境无约束**：开发期可使用 Node、pnpm、Vitest、pytest、Playwright 等工具，但产物必须满足门禁。
 - **规模假设**：万级以内记录、KB 级 JSON；不针对高并发或大数据量设计；最终一致，不要求亚秒级实时。
@@ -40,7 +40,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - 写事务以 `BEGIN IMMEDIATE` 开始（`isolation_level=None` 手动管理），每次写入是一个独立事务；读请求使用自动提交连接。
 - 维护任务运行在进程内后台线程（启动时立即执行一次，之后周期执行），失败只记日志，不影响服务。
 
-## 3. 存储模型（schema v2：`0001_init.sql` + `0002_client_expiry.sql`）
+## 3. 存储模型（schema v3：`0001_init.sql` + `0002_client_expiry.sql` + `0003_ai.sql`）
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
@@ -53,6 +53,9 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 | `mutations` | `PK(client_id, mutation_id)`，`status, result_json, created_at` | 幂等结果（含冲突/错误结果）；`client_id` 为客户端 ID 或 `admin` |
 | `admin` | 单行 `id=1`，`password_hash, salt, params_json, updated_at` | scrypt 参数与盐/哈希 |
 | `admin_sessions` | `session_hash PK, csrf_token, created_at, expires_at, last_seen_at` | 只存随机会话 Token 的 SHA-256 |
+| `ai_settings` | 单行 `id=1`：`base_url, api_key, models_json, default_model, updated_at` | 单个 OpenAI 兼容渠道配置；支持多模型与默认模型；API Key 仅管理台脱敏返回 |
+| `ai_conversations` / `ai_messages` | 对话标题/模型/时间；消息 `role(user/assistant), content, model, meta_json` | 管理台 AI 助手对话历史（级联删除；不持久化工具原始结果） |
+| `ai_pending_actions` | `id PK, conversation_id, tool_name, arguments_json, summary, status(pending/executed/cancelled/failed), result_json, error_json, created_at, resolved_at` | AI 写入类工具生成的待确认操作；确认后才执行，一次性 Token 不写入结果 |
 
 迁移：纯 SQL 文件按 `0001_...`、`0002_...` 连续编号；启动/`init`/`check` 时按 `PRAGMA user_version` 在显式事务中逐个应用（不使用 `executescript`，避免隐式提交）；已有非空数据库迁移前先生成 `pre-migrate-*` 备份；版本高于程序支持范围时报错拒绝启动。
 
@@ -97,6 +100,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
   - **与初始方案的差异**：初始方案写的是数据库只存 `csrf_hash`，但又要求 `GET /api/admin/session` 在页面刷新后返回 `csrf_token`。仅存哈希无法反推出 Token，因此实现改为在 `admin_sessions` 保存随机 `csrf_token` 原文（它不是认证凭据；认证仍依赖 HttpOnly Cookie 对应的会话哈希）。这样刷新页面后管理台可以通过已认证的同源 `GET /session` 取回 CSRF Token，同时保持“不持久化在浏览器存储、只放内存”的设计。
 - **登录退避**：单进程内存态，连续失败 5 次锁定 30 秒，返回 429 与 `Retry-After`；成功登录清零。
 - **网络边界**：默认仅回环监听 + Host 白名单；CORS 默认关闭且仅作用于同步 API；管理台与 API 带安全头，管理台额外 CSP（脚本仅同源、样式允许构建所需内联样式、`frame-ancestors 'none'`）。
+- **AI 助手**：管理台 `/api/admin/ai/*` 全部需要管理员会话，写操作需 CSRF；模型渠道在管理台配置（`ai_settings` 保存单个渠道、多模型、默认模型），API Key 不返回明文，仅返回脱敏掩码；上游 OpenAI 兼容请求只使用标准库 `urllib.request` / `ssl`，不引入新依赖（HTTPS 上游按内部模型要求不校验证书）；AI 写入类工具绝不直接执行，而是写入 `ai_pending_actions`，经管理员在界面确认后才调用领域写入函数（记录写入使用 `base_rev` 乐观锁，`updated_by`/`change_log.actor` 为 `ai`，一次性 Token 仅确认响应返回）；对话与待确认操作保存在 SQLite，随备份一起保存，运行期不加密存储。AI 能力与工具边界见 `docs/ai-capabilities.md`。
 - **静态托管**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）；`/apps/` 与管理员同源，必须只放置可信自有代码。托管应用元数据 `apps/<name>/app.json` 的在线编辑需管理员会话 + CSRF，仅写入合法应用目录内文件（拒绝符号链接/越界路径），校验通过后原子替换并保留已有未知字段，不修改应用 HTML。
 - **不加密存储**：门禁排除了 `cryptography` 等二进制依赖；依赖主机账户权限、磁盘加密与备份访问控制。
 - **日志与错误**：不记录 Token 明文、密码、Cookie 值、请求体；错误响应不泄露堆栈。

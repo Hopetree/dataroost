@@ -1,0 +1,1460 @@
+"""AI assistant domain logic: model settings, conversations and tool execution.
+
+Only the Python standard library is used for the upstream OpenAI-compatible
+HTTP calls; HTTPS certificate verification is intentionally disabled for
+internal model endpoints.  Write operations proposed by the model never run
+immediately: they are stored as pending actions and only executed after an
+admin explicitly confirms them through the admin API.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import ssl
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any
+
+from .. import PROTOCOL_VERSION, SERVER_VERSION, __version__
+from ..config import AppConfig, public_config
+from ..maintenance import create_backup_and_record
+from ..storage.backups import backup_file_info, list_backups
+from ..storage.db import Database
+from .collections import (
+    create_collection,
+    list_collections_with_stats,
+    update_schema_version,
+)
+from .errors import DomainError, bad_request, not_found
+from .hosted_apps import list_hosted_apps, save_hosted_app_metadata
+from .records import (
+    admin_delete_record,
+    admin_put_record,
+    admin_restore_version,
+    get_admin_record,
+    get_record_version,
+    list_admin_records,
+    list_record_versions,
+    overall_stats,
+)
+from .timeutil import now_iso
+from .tokens import (
+    create_client,
+    delete_client,
+    list_clients,
+    revoke_client,
+    rotate_client,
+    update_client_expiry,
+)
+
+ACTION_ACTOR = "ai"
+HTTP_TIMEOUT_SECONDS = 120
+MAX_TOOL_ROUNDS = 6
+MAX_TOOL_RESULT_CHARS = 64000
+MAX_USER_MESSAGE_CHARS = 32000
+MAX_HISTORY_MESSAGES = 20
+MAX_HISTORY_CHARS = 24000
+MAX_MODELS = 100
+MAX_MODEL_NAME_LENGTH = 200
+MAX_BASE_URL_LENGTH = 500
+MAX_API_KEY_LENGTH = 4096
+
+_ACTION_LOCK = threading.Lock()
+
+SYSTEM_PROMPT = (
+    "你是 DataRoost 平台的 AI 助手。你可以通过提供的工具读取和管理 DataRoost 平台的资源："
+    "概览、只读设置、集合、记录、记录版本历史、托管应用元数据、客户端 Token 和备份。"
+    "当用户要求基于平台数据回答或处理数据时，必须先调用工具获取真实数据，不要编造记录或结果。"
+    "写入类工具（新增、修改、删除、创建 Token、备份等）不会立即执行，而是生成待用户确认的操作；"
+    "你必须在回复中明确告知用户已生成待确认操作及其摘要，等待用户在界面上确认，绝不能声称操作已执行。"
+    "修改或删除已有记录时，先读取当前记录并使用准确的 base_rev（乐观锁）；创建新记录时 base_rev=0。"
+    "集合模式创建后不可修改；记录 ID 前缀搜索只针对记录 ID，不支持对 payload 做全文搜索。"
+    "回答使用中文，简洁清晰；如操作需要用户补充信息，请明确询问。"
+)
+
+
+def _string_schema(description: str) -> dict[str, Any]:
+    return {"type": "string", "description": description}
+
+
+def _integer_schema(description: str, *, minimum: int | None = None, maximum: int | None = None) -> dict[str, Any]:
+    schema: dict[str, Any] = {"type": "integer", "description": description}
+    if minimum is not None:
+        schema["minimum"] = minimum
+    if maximum is not None:
+        schema["maximum"] = maximum
+    return schema
+
+
+def _write_note(description: str) -> str:
+    return f"{description}（该操作会生成待用户确认项，确认后才会真正执行）"
+
+
+def _object_schema(
+    properties: dict[str, Any] | None = None,
+    required: list[str] | None = None,
+    *,
+    additional_properties: bool = False,
+) -> dict[str, Any]:
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": properties or {},
+        "additionalProperties": additional_properties,
+    }
+    if required:
+        schema["required"] = required
+    return schema
+
+
+def _tool(
+    name: str,
+    description: str,
+    parameters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": parameters or _object_schema(),
+        },
+    }
+
+
+TOOLS: list[dict[str, Any]] = [
+    _tool(
+        "get_overview",
+        "读取平台概览：版本、数据库大小、集合/记录/墓碑/客户端数量、head、水位线、备份数量等。",
+    ),
+    _tool(
+        "get_settings",
+        "读取平台当前生效的只读配置（网络、目录、限制、保留期、品牌标识等）。",
+    ),
+    _tool(
+        "list_collections",
+        "列出全部集合及其模式、schema_version、存活记录数、墓碑数与最近变更时间。",
+    ),
+    _tool(
+        "get_collection",
+        "读取指定集合的详情与统计。",
+        _object_schema(
+            {"name": _string_schema("集合名")},
+            ["name"],
+        ),
+    ),
+    _tool(
+        "list_records",
+        "列出或按记录 ID 前缀搜索集合中的记录摘要（不含 payload）；q 仅匹配 ID 前缀，不能搜索 payload 内容。删除记录（墓碑）需用 get_record 查看完整内容。",
+        _object_schema(
+            {
+                "collection": _string_schema("集合名"),
+                "q": _string_schema("记录 ID 前缀（区分大小写），可选"),
+                "deleted": {
+                    "type": "string",
+                    "enum": ["exclude", "include", "only"],
+                    "description": "墓碑筛选：exclude 隐藏（默认）/ include 包含 / only 仅墓碑",
+                },
+                "offset": _integer_schema("分页偏移，默认 0", minimum=0),
+                "limit": _integer_schema("返回条数，默认 20，最大 100", minimum=1, maximum=100),
+            },
+            ["collection"],
+        ),
+    ),
+    _tool(
+        "get_record",
+        "读取指定记录的完整内容（含 payload 与 rev，可用 rev 作为修改/删除时的 base_rev）；记录不存在返回错误。",
+        _object_schema(
+            {
+                "collection": _string_schema("集合名"),
+                "id": _string_schema("记录 ID"),
+            },
+            ["collection", "id"],
+        ),
+    ),
+    _tool(
+        "list_record_versions",
+        "列出指定记录的版本历史摘要（含 rev、deleted、op、updated_at、payload_bytes，不含 payload）。",
+        _object_schema(
+            {
+                "collection": _string_schema("集合名"),
+                "id": _string_schema("记录 ID"),
+                "before_rev": _integer_schema("只看 rev 小于该值的版本，可选", minimum=0),
+                "limit": _integer_schema("返回条数，默认 20，最大 100", minimum=1, maximum=100),
+            },
+            ["collection", "id"],
+        ),
+    ),
+    _tool(
+        "get_record_version",
+        "读取指定记录某个历史版本的完整内容。",
+        _object_schema(
+            {
+                "collection": _string_schema("集合名"),
+                "id": _string_schema("记录 ID"),
+                "rev": _integer_schema("版本号 rev", minimum=0),
+            },
+            ["collection", "id", "rev"],
+        ),
+    ),
+    _tool(
+        "list_hosted_apps",
+        "列出托管在 apps/ 目录下的单 HTML 应用及其展示元数据（标题、分类、标签、强调色等）。",
+    ),
+    _tool(
+        "get_hosted_app",
+        "读取指定托管应用的元数据详情。",
+        _object_schema({"name": _string_schema("应用目录名")}, ["name"]),
+    ),
+    _tool(
+        "list_clients",
+        "列出全部客户端及其类型、集合白名单、状态、有效期与最近活跃时间（不含 Token 明文/哈希）。",
+    ),
+    _tool(
+        "list_backups",
+        "列出备份文件（常规备份、迁移前/恢复前安全副本）及大小、创建时间。",
+    ),
+    _tool(
+        "create_collection",
+        _write_note("创建一个新集合；name 需符合 ^[a-z0-9][a-z0-9._-]{0,63}$，mode 为 kv 或 doc 且创建后不可修改"),
+        _object_schema(
+            {
+                "name": _string_schema("集合名"),
+                "mode": {"type": "string", "enum": ["kv", "doc"], "description": "集合模式"},
+                "schema_version": _integer_schema("业务 schema 版本，非负整数，默认 1", minimum=0),
+            },
+            ["name", "mode"],
+        ),
+    ),
+    _tool(
+        "update_collection",
+        _write_note("更新已有集合的 schema_version（集合模式不可修改；没有删除集合的 API）"),
+        _object_schema(
+            {
+                "name": _string_schema("集合名"),
+                "schema_version": _integer_schema("新的 schema_version，非负整数", minimum=0),
+            },
+            ["name", "schema_version"],
+        ),
+    ),
+    _tool(
+        "put_record",
+        _write_note(
+            "创建、更新或复活一条记录；修改/复活前请先 get_record 取得当前 rev 作为 base_rev，创建新记录时 base_rev=0；payload 为任意合法 JSON，大小受平台 payload 限制"
+        ),
+        _object_schema(
+            {
+                "collection": _string_schema("集合名"),
+                "id": _string_schema("记录 ID"),
+                "base_rev": _integer_schema("乐观锁基线版本：创建为 0，修改/复活为当前 rev", minimum=0),
+                "payload": {"description": "记录的 JSON 载荷（任意合法 JSON 值，不能省略）"},
+            },
+            ["collection", "id", "base_rev", "payload"],
+        ),
+    ),
+    _tool(
+        "delete_record",
+        _write_note("删除记录（生成墓碑，不物理删除）；修改前请先 get_record 取得当前 rev 作为 base_rev"),
+        _object_schema(
+            {
+                "collection": _string_schema("集合名"),
+                "id": _string_schema("记录 ID"),
+                "base_rev": _integer_schema("当前记录 rev", minimum=0),
+            },
+            ["collection", "id", "base_rev"],
+        ),
+    ),
+    _tool(
+        "restore_record_version",
+        _write_note("把记录恢复到指定历史版本（生成新 rev，不改写历史）；需提供当前 rev 作为 base_rev 与目标 version_rev"),
+        _object_schema(
+            {
+                "collection": _string_schema("集合名"),
+                "id": _string_schema("记录 ID"),
+                "version_rev": _integer_schema("要恢复到的历史版本 rev", minimum=0),
+                "base_rev": _integer_schema("当前记录 rev", minimum=0),
+            },
+            ["collection", "id", "version_rev", "base_rev"],
+        ),
+    ),
+    _tool(
+        "update_hosted_app_metadata",
+        _write_note(
+            "更新托管应用的 app.json 元数据；先 get_hosted_app 读取现有元数据，metadata 为完整字段对象（title/description/category/tags/icon/accent/badge/featured/order）"
+        ),
+        _object_schema(
+            {
+                "name": _string_schema("应用目录名"),
+                "metadata": {"type": "object", "description": "app.json 元数据字段对象"},
+            },
+            ["name", "metadata"],
+        ),
+    ),
+    _tool(
+        "create_client",
+        _write_note(
+            "创建客户端并生成一次性 Token；确认执行后明文 Token 只在确认响应中返回一次，不会存入 AI 对话或日志"
+        ),
+        _object_schema(
+            {
+                "name": _string_schema("客户端名称（1-100 字符）"),
+                "kind": {"type": "string", "enum": ["extension", "app", "other"], "description": "客户端类型"},
+                "collections": {
+                    "type": ["array", "null"],
+                    "items": {"type": "string"},
+                    "description": "允许访问的集合名数组；传 null 或不传表示允许所有集合",
+                },
+                "expires_at": {
+                    "type": ["string", "null"],
+                    "description": "UTC ISO-8601 到期时间（必须晚于当前时间）；传 null 或不传表示永不过期",
+                },
+            },
+            ["name", "kind"],
+        ),
+    ),
+    _tool(
+        "update_client_expiry",
+        _write_note("修改客户端 Token 有效期；expires_at 为 null 表示永不过期，非空必须晚于当前时间；已吊销客户端不可修改"),
+        _object_schema(
+            {
+                "client_id": _string_schema("客户端 ID（cl_...）"),
+                "expires_at": {
+                    "type": ["string", "null"],
+                    "description": "UTC ISO-8601 到期时间，或 null 表示永不过期",
+                },
+            },
+            ["client_id", "expires_at"],
+        ),
+    ),
+    _tool(
+        "rotate_client",
+        _write_note("轮换客户端 Token，旧 Token 立即失效；确认执行后新明文 Token 只在确认响应中返回一次"),
+        _object_schema({"client_id": _string_schema("客户端 ID（cl_...）")}, ["client_id"]),
+    ),
+    _tool(
+        "revoke_client",
+        _write_note("吊销客户端 Token（幂等），吊销后 Token 立即失效"),
+        _object_schema({"client_id": _string_schema("客户端 ID（cl_...）")}, ["client_id"]),
+    ),
+    _tool(
+        "delete_client",
+        _write_note("永久删除客户端记录；仅已吊销客户端可删除，未吊销时需先调用 revoke_client"),
+        _object_schema({"client_id": _string_schema("客户端 ID（cl_...）")}, ["client_id"]),
+    ),
+    _tool(
+        "create_backup",
+        _write_note("立即创建一份 SQLite 一致性备份并更新备份记录"),
+    ),
+]
+
+TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+    tool["function"]["name"]: tool["function"]["parameters"] for tool in TOOLS
+}
+CONFIRM_REQUIRED_TOOLS = frozenset(
+    {
+        "create_collection",
+        "update_collection",
+        "put_record",
+        "delete_record",
+        "restore_record_version",
+        "update_hosted_app_metadata",
+        "create_client",
+        "update_client_expiry",
+        "rotate_client",
+        "revoke_client",
+        "delete_client",
+        "create_backup",
+    }
+)
+READ_ONLY_TOOLS = frozenset(TOOL_SCHEMAS) - CONFIRM_REQUIRED_TOOLS
+
+
+# ---------------------------------------------------------------------------
+# validation
+# ---------------------------------------------------------------------------
+
+
+def validate_base_url(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise bad_request("base_url 不能为空", field="base_url")
+    raw = value.strip().rstrip("/")
+    if len(raw) > MAX_BASE_URL_LENGTH:
+        raise bad_request(f"base_url 不能超过 {MAX_BASE_URL_LENGTH} 个字符", field="base_url")
+    parsed = urllib.parse.urlsplit(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise bad_request("base_url 必须是合法的 http:// 或 https:// 地址", field="base_url")
+    if parsed.query or parsed.fragment:
+        raise bad_request("base_url 不能包含查询参数或片段", field="base_url")
+    return raw
+
+
+def validate_models(value: Any) -> list[str]:
+    if not isinstance(value, list) or not value:
+        raise bad_request("models 必须是非空字符串数组", field="models")
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            raise bad_request("models 只能包含字符串", field="models")
+        name = item.strip()
+        if not name:
+            raise bad_request("models 不能包含空字符串", field="models")
+        if len(name) > MAX_MODEL_NAME_LENGTH:
+            raise bad_request(f"模型名不能超过 {MAX_MODEL_NAME_LENGTH} 个字符", field="models")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+            raise bad_request("模型名不能包含控制字符", field="models")
+        if name not in seen:
+            seen.add(name)
+            result.append(name)
+        if len(result) > MAX_MODELS:
+            raise bad_request(f"模型数量不能超过 {MAX_MODELS} 个", field="models")
+    return result
+
+
+def validate_default_model(value: Any, models: list[str]) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise bad_request("default_model 不能为空", field="default_model")
+    name = value.strip()
+    if name not in models:
+        raise bad_request("default_model 必须在 models 列表中", field="default_model")
+    return name
+
+
+def validate_api_key(value: Any) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise bad_request("api_key 必须是字符串", field="api_key")
+    if len(value) > MAX_API_KEY_LENGTH:
+        raise bad_request(f"api_key 不能超过 {MAX_API_KEY_LENGTH} 个字符", field="api_key")
+    return value.strip()
+
+
+def _mask_api_key(value: str) -> str:
+    if not value:
+        return ""
+    if len(value) <= 4:
+        return "••••"
+    return f"••••{value[-4:]}"
+
+
+def _settings_from_row(row: Any) -> dict[str, Any]:
+    return {
+        "base_url": row["base_url"],
+        "api_key": row["api_key"],
+        "models": json.loads(row["models_json"]),
+        "default_model": row["default_model"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _public_settings(settings: dict[str, Any] | None) -> dict[str, Any]:
+    if settings is None:
+        return {
+            "configured": False,
+            "base_url": "",
+            "api_key_configured": False,
+            "api_key_masked": "",
+            "models": [],
+            "default_model": "",
+            "updated_at": None,
+        }
+    api_key = settings["api_key"]
+    return {
+        "configured": True,
+        "base_url": settings["base_url"],
+        "api_key_configured": bool(api_key),
+        "api_key_masked": _mask_api_key(api_key),
+        "models": settings["models"],
+        "default_model": settings["default_model"],
+        "updated_at": settings["updated_at"],
+    }
+
+
+def get_ai_settings(db: Database) -> dict[str, Any] | None:
+    with db.read() as conn:
+        row = conn.execute(
+            "SELECT base_url, api_key, models_json, default_model, updated_at "
+            "FROM ai_settings WHERE id = 1"
+        ).fetchone()
+    return _settings_from_row(row) if row is not None else None
+
+
+def get_public_ai_settings(db: Database) -> dict[str, Any]:
+    return _public_settings(get_ai_settings(db))
+
+
+def save_ai_settings(
+    db: Database,
+    *,
+    base_url: Any,
+    models: Any,
+    default_model: Any,
+    api_key: Any = None,
+) -> dict[str, Any]:
+    clean_base_url = validate_base_url(base_url)
+    clean_models = validate_models(models)
+    clean_default = validate_default_model(default_model, clean_models)
+    with db.write() as conn:
+        existing = conn.execute("SELECT api_key FROM ai_settings WHERE id = 1").fetchone()
+        if api_key is None:
+            clean_api_key = existing["api_key"] if existing is not None else ""
+        else:
+            clean_api_key = validate_api_key(api_key)
+        now = now_iso()
+        conn.execute(
+            "INSERT INTO ai_settings(id, base_url, api_key, models_json, default_model, updated_at) "
+            "VALUES (1, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, "
+            "api_key = excluded.api_key, models_json = excluded.models_json, "
+            "default_model = excluded.default_model, updated_at = excluded.updated_at",
+            (
+                clean_base_url,
+                clean_api_key,
+                json.dumps(clean_models, ensure_ascii=False),
+                clean_default,
+                now,
+            ),
+        )
+        row = conn.execute(
+            "SELECT base_url, api_key, models_json, default_model, updated_at "
+            "FROM ai_settings WHERE id = 1"
+        ).fetchone()
+        assert row is not None
+        return _public_settings(_settings_from_row(row))
+
+
+def _require_ai_settings(db: Database) -> dict[str, Any]:
+    settings = get_ai_settings(db)
+    if settings is None or not settings["base_url"] or not settings["models"] or not settings["default_model"]:
+        raise DomainError(
+            "ai_not_configured",
+            "请先在「AI 助手 → 模型配置」中配置模型渠道、模型列表与默认模型",
+            status=400,
+            details={},
+        )
+    return settings
+
+
+# ---------------------------------------------------------------------------
+# tool argument validation
+# ---------------------------------------------------------------------------
+
+
+def _type_ok(value: Any, expected: str) -> bool:
+    if expected == "null":
+        return value is None
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "object":
+        return isinstance(value, dict)
+    return True
+
+
+def _validate_schema_value(value: Any, schema: dict[str, Any], path: str) -> None:
+    if "enum" in schema and value not in schema["enum"]:
+        allowed = "、".join(str(item) for item in schema["enum"])
+        raise bad_request(f"参数 {path} 必须是以下值之一: {allowed}", field=path)
+    expected = schema.get("type")
+    if expected is not None:
+        types = expected if isinstance(expected, list) else [expected]
+        if not any(_type_ok(value, str(item)) for item in types):
+            raise bad_request(f"参数 {path} 类型不正确", field=path)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            raise bad_request(f"参数 {path} 不能小于 {schema['minimum']}", field=path)
+        if "maximum" in schema and value > schema["maximum"]:
+            raise bad_request(f"参数 {path} 不能大于 {schema['maximum']}", field=path)
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for index, item in enumerate(value):
+            _validate_schema_value(item, schema["items"], f"{path}[{index}]")
+    if isinstance(value, dict):
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            for required_key in schema.get("required", []):
+                if required_key not in value:
+                    raise bad_request(f"缺少参数 {path}.{required_key}", field=f"{path}.{required_key}")
+            for key, item in value.items():
+                if key not in properties:
+                    if schema.get("additionalProperties") is False:
+                        raise bad_request(f"未知参数 {path}.{key}", field=f"{path}.{key}")
+                    continue
+                _validate_schema_value(item, properties[key], f"{path}.{key}")
+
+
+def validate_tool_arguments(tool_name: str, arguments: Any) -> dict[str, Any]:
+    schema = TOOL_SCHEMAS.get(tool_name)
+    if schema is None:
+        raise bad_request(f"未知工具: {tool_name}", field="tool")
+    if not isinstance(arguments, dict):
+        raise bad_request("工具参数必须是 JSON 对象", field="arguments")
+    _validate_schema_value(arguments, schema, tool_name)
+    return arguments
+
+
+def _summarize_action(tool_name: str, args: dict[str, Any]) -> str:
+    if tool_name == "create_collection":
+        return f"创建集合 {args.get('name')}（{args.get('mode')}）"
+    if tool_name == "update_collection":
+        return f"更新集合 {args.get('name')} 的 schema_version 为 {args.get('schema_version')}"
+    if tool_name == "put_record":
+        return f"写入记录 {args.get('collection')}/{args.get('id')}（base_rev={args.get('base_rev')}）"
+    if tool_name == "delete_record":
+        return f"删除记录 {args.get('collection')}/{args.get('id')}（base_rev={args.get('base_rev')}）"
+    if tool_name == "restore_record_version":
+        return (
+            f"恢复记录 {args.get('collection')}/{args.get('id')} 到版本 rev {args.get('version_rev')}"
+            f"（base_rev={args.get('base_rev')}）"
+        )
+    if tool_name == "update_hosted_app_metadata":
+        return f"更新托管应用 {args.get('name')} 的元数据"
+    if tool_name == "create_client":
+        return f"创建客户端 {args.get('name')}（{args.get('kind')}）"
+    if tool_name == "update_client_expiry":
+        return f"修改客户端 {args.get('client_id')} 的有效期为 {args.get('expires_at')}"
+    if tool_name == "rotate_client":
+        return f"轮换客户端 {args.get('client_id')} 的 Token"
+    if tool_name == "revoke_client":
+        return f"吊销客户端 {args.get('client_id')}"
+    if tool_name == "delete_client":
+        return f"删除客户端 {args.get('client_id')}"
+    if tool_name == "create_backup":
+        return "创建平台数据库备份"
+    return f"执行操作 {tool_name}"
+
+
+# ---------------------------------------------------------------------------
+# conversations and pending actions storage
+# ---------------------------------------------------------------------------
+
+
+def _conversation_from_row(row: Any, *, message_count: int | None = None) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": row["id"],
+        "title": row["title"],
+        "model": row["model"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    if message_count is not None:
+        data["message_count"] = message_count
+    return data
+
+
+def _message_from_row(row: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": row["id"],
+        "conversation_id": row["conversation_id"],
+        "role": row["role"],
+        "content": row["content"],
+        "model": row["model"],
+        "created_at": row["created_at"],
+    }
+    if row["meta_json"]:
+        data["meta"] = json.loads(row["meta_json"])
+    return data
+
+
+def _action_from_row(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "conversation_id": row["conversation_id"],
+        "tool_name": row["tool_name"],
+        "arguments": json.loads(row["arguments_json"]),
+        "summary": row["summary"],
+        "status": row["status"],
+        "result": json.loads(row["result_json"]) if row["result_json"] else None,
+        "error": json.loads(row["error_json"]) if row["error_json"] else None,
+        "created_at": row["created_at"],
+        "resolved_at": row["resolved_at"],
+    }
+
+
+def list_conversations(db: Database) -> list[dict[str, Any]]:
+    with db.read() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.title, c.model, c.created_at, c.updated_at, "
+            "(SELECT COUNT(*) FROM ai_messages m WHERE m.conversation_id = c.id) AS message_count "
+            "FROM ai_conversations c ORDER BY c.updated_at DESC, c.id DESC"
+        ).fetchall()
+    return [_conversation_from_row(row, message_count=int(row["message_count"])) for row in rows]
+
+
+def get_conversation(db: Database, conversation_id: str) -> dict[str, Any]:
+    with db.read() as conn:
+        row = conn.execute(
+            "SELECT id, title, model, created_at, updated_at FROM ai_conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+        if row is None:
+            raise not_found("对话不存在", details={"conversation_id": conversation_id})
+        messages = conn.execute(
+            "SELECT id, conversation_id, role, content, model, meta_json, created_at "
+            "FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC",
+            (conversation_id,),
+        ).fetchall()
+        action_rows = conn.execute(
+            "SELECT id, conversation_id, tool_name, arguments_json, summary, status, "
+            "result_json, error_json, created_at, resolved_at "
+            "FROM ai_pending_actions WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC",
+            (conversation_id,),
+        ).fetchall()
+    return {
+        "conversation": _conversation_from_row(row),
+        "messages": [_message_from_row(item) for item in messages],
+        "pending_actions": [_action_from_row(item) for item in action_rows],
+    }
+
+
+def delete_conversation(db: Database, conversation_id: str) -> None:
+    with db.write() as conn:
+        cursor = conn.execute("DELETE FROM ai_conversations WHERE id = ?", (conversation_id,))
+        if cursor.rowcount == 0:
+            raise not_found("对话不存在", details={"conversation_id": conversation_id})
+
+
+def get_action(db: Database, action_id: str) -> dict[str, Any]:
+    with db.read() as conn:
+        row = conn.execute(
+            "SELECT id, conversation_id, tool_name, arguments_json, summary, status, "
+            "result_json, error_json, created_at, resolved_at "
+            "FROM ai_pending_actions WHERE id = ?",
+            (action_id,),
+        ).fetchone()
+    if row is None:
+        raise not_found("待确认操作不存在", details={"action_id": action_id})
+    return _action_from_row(row)
+
+
+def propose_action(
+    db: Database,
+    conversation_id: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    if tool_name not in CONFIRM_REQUIRED_TOOLS:
+        raise bad_request("该工具不需要确认或不是写入工具", field="tool")
+    validate_tool_arguments(tool_name, arguments)
+    summary = _summarize_action(tool_name, arguments)
+    action_id = "act_" + secrets.token_hex(8)
+    now = now_iso()
+    with db.write() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM ai_conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if exists is None:
+            raise not_found("对话不存在", details={"conversation_id": conversation_id})
+        conn.execute(
+            "INSERT INTO ai_pending_actions(id, conversation_id, tool_name, arguments_json, summary, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 'pending', ?)",
+            (
+                action_id,
+                conversation_id,
+                tool_name,
+                json.dumps(arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                summary,
+                now,
+            ),
+        )
+    return get_action(db, action_id)
+
+
+def _new_mutation_id() -> str:
+    return "ai-" + secrets.token_hex(12)
+
+
+def _execute_write_tool(
+    db: Database,
+    config: AppConfig,
+    tool_name: str,
+    args: dict[str, Any],
+) -> dict[str, Any]:
+    if tool_name == "create_collection":
+        collection, _created = create_collection(
+            db,
+            args["name"],
+            args["mode"],
+            args.get("schema_version", 1),
+            fail_if_exists=True,
+        )
+        return {"collection": collection.to_dict()}
+    if tool_name == "update_collection":
+        collection = update_schema_version(db, args["name"], args["schema_version"])
+        return {"collection": collection.to_dict()}
+    if tool_name == "put_record":
+        return admin_put_record(
+            db,
+            config.limits,
+            args["collection"],
+            args["id"],
+            base_rev=args["base_rev"],
+            payload=args["payload"],
+            mutation_id=_new_mutation_id(),
+            actor=ACTION_ACTOR,
+        )
+    if tool_name == "delete_record":
+        return admin_delete_record(
+            db,
+            args["collection"],
+            args["id"],
+            base_rev=args["base_rev"],
+            mutation_id=_new_mutation_id(),
+            actor=ACTION_ACTOR,
+        )
+    if tool_name == "restore_record_version":
+        return admin_restore_version(
+            db,
+            args["collection"],
+            args["id"],
+            version_rev=args["version_rev"],
+            base_rev=args["base_rev"],
+            mutation_id=_new_mutation_id(),
+            actor=ACTION_ACTOR,
+        )
+    if tool_name == "update_hosted_app_metadata":
+        app = save_hosted_app_metadata(config.paths.apps_dir, args["name"], args["metadata"])
+        return {"app": app}
+    if tool_name == "create_client":
+        client, token = create_client(
+            db,
+            name=args["name"],
+            kind=args["kind"],
+            collections=args.get("collections"),
+            expires_at=args.get("expires_at"),
+        )
+        return {"client": client.to_dict(), "token": token}
+    if tool_name == "update_client_expiry":
+        client = update_client_expiry(db, args["client_id"], args["expires_at"])
+        return {"client": client.to_dict()}
+    if tool_name == "rotate_client":
+        client, token = rotate_client(db, args["client_id"])
+        return {"client": client.to_dict(), "token": token}
+    if tool_name == "revoke_client":
+        client = revoke_client(db, args["client_id"])
+        return {"client": client.to_dict()}
+    if tool_name == "delete_client":
+        delete_client(db, args["client_id"])
+        return {"ok": True, "client_id": args["client_id"]}
+    if tool_name == "create_backup":
+        backup_path = create_backup_and_record(config)
+        info = backup_file_info(config.paths.backups_dir, backup_path.name)
+        if info is None:  # pragma: no cover - defensive
+            raise DomainError("internal_error", "备份已创建但无法读取其元数据", status=500)
+        return {"backup": info.to_dict()}
+    raise bad_request(f"未知写入工具: {tool_name}", field="tool")
+
+
+def resolve_action(
+    db: Database,
+    config: AppConfig,
+    action_id: str,
+    *,
+    confirm: bool,
+) -> dict[str, Any]:
+    """Confirm or cancel a pending action.  Confirmed actions execute atomically once."""
+    with _ACTION_LOCK:
+        action = get_action(db, action_id)
+        if action["status"] != "pending":
+            raise DomainError(
+                "ai_action_not_pending",
+                "该操作已处理，不能重复执行",
+                status=409,
+                details={"action_id": action_id, "status": action["status"]},
+            )
+        now = now_iso()
+        if not confirm:
+            with db.write() as conn:
+                cursor = conn.execute(
+                    "UPDATE ai_pending_actions SET status = 'cancelled', resolved_at = ? "
+                    "WHERE id = ? AND status = 'pending'",
+                    (now, action_id),
+                )
+                if cursor.rowcount != 1:
+                    raise DomainError(
+                        "ai_action_not_pending",
+                        "该操作已处理，不能重复执行",
+                        status=409,
+                        details={"action_id": action_id},
+                    )
+            return {"action": get_action(db, action_id)}
+
+        tool_name = action["tool_name"]
+        arguments = action["arguments"]
+        try:
+            validate_tool_arguments(tool_name, arguments)
+            if tool_name not in CONFIRM_REQUIRED_TOOLS:
+                raise bad_request("该工具不是写入工具", field="tool")
+            outcome = _execute_write_tool(db, config, tool_name, arguments)
+        except DomainError as exc:
+            error = {"code": exc.code, "message": exc.message, "details": exc.details}
+            with db.write() as conn:
+                conn.execute(
+                    "UPDATE ai_pending_actions SET status = 'failed', error_json = ?, resolved_at = ? "
+                    "WHERE id = ? AND status = 'pending'",
+                    (json.dumps(error, ensure_ascii=False, separators=(",", ":")), now, action_id),
+                )
+            raise
+        except Exception:
+            error = {"code": "internal_error", "message": "操作执行失败"}
+            with db.write() as conn:
+                conn.execute(
+                    "UPDATE ai_pending_actions SET status = 'failed', error_json = ?, resolved_at = ? "
+                    "WHERE id = ? AND status = 'pending'",
+                    (json.dumps(error, ensure_ascii=False, separators=(",", ":")), now, action_id),
+                )
+            raise
+
+        secret_token: str | None = None
+        stored_outcome = outcome
+        if isinstance(outcome, dict) and "token" in outcome:
+            secret_token = str(outcome["token"])
+            stored_outcome = {key: value for key, value in outcome.items() if key != "token"}
+
+        with db.write() as conn:
+            cursor = conn.execute(
+                "UPDATE ai_pending_actions SET status = 'executed', result_json = ?, resolved_at = ? "
+                "WHERE id = ? AND status = 'pending'",
+                (
+                    json.dumps(stored_outcome, ensure_ascii=False, separators=(",", ":")),
+                    now,
+                    action_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise DomainError(
+                    "ai_action_not_pending",
+                    "该操作已处理，不能重复执行",
+                    status=409,
+                    details={"action_id": action_id},
+                )
+        response: dict[str, Any] = {
+            "action": get_action(db, action_id),
+            "result": stored_outcome,
+        }
+        if secret_token is not None:
+            response["token"] = secret_token
+        return response
+
+
+# ---------------------------------------------------------------------------
+# read-only tool execution
+# ---------------------------------------------------------------------------
+
+
+def _overview_snapshot(db: Database, config: AppConfig) -> dict[str, Any]:
+    stats = overall_stats(db)
+    db_path = config.paths.database_path
+    db_size = db_path.stat().st_size if db_path.exists() else 0
+    wal_path = db_path.parent / f"{db_path.name}-wal"
+    wal_size = wal_path.stat().st_size if wal_path.exists() else 0
+    backups = list_backups(config.paths.backups_dir)
+    return {
+        "version": __version__,
+        "server_version": SERVER_VERSION,
+        "protocol_version": PROTOCOL_VERSION,
+        "database_size_bytes": db_size + wal_size,
+        "database_file_size_bytes": db_size,
+        "database_wal_size_bytes": wal_size,
+        "collections_count": stats["collections_count"],
+        "records_count": stats["records_count"],
+        "tombstones_count": stats["tombstones_count"],
+        "clients_count": stats["clients_count"],
+        "clients_total": stats["clients_total"],
+        "head": stats["head"],
+        "tombstone_watermark": stats["tombstone_watermark"],
+        "backups_count": len(backups),
+        "latest_backup": backups[0].to_dict() if backups else None,
+        "initialized_at": stats["initialized_at"],
+        "instance_id": stats["instance_id"],
+    }
+
+
+def _execute_read_tool(
+    db: Database,
+    config: AppConfig,
+    tool_name: str,
+    args: dict[str, Any],
+) -> Any:
+    if tool_name == "get_overview":
+        return _overview_snapshot(db, config)
+    if tool_name == "get_settings":
+        return public_config(config)
+    if tool_name == "list_collections":
+        with db.read() as conn:
+            return {"collections": list_collections_with_stats(conn)}
+    if tool_name == "get_collection":
+        with db.read() as conn:
+            items = list_collections_with_stats(conn)
+        for item in items:
+            if item["name"] == args["name"]:
+                return {"collection": item}
+        raise not_found("集合不存在", details={"collection": args["name"]})
+    if tool_name == "list_records":
+        q = args.get("q")
+        if q == "":
+            q = None
+        return list_admin_records(
+            db,
+            args["collection"],
+            q=q,
+            deleted=args.get("deleted", "exclude"),
+            offset=args.get("offset", 0),
+            limit=args.get("limit", 20),
+        )
+    if tool_name == "get_record":
+        return {"record": get_admin_record(db, args["collection"], args["id"])}
+    if tool_name == "list_record_versions":
+        return list_record_versions(
+            db,
+            args["collection"],
+            args["id"],
+            before_rev=args.get("before_rev"),
+            limit=args.get("limit", 20),
+        )
+    if tool_name == "get_record_version":
+        return {"version": get_record_version(db, args["collection"], args["id"], args["rev"])}
+    if tool_name == "list_hosted_apps":
+        return {"apps": list_hosted_apps(config.paths.apps_dir)}
+    if tool_name == "get_hosted_app":
+        for app in list_hosted_apps(config.paths.apps_dir):
+            if app["name"] == args["name"]:
+                return {"app": app}
+        raise not_found("应用不存在", details={"name": args["name"]})
+    if tool_name == "list_clients":
+        return {"clients": [client.to_dict() for client in list_clients(db)]}
+    if tool_name == "list_backups":
+        return {"backups": [info.to_dict() for info in list_backups(config.paths.backups_dir)]}
+    raise bad_request(f"未知读取工具: {tool_name}", field="tool")
+
+
+def _stringify_tool_result(result: Any) -> str:
+    text = json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str)
+    if len(text) > MAX_TOOL_RESULT_CHARS:
+        return json.dumps(
+            {"truncated": True, "content": text[:MAX_TOOL_RESULT_CHARS]},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    return text
+
+
+def _parse_tool_arguments(raw: Any) -> tuple[dict[str, Any] | None, str | None]:
+    if isinstance(raw, dict):
+        return raw, None
+    if raw is None or raw == "":
+        return {}, None
+    if not isinstance(raw, str):
+        return None, "工具参数必须是 JSON 对象"
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        return None, f"工具参数不是合法 JSON: {exc.msg}"
+    if not isinstance(parsed, dict):
+        return None, "工具参数必须是 JSON 对象"
+    return parsed, None
+
+
+def _handle_tool_call(
+    db: Database,
+    config: AppConfig,
+    conversation_id: str,
+    tool_name: str,
+    raw_arguments: Any,
+    pending_created: list[dict[str, Any]],
+) -> dict[str, Any]:
+    arguments, parse_error = _parse_tool_arguments(raw_arguments)
+    if parse_error is not None or arguments is None:
+        return {"ok": False, "error": {"code": "invalid_tool_arguments", "message": parse_error or "参数非法"}}
+    if tool_name not in TOOL_SCHEMAS:
+        return {"ok": False, "error": {"code": "unknown_tool", "message": f"未知工具: {tool_name}"}}
+    try:
+        validate_tool_arguments(tool_name, arguments)
+    except DomainError as exc:
+        return {
+            "ok": False,
+            "error": {"code": exc.code, "message": exc.message, "details": exc.details},
+        }
+    if tool_name in CONFIRM_REQUIRED_TOOLS:
+        if len(pending_created) >= 10:
+            return {
+                "ok": False,
+                "error": {"code": "too_many_pending_actions", "message": "单轮对话最多生成 10 个待确认操作"},
+            }
+        try:
+            action = propose_action(db, conversation_id, tool_name, arguments)
+        except DomainError as exc:
+            return {
+                "ok": False,
+                "error": {"code": exc.code, "message": exc.message, "details": exc.details},
+            }
+        pending_created.append(action)
+        return {
+            "ok": True,
+            "status": "pending_confirmation",
+            "action_id": action["id"],
+            "summary": action["summary"],
+            "note": "该操作尚未执行，必须等待用户在界面确认后才会真正执行；请在回复中告知用户。",
+        }
+    try:
+        result = _execute_read_tool(db, config, tool_name, arguments)
+    except DomainError as exc:
+        return {
+            "ok": False,
+            "error": {"code": exc.code, "message": exc.message, "details": exc.details},
+        }
+    return {"ok": True, "result": result}
+
+
+# ---------------------------------------------------------------------------
+# OpenAI-compatible upstream HTTP client (stdlib only, HTTPS unverified)
+# ---------------------------------------------------------------------------
+
+
+def _unverified_ssl_context() -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+def _chat_completions_url(base_url: str) -> str:
+    base = base_url.rstrip("/")
+    if base.endswith("/chat/completions"):
+        return base
+    return f"{base}/chat/completions"
+
+
+def _message_content_to_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "".join(parts)
+    if content is None:
+        return ""
+    return str(content)
+
+
+def _upstream_error_message(raw_body: bytes) -> str:
+    if not raw_body:
+        return ""
+    text = raw_body[:2048].decode("utf-8", errors="replace")
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            error = parsed.get("error")
+            if isinstance(error, dict) and isinstance(error.get("message"), str):
+                return error["message"][:500]
+            if isinstance(error, str):
+                return error[:500]
+            if isinstance(parsed.get("message"), str):
+                return parsed["message"][:500]
+    except json.JSONDecodeError:
+        pass
+    return text.strip()[:500]
+
+
+def _request_chat_completion(
+    settings: dict[str, Any],
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+) -> dict[str, Any]:
+    url = _chat_completions_url(settings["base_url"])
+    payload = {
+        "model": model,
+        "messages": messages,
+        "tools": tools,
+        "tool_choice": "auto",
+        "stream": False,
+    }
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": f"DataRoost/{__version__}",
+    }
+    if settings.get("api_key"):
+        headers["Authorization"] = f"Bearer {settings['api_key']}"
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(
+            request, timeout=HTTP_TIMEOUT_SECONDS, context=_unverified_ssl_context()
+        ) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        detail = _upstream_error_message(exc.read() if hasattr(exc, "read") else b"")
+        message = f"模型接口返回 HTTP {exc.code}"
+        if detail:
+            message += f": {detail}"
+        raise DomainError(
+            "ai_upstream_error",
+            message,
+            status=502,
+            details={"upstream_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise DomainError(
+            "ai_upstream_error",
+            f"无法连接模型接口: {reason}",
+            status=502,
+            details={},
+        ) from exc
+
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise DomainError(
+            "ai_upstream_error",
+            "模型接口返回了非法 JSON",
+            status=502,
+            details={},
+        ) from exc
+    if not isinstance(data, dict):
+        raise DomainError("ai_upstream_error", "模型接口响应格式不正确", status=502, details={})
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise DomainError(
+            "ai_upstream_error",
+            "模型接口响应缺少 choices",
+            status=502,
+            details={},
+        )
+    first = choices[0]
+    message = first.get("message") if isinstance(first, dict) else None
+    if not isinstance(message, dict):
+        raise DomainError(
+            "ai_upstream_error",
+            "模型接口响应缺少 message 对象",
+            status=502,
+            details={},
+        )
+    return message
+
+
+# ---------------------------------------------------------------------------
+# chat orchestration
+# ---------------------------------------------------------------------------
+
+
+def _make_title(message: str) -> str:
+    collapsed = " ".join(message.split())
+    if len(collapsed) <= 40:
+        return collapsed or "新对话"
+    return collapsed[:39].rstrip() + "…"
+
+
+def _load_history(db: Database, conversation_id: str) -> list[dict[str, str]]:
+    with db.read() as conn:
+        rows = conn.execute(
+            "SELECT role, content FROM ai_messages WHERE conversation_id = ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (conversation_id, MAX_HISTORY_MESSAGES),
+        ).fetchall()
+    messages: list[dict[str, str]] = []
+    total_chars = 0
+    for row in rows:
+        content = row["content"]
+        if total_chars + len(content) > MAX_HISTORY_CHARS and messages:
+            break
+        messages.append({"role": row["role"], "content": content})
+        total_chars += len(content)
+    messages.reverse()
+    return messages
+
+
+def _normalize_assistant_tool_calls(
+    raw_calls: Any,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    normalized: list[dict[str, Any]] = []
+    parsed: list[dict[str, Any]] = []
+    if not isinstance(raw_calls, list):
+        return normalized, parsed
+    for index, raw in enumerate(raw_calls):
+        if not isinstance(raw, dict):
+            continue
+        function = raw.get("function")
+        if not isinstance(function, dict):
+            continue
+        call_id = raw.get("id") if isinstance(raw.get("id"), str) and raw.get("id") else f"call_{index}"
+        name = function.get("name") if isinstance(function.get("name"), str) else ""
+        raw_arguments = function.get("arguments")
+        if isinstance(raw_arguments, str):
+            arguments_text = raw_arguments
+        elif raw_arguments is None:
+            arguments_text = "{}"
+        else:
+            arguments_text = json.dumps(raw_arguments, ensure_ascii=False)
+        normalized.append(
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": name, "arguments": arguments_text},
+            }
+        )
+        parsed.append({"id": call_id, "name": name, "arguments": raw_arguments})
+    return normalized, parsed
+
+
+def run_chat_turn(
+    db: Database,
+    config: AppConfig,
+    *,
+    message: Any,
+    conversation_id: Any = None,
+    model: Any = None,
+) -> dict[str, Any]:
+    settings = _require_ai_settings(db)
+    if not isinstance(message, str) or not message.strip():
+        raise bad_request("message 不能为空", field="message")
+    message_text = message.strip()
+    if len(message_text) > MAX_USER_MESSAGE_CHARS:
+        raise bad_request(f"message 不能超过 {MAX_USER_MESSAGE_CHARS} 个字符", field="message")
+    if model is not None and not isinstance(model, str):
+        raise bad_request("model 必须是字符串", field="model")
+    selected_model = model.strip() if isinstance(model, str) and model.strip() else settings["default_model"]
+    if selected_model not in settings["models"]:
+        raise bad_request("model 未在已配置的模型列表中", field="model")
+
+    now = now_iso()
+    user_message_id = "msg_" + secrets.token_hex(8)
+    if conversation_id is not None:
+        if not isinstance(conversation_id, str) or not conversation_id:
+            raise bad_request("conversation_id 必须是字符串或 null", field="conversation_id")
+        with db.read() as conn:
+            existing = conn.execute(
+                "SELECT id FROM ai_conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+        if existing is None:
+            raise not_found("对话不存在", details={"conversation_id": conversation_id})
+        history = _load_history(db, conversation_id)
+        with db.write() as conn:
+            conn.execute(
+                "INSERT INTO ai_messages(id, conversation_id, role, content, model, created_at) "
+                "VALUES (?, ?, 'user', ?, ?, ?)",
+                (user_message_id, conversation_id, message_text, selected_model, now),
+            )
+            conn.execute(
+                "UPDATE ai_conversations SET model = ?, updated_at = ? WHERE id = ?",
+                (selected_model, now, conversation_id),
+            )
+    else:
+        conversation_id = "conv_" + secrets.token_hex(8)
+        title = _make_title(message_text)
+        history = []
+        with db.write() as conn:
+            conn.execute(
+                "INSERT INTO ai_conversations(id, title, model, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (conversation_id, title, selected_model, now, now),
+            )
+            conn.execute(
+                "INSERT INTO ai_messages(id, conversation_id, role, content, model, created_at) "
+                "VALUES (?, ?, 'user', ?, ?, ?)",
+                (user_message_id, conversation_id, message_text, selected_model, now),
+            )
+
+    model_messages: list[dict[str, Any]] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        *[{"role": item["role"], "content": item["content"]} for item in history],
+        {"role": "user", "content": message_text},
+    ]
+    pending_created: list[dict[str, Any]] = []
+    assistant_content = ""
+    for _round in range(MAX_TOOL_ROUNDS):
+        response_message = _request_chat_completion(settings, selected_model, model_messages, TOOLS)
+        content = _message_content_to_text(response_message.get("content"))
+        raw_tool_calls = response_message.get("tool_calls")
+        normalized_calls, parsed_calls = _normalize_assistant_tool_calls(raw_tool_calls)
+        if not parsed_calls:
+            assistant_content = content.strip() or "（模型未返回内容）"
+            break
+        model_messages.append(
+            {
+                "role": "assistant",
+                "content": content or "",
+                "tool_calls": normalized_calls,
+            }
+        )
+        for call in parsed_calls:
+            tool_result = _handle_tool_call(
+                db,
+                config,
+                conversation_id,
+                call["name"],
+                call["arguments"],
+                pending_created,
+            )
+            model_messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": _stringify_tool_result(tool_result),
+                }
+            )
+    else:
+        assistant_content = "已达到工具调用上限，请缩小问题范围或分步操作后重试。"
+
+    assistant_message_id = "msg_" + secrets.token_hex(8)
+    meta = {"pending_action_ids": [item["id"] for item in pending_created]} if pending_created else None
+    with db.write() as conn:
+        conn.execute(
+            "INSERT INTO ai_messages(id, conversation_id, role, content, model, meta_json, created_at) "
+            "VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
+            (
+                assistant_message_id,
+                conversation_id,
+                assistant_content,
+                selected_model,
+                json.dumps(meta, ensure_ascii=False, separators=(",", ":")) if meta else None,
+                now_iso(),
+            ),
+        )
+        conn.execute(
+            "UPDATE ai_conversations SET model = ?, updated_at = ? WHERE id = ?",
+            (selected_model, now_iso(), conversation_id),
+        )
+        conv_row = conn.execute(
+            "SELECT id, title, model, created_at, updated_at FROM ai_conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+        assert conv_row is not None
+    return {
+        "conversation": _conversation_from_row(conv_row),
+        "model": selected_model,
+        "user_message": {
+            "id": user_message_id,
+            "conversation_id": conversation_id,
+            "role": "user",
+            "content": message_text,
+            "model": selected_model,
+            "created_at": now,
+        },
+        "assistant_message": {
+            "id": assistant_message_id,
+            "conversation_id": conversation_id,
+            "role": "assistant",
+            "content": assistant_content,
+            "model": selected_model,
+            "created_at": now,
+        },
+        "pending_actions": pending_created,
+    }

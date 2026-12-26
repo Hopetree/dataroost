@@ -223,3 +223,73 @@ export interface ErrorEnvelope {
   }
   current?: RecordItem | null
 }
+
+export interface AiSettings {
+  configured: boolean
+  base_url: string
+  api_key_configured: boolean
+  api_key_masked: string
+  models: string[]
+  default_model: string
+  updated_at: string | null
+}
+
+export interface AiConversation {
+  id: string
+  title: string
+  model: string
+  created_at: string
+  updated_at: string
+  message_count?: number
+}
+
+export interface AiMessage {
+  id: string
+  conversation_id: string
+  role: 'user' | 'assistant'
+  content: string
+  model: string | null
+  created_at: string
+  meta?: {
+    pending_action_ids?: string[]
+  } & Record<string, unknown>
+}
+
+export type AiActionStatus = 'pending' | 'executed' | 'cancelled' | 'failed'
+
+export interface AiPendingAction {
+  id: string
+  conversation_id: string
+  tool_name: string
+  arguments: Record<string, unknown>
+  summary: string
+  status: AiActionStatus
+  result: unknown
+  error: {
+    code?: string
+    message?: string
+    details?: Record<string, unknown>
+  } | null
+  created_at: string
+  resolved_at: string | null
+}
+
+export interface AiConversationDetail {
+  conversation: AiConversation
+  messages: AiMessage[]
+  pending_actions: AiPendingAction[]
+}
+
+export interface AiChatResponse {
+  conversation: AiConversation
+  model: string
+  user_message: AiMessage
+  assistant_message: AiMessage
+  pending_actions: AiPendingAction[]
+}
+
+export interface AiActionResponse {
+  action: AiPendingAction
+  result?: unknown
+  token?: string
+}

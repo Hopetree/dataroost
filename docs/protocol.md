@@ -47,6 +47,9 @@
 | `client_revoked` | 409 | 对已吊销客户端执行轮换或修改有效期 |
 | `client_expired` | 409 | 对已过期客户端执行 Token 轮换（需先调整有效期） |
 | `client_not_revoked` | 409 | 删除尚未吊销的客户端（需先吊销） |
+| `ai_not_configured` | 400 | 尚未配置 AI 模型渠道、模型列表或默认模型 |
+| `ai_upstream_error` | 502 | 上游 OpenAI 兼容模型接口连接失败、返回非 2xx、超时或响应格式非法 |
+| `ai_action_not_pending` | 409 | AI 待确认操作已执行/已取消/已失败，不能重复确认或取消 |
 | `payload_too_large` | 413 | 请求体或 payload 超过大小上限（批量单条超限时返回该条 `error`，HTTP 仍为 200） |
 | `rate_limited` | 429 | 管理员登录失败次数过多，响应头 `Retry-After` |
 | `not_initialized` | 503 | 管理员尚未初始化（所有 `/api/admin/*`） |
@@ -427,6 +430,25 @@ meta = { editSeq }
 - 同一秒内多次备份追加 `-1`、`-2`…。
 - 自动清理（`backup_keep`）只作用于 `dataroost-*` 常规备份；`pre-migrate-*` 与 `pre-restore-*` 安全副本不会被自动删除。
 - 备份通过 `sqlite3.Connection.backup()` 生成；恢复只能通过停止服务后的 CLI `restore`（管理台不提供在线恢复）。
+
+### 7.4 AI 助手接口（`/api/admin/ai/*`）
+
+所有 AI 管理接口均需管理员会话；非 GET 请求必须携带 `X-CSRF-Token`。AI 能力与工具边界见 `docs/ai-capabilities.md`（发布包内 `AI_CAPABILITIES.md`）。
+
+| 方法 | 路径 | 请求/响应 |
+| --- | --- | --- |
+| `GET` | `/api/admin/ai/settings` | 返回脱敏模型配置：`{settings:{configured, base_url, api_key_configured, api_key_masked, models, default_model, updated_at}}`；不返回 API Key 明文 |
+| `PUT` | `/api/admin/ai/settings` | `{base_url, models, default_model, api_key?}`；`base_url` 仅支持 `http/https`；`models` 非空、去重、最多 100 个；`default_model` 必须在 `models` 中；`api_key` 省略保持原值，空字符串清除；返回更新后的脱敏配置 |
+| `GET` | `/api/admin/ai/conversations` | `{conversations:[{id,title,model,created_at,updated_at,message_count}]}`，按最近更新倒序 |
+| `GET` | `/api/admin/ai/conversations/{id}` | `{conversation, messages:[{id,role,content,model,created_at,meta?}], pending_actions:[{id,tool_name,arguments,summary,status,result,error,created_at,resolved_at}]}` |
+| `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话并级联删除消息与待确认操作，返回 `{ok:true, conversation_id}` |
+| `POST` | `/api/admin/ai/chat` | `{message, conversation_id?, model?}`；`message` 非空且 ≤32000 字符；`model` 省略使用默认模型，否则必须在已配置 `models` 中；返回 `{conversation, model, user_message, assistant_message, pending_actions}`；上游错误返回 `502 ai_upstream_error`（用户消息保留在对话中） |
+| `POST` | `/api/admin/ai/actions/{id}/confirm` | 确认并执行待确认操作，返回 `{action, result}`；`create_client`/`rotate_client` 额外返回一次性 `token`（不写入对话或操作结果）；失败时操作标记为 `failed` 并返回对应领域错误（如 `409 rev_mismatch`） |
+| `POST` | `/api/admin/ai/actions/{id}/cancel` | 取消待确认操作，返回 `{action}`；已处理的操作返回 `409 ai_action_not_pending` |
+
+- 模型请求发往 `<base_url>/chat/completions`（也兼容直接填完整 `/chat/completions` 地址），请求体包含 `model`、`messages`、`tools`、`tool_choice:"auto"`、`stream:false`；HTTPS 不校验上游证书。
+- 只读工具直接执行并返回给模型；写入类工具只创建 `pending` 待确认操作，管理员确认后才通过领域写入函数执行，记录 `updated_by`/`change_log.actor` 为 `ai`。
+- 对话和待确认操作存储在 schema v3 的 `ai_settings`、`ai_conversations`、`ai_messages`、`ai_pending_actions` 表中；删除对话会级联清理。
 
 ## 8. 静态托管与安全
 

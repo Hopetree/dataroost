@@ -19,6 +19,7 @@ from .domain.admin import LoginThrottle
 from .domain.errors import DomainError
 from .domain.timeutil import now_iso
 from .http.admin_api import admin_routes
+from .http.ai_api import ai_routes
 from .http.common import domain_error_response, json_response
 from .http.security import (
     AdminGuardMiddleware,
@@ -119,7 +120,7 @@ def create_app(
         Middleware(AdminGuardMiddleware),
     ]
 
-    routes = [*sync_routes(), *admin_routes(), *static_routes()]
+    routes = [*sync_routes(), *admin_routes(), *ai_routes(), *static_routes()]
     exception_handlers = {
         DomainError: _domain_error_handler,
         StarletteHTTPException: _http_exception_handler,
