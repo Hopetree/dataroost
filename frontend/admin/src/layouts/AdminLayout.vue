@@ -119,13 +119,13 @@
 
 <script setup lang="ts">
 import {
+  ChatDotRound,
   Collection,
   Download,
   Expand,
   Fold,
   Grid,
   Key,
-  MagicStick,
   Monitor,
   Moon,
   Odometer,
@@ -178,7 +178,7 @@ const navItems: NavItem[] = [
   {
     name: 'ai',
     label: 'AI 助手',
-    icon: MagicStick,
+    icon: ChatDotRound,
     to: { name: 'ai' },
     prefix: '/ai',
   },

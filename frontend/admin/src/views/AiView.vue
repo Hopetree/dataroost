@@ -100,7 +100,7 @@
             <el-button size="small" @click="() => refetchDetail()">重试</el-button>
           </div>
           <div v-if="messages.length === 0 && !detailLoading" class="ai-empty">
-            <el-icon :size="36"><MagicStick /></el-icon>
+            <el-icon :size="36"><ChatDotRound /></el-icon>
             <h2>我可以帮你操作 DataRoost 平台数据</h2>
             <p>支持查询概览、集合与记录、版本历史、托管应用元数据、客户端 Token 和备份；写入类操作会先生成待确认项。</p>
             <div class="prompt-chips">
@@ -289,8 +289,8 @@
 
 <script setup lang="ts">
 import {
+  ChatDotRound,
   Delete,
-  MagicStick,
   Plus,
   Promotion,
   Refresh,
