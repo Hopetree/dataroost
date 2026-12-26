@@ -120,7 +120,7 @@
             <div class="message-row" :class="message.role">
               <div class="message-meta">
                 <span class="message-role">{{ message.role === 'user' ? '你' : 'AI 助手' }}</span>
-                <span v-if="message.model" class="muted">{{ message.model }}</span>
+                <span v-if="message.role === 'assistant' && message.model" class="muted">{{ message.model }}</span>
                 <span class="muted">{{ formatDateTime(message.created_at) }}</span>
               </div>
               <AiMarkdown
