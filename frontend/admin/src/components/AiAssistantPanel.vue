@@ -283,8 +283,6 @@ const quickPrompts = [
   '新增、修改或删除记录',
   '查看记录版本历史并恢复指定版本',
   '查看或更新托管应用元数据',
-  '查看、创建、轮换或吊销客户端 Token',
-  '查看最新备份或立即创建备份',
 ]
 
 const defaultSettings: AiSettings = {
