@@ -17,6 +17,7 @@
 ### Changed
 
 - 默认限制翻倍：`limits.max_payload_bytes` 由 256 KiB 调整为 512 KiB（524288），`limits.max_request_bytes` 由 2 MiB 调整为 4 MiB（4194304）。
+- 数据保留默认值调小：`versions_per_record` 100→50、`version_retention_days` 180→90、`tombstone_retention_days` 90→30、`mutation_retention_days` 180→90、`change_log_retention_days` 30→14、`backup_keep` 14→7；维护任务间隔保持 24 小时。
 - AI 助手输入框快捷键调整为 `Enter` 直接发送、`Shift + Enter` 换行（兼容输入法组合输入状态）。
 - 新增「AI 管理」页面（`/admin/ai`）：集中配置模型渠道，并提供会话管理（标题关键词、模型、创建/更新日期范围含快捷今天/昨天/最近 7 天/最近 30 天/本月/上月、仅看有待确认操作、分页与批量/单条删除）；AI 对话抽屉不再提供模型配置按钮。
 - 新增「常用提示词」管理（schema v4 `0004_ai_prompts.sql`，`/api/admin/ai/prompts` 增删改查）：提示词必填标题、内容并支持启用状态；AI 助手空状态页使用分割线区分内置常用语句与常用提示词，提示词标签使用独立背景色，点击标题将内容填充到输入框；AI 工具也支持常用提示词的查询与增删改（写入类需确认）。

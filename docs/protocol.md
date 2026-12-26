@@ -479,10 +479,10 @@ meta = { editSeq }
 
 | 配置 | 默认 | 行为 |
 | --- | --- | --- |
-| `versions_per_record` | 100 | 每条记录最多保留最新 N 个版本；当前版本永不清理 |
-| `version_retention_days` | 180 | 清理超过天数且非当前的旧版本 |
-| `tombstone_retention_days` | 90 | 清理过期墓碑及其版本行，推进 `tombstone_watermark` |
-| `mutation_retention_days` | 180 | 清理过期的幂等结果（不得短于墓碑保留期） |
-| `change_log_retention_days` | 30 | 清理审计行；不影响 `seq` 递增与增量拉取（拉取基于 `records.seq`） |
-| `backup_keep` | 14 | 常规备份保留份数 |
+| `versions_per_record` | 50 | 每条记录最多保留最新 N 个版本；当前版本永不清理 |
+| `version_retention_days` | 90 | 清理超过天数且非当前的旧版本 |
+| `tombstone_retention_days` | 30 | 清理过期墓碑及其版本行，推进 `tombstone_watermark` |
+| `mutation_retention_days` | 90 | 清理过期的幂等结果（不得短于墓碑保留期） |
+| `change_log_retention_days` | 14 | 清理审计行；不影响 `seq` 递增与增量拉取（拉取基于 `records.seq`） |
+| `backup_keep` | 7 | 常规备份保留份数 |
 | 自动备份 | 24h | 若 `last_backup_at` 缺失或距今 ≥24 小时则创建备份（服务未运行时在下次启动补做） |

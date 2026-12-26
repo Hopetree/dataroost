@@ -171,7 +171,7 @@ tls_keyfile = "/home/user/.config/dataroost/tls/key.pem"
   python3.12 -B -m dataroost backup
   ```
   或管理台「备份」页「立即备份」。均使用 `sqlite3.Connection.backup()` 生成一致性快照，不直接复制运行中的数据库文件。
-- 文件命名 `dataroost-YYYYMMDDTHHMMSSZ.db`（同秒追加 `-1`…）；`backup_keep`（默认 14）只清理最旧的常规备份，`pre-migrate-*` 与 `pre-restore-*` 安全副本不自动清理，请按磁盘情况人工归档/清理。
+- 文件命名 `dataroost-YYYYMMDDTHHMMSSZ.db`（同秒追加 `-1`…）；`backup_keep`（默认 7）只清理最旧的常规备份，`pre-migrate-*` 与 `pre-restore-*` 安全副本不自动清理，请按磁盘情况人工归档/清理。
 - 管理台可下载白名单内的备份文件（严格文件名校验，忽略并拒绝符号链接）。
 
 ### 6.2 恢复（必须停止服务）
