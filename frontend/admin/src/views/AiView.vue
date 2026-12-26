@@ -102,7 +102,9 @@
           <div v-if="messages.length === 0 && !detailLoading" class="ai-empty">
             <el-icon :size="36"><ChatDotRound /></el-icon>
             <h2>我可以帮你操作 DataRoost 平台数据</h2>
-            <p>支持查询概览、集合与记录、版本历史、托管应用元数据、客户端 Token 和备份；写入类操作会先生成待确认项。</p>
+            <p>
+              支持查询概览与只读设置，管理集合、记录、版本历史、托管应用元数据、客户端 Token 和备份；写入类操作会先生成待确认项，确认后才会执行。
+            </p>
             <div class="prompt-chips">
               <button
                 v-for="prompt in quickPrompts"
@@ -324,8 +326,15 @@ const queryClient = useQueryClient()
 
 const quickPrompts = [
   '概览平台当前数据',
+  '查看平台只读设置',
   '列出所有集合及记录数量',
-  '查看最新备份',
+  '创建集合或更新 schema_version',
+  '按 ID 前缀检索记录并查看详情',
+  '新增、修改或删除记录',
+  '查看记录版本历史并恢复指定版本',
+  '查看或更新托管应用元数据',
+  '查看、创建、轮换或吊销客户端 Token',
+  '查看最新备份或立即创建备份',
 ]
 
 const defaultSettings: AiSettings = {
