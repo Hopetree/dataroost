@@ -43,9 +43,10 @@
 - 模型配置限制：最多 `100` 个模型，模型名 1–200 字符；`default_model` 必须在模型列表中。
 - 待确认操作与对话数据保存在 SQLite（schema v3 的 `ai_*` 表），备份会包含这些表；运行期不提供字段级加密，请依赖主机账户与备份访问控制。
 
-## 5. 前端展示
+## 5. 前端展示与入口
 
-管理台 AI 助手消息气泡使用前端安全 Markdown 渲染（`frontend/admin/src/utils/markdown.ts` + `AiMarkdown.vue`），仅解析为受控 Vue 节点，不使用 `v-html`：
+- **全局侧边栏对话**：任意管理台页面可点击顶栏「AI 助手」或左侧导航「AI 助手」打开右侧抽屉进行对话，无需离开当前页面；独立页面 `/admin/ai` 仍保留。
+- AI 助手消息气泡使用前端安全 Markdown 渲染（`frontend/admin/src/utils/markdown.ts` + `AiMarkdown.vue`），仅解析为受控 Vue 节点，不使用 `v-html`：
 
 - 支持标题、段落/换行、有序/无序与嵌套列表、引用、代码块、行内代码、表格、粗体/斜体/删除线、`http(s)` 安全链接；
 - 原始 HTML（如 `<script>`）按纯文本显示，不执行；图片 Markdown 语法不渲染为图片/外链，避免触发远程请求；

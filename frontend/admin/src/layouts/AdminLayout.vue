@@ -16,18 +16,31 @@
       </router-link>
 
       <nav class="nav" aria-label="主导航">
-        <router-link
-          v-for="item in navItems"
-          :key="item.name"
-          :to="item.to"
-          class="nav-item"
-          :class="{ active: isActive(item) }"
-          :title="ui.sidebarCollapsed ? item.label : undefined"
-        >
-          <el-icon :size="18"><component :is="item.icon" /></el-icon>
-          <span class="nav-label">{{ item.label }}</span>
-          <span v-if="item.badge" class="nav-dot" aria-hidden="true" />
-        </router-link>
+        <template v-for="item in navItems" :key="item.name">
+          <router-link
+            v-if="item.to"
+            :to="item.to"
+            class="nav-item"
+            :class="{ active: isActive(item) }"
+            :title="ui.sidebarCollapsed ? item.label : undefined"
+          >
+            <el-icon :size="18"><component :is="item.icon" /></el-icon>
+            <span class="nav-label">{{ item.label }}</span>
+            <span v-if="item.badge" class="nav-dot" aria-hidden="true" />
+          </router-link>
+          <button
+            v-else
+            type="button"
+            class="nav-item nav-item-button"
+            :class="{ active: isActive(item) }"
+            :title="ui.sidebarCollapsed ? item.label : undefined"
+            @click="handleNavAction(item)"
+          >
+            <el-icon :size="18"><component :is="item.icon" /></el-icon>
+            <span class="nav-label">{{ item.label }}</span>
+            <span v-if="item.badge" class="nav-dot" aria-hidden="true" />
+          </button>
+        </template>
       </nav>
 
       <div class="sidebar-foot">
@@ -57,6 +70,10 @@
           </div>
         </div>
         <div class="topbar-right">
+          <el-button class="ai-entry-button" text @click="aiDrawerOpen = true">
+            <el-icon><ChatDotRound /></el-icon>
+            <span class="ai-entry-label">AI 助手</span>
+          </el-button>
           <el-dropdown trigger="click" placement="bottom-end" @command="handleThemeCommand">
             <button
               class="icon-button"
@@ -114,6 +131,7 @@
         </router-view>
       </main>
     </div>
+    <AiAssistantDrawer v-model="aiDrawerOpen" />
   </div>
 </template>
 
@@ -136,6 +154,7 @@ import {
 import { ElMessage } from 'element-plus'
 import { computed, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AiAssistantDrawer from '@/components/AiAssistantDrawer.vue'
 import BrandMark from '@/components/BrandMark.vue'
 import { useBrandingStore } from '@/stores/branding'
 import { useSessionStore } from '@/stores/session'
@@ -145,9 +164,10 @@ interface NavItem {
   name: string
   label: string
   icon: Component
-  to: { name: string }
+  to?: { name: string }
   prefix?: string
   badge?: boolean
+  action?: 'ai'
 }
 
 const route = useRoute()
@@ -156,6 +176,7 @@ const ui = useUiStore()
 const session = useSessionStore()
 const branding = useBrandingStore()
 const loggingOut = ref(false)
+const aiDrawerOpen = ref(false)
 const appVersion = __APP_VERSION__
 
 const navItems: NavItem[] = [
@@ -179,16 +200,20 @@ const navItems: NavItem[] = [
     name: 'ai',
     label: 'AI 助手',
     icon: ChatDotRound,
-    to: { name: 'ai' },
-    prefix: '/ai',
+    action: 'ai',
   },
   { name: 'backups', label: '备份', icon: Download, to: { name: 'backups' }, prefix: '/backups' },
   { name: 'settings', label: '设置', icon: Setting, to: { name: 'settings' }, prefix: '/settings' },
 ]
 
 function isActive(item: NavItem): boolean {
+  if (item.action === 'ai') return aiDrawerOpen.value
   if (item.prefix) return route.path === item.prefix || route.path.startsWith(`${item.prefix}/`)
   return route.name === item.name
+}
+
+function handleNavAction(item: NavItem): void {
+  if (item.action === 'ai') aiDrawerOpen.value = true
 }
 
 const themeModeLabel = computed(() => {
@@ -349,6 +374,15 @@ async function handleLogout(): Promise<void> {
   color: var(--dr-sidebar-text-active);
 }
 
+.nav-item-button {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .nav-item.active {
   background: linear-gradient(90deg, rgba(47, 91, 234, 0.32), rgba(47, 91, 234, 0.12));
   color: #ffffff;
@@ -480,6 +514,17 @@ async function handleLogout(): Promise<void> {
   color: var(--dr-text);
 }
 
+.ai-entry-button {
+  border-radius: 999px;
+  color: var(--dr-primary);
+  font-weight: 550;
+}
+
+.ai-entry-button:hover {
+  background: var(--dr-primary-soft);
+  color: var(--dr-primary);
+}
+
 .admin-chip {
   display: inline-flex;
   align-items: center;
@@ -539,7 +584,8 @@ async function handleLogout(): Promise<void> {
     padding-right: 0;
   }
 
-  .admin-chip-label {
+  .admin-chip-label,
+  .ai-entry-label {
     display: none;
   }
 
