@@ -191,11 +191,10 @@
             resize="none"
             :disabled="!aiConfigured || sending"
             placeholder="描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结..."
-            @keydown.ctrl.enter.prevent="handleSend"
-            @keydown.meta.enter.prevent="handleSend"
+            @keydown="handleComposerKeydown"
           />
           <div class="composer-foot">
-            <span class="muted">Ctrl / Cmd + Enter 发送</span>
+            <span class="muted">Enter 发送 · Shift + Enter 换行</span>
             <el-button
               type="primary"
               :loading="sending"
@@ -450,6 +449,13 @@ function startNewConversation(): void {
 const draft = ref('')
 const sending = ref(false)
 const chatError = ref('')
+
+function handleComposerKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' || event.shiftKey) return
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  void handleSend()
+}
 
 async function handleSend(): Promise<void> {
   const text = draft.value.trim()
