@@ -113,6 +113,21 @@
                 :content="message.content"
               />
               <div v-else class="message-bubble plain">{{ message.content }}</div>
+              <div v-if="message.role === 'assistant'" class="message-actions">
+                <button
+                  type="button"
+                  class="copy-button"
+                  :class="{ copied: copiedMessageId === message.id }"
+                  :title="copiedMessageId === message.id ? '已复制' : '复制回复'"
+                  :aria-label="copiedMessageId === message.id ? '已复制' : '复制回复'"
+                  @click="handleCopyMessage(message)"
+                >
+                  <el-icon :size="15">
+                    <Check v-if="copiedMessageId === message.id" />
+                    <CopyDocument v-else />
+                  </el-icon>
+                </button>
+              </div>
             </div>
           </template>
 
@@ -206,6 +221,8 @@
 <script setup lang="ts">
 import {
   ChatDotRound,
+  Check,
+  CopyDocument,
   Delete,
   Plus,
   Promotion,
@@ -226,11 +243,13 @@ import { errorMessage } from '@/api/http'
 import type {
   AiActionStatus,
   AiConversation,
+  AiMessage,
   AiPendingAction,
   AiSettings,
 } from '@/api/types'
 import AiMarkdown from '@/components/AiMarkdown.vue'
 import OneTimeTokenDialog from '@/components/OneTimeTokenDialog.vue'
+import { copyText } from '@/utils/clipboard'
 import { formatDateTime } from '@/utils/format'
 
 const props = withDefaults(defineProps<{ mode?: 'page' | 'drawer' }>(), {
@@ -372,6 +391,20 @@ function startNewConversation(): void {
 const draft = ref('')
 const sending = ref(false)
 const chatError = ref('')
+const copiedMessageId = ref<string | null>(null)
+
+async function handleCopyMessage(message: AiMessage): Promise<void> {
+  const ok = await copyText(message.content)
+  if (ok) {
+    copiedMessageId.value = message.id
+    ElMessage.success('已复制回复内容')
+    window.setTimeout(() => {
+      if (copiedMessageId.value === message.id) copiedMessageId.value = null
+    }, 1800)
+  } else {
+    ElMessage.warning('复制失败，请手动选择文本复制')
+  }
+}
 
 function handleComposerKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.shiftKey) return
@@ -841,6 +874,38 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
 .message-row.user .message-bubble {
   border-color: var(--dr-primary);
   background: var(--dr-primary-soft);
+}
+
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.copy-button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dr-text-muted);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.copy-button:hover {
+  background: var(--dr-surface-3);
+  color: var(--dr-text);
+}
+
+.copy-button.copied {
+  color: var(--dr-success);
 }
 
 .action-card {
