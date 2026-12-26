@@ -357,6 +357,18 @@ test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({
   // Delete the collection and its contents from the collection list.
   await page.goto('/admin/collections')
   await expect(row.getByText('v3', { exact: true })).toBeVisible()
+  // All collection columns fit the table without horizontal scrolling or clipped cells.
+  const collectionTable = page.locator('.collections-table')
+  const clippedCells = await collectionTable.evaluate((table) => {
+    const wrap = table.querySelector('.el-scrollbar__wrap') as HTMLElement | null
+    const overflow = wrap ? wrap.scrollWidth - wrap.clientWidth : 0
+    const clipped = Array.from(table.querySelectorAll('.el-table__cell .cell'))
+      .filter((cell) => (cell as HTMLElement).scrollWidth > (cell as HTMLElement).clientWidth + 1)
+      .map((cell) => (cell.textContent || '').trim())
+    return { overflow, clipped }
+  })
+  expect(clippedCells.overflow).toBeLessThanOrEqual(1)
+  expect(clippedCells.clipped).toEqual([])
   await row.getByRole('button', { name: '删除', exact: true }).click()
   const deleteCollectionDialog = page.getByRole('dialog', { name: '删除集合' })
   await deleteCollectionDialog.getByRole('button', { name: '确认删除' }).click()

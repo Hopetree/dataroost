@@ -22,35 +22,41 @@
         <p>加载集合失败：{{ errorMessage(error) }}</p>
         <el-button type="primary" size="small" @click="() => refetch()">重试</el-button>
       </div>
-      <el-table v-else v-loading="isLoading" :data="collections" style="width: 100%">
-        <el-table-column label="集合名" min-width="220">
+      <el-table
+        v-else
+        v-loading="isLoading"
+        :data="collections"
+        class="collections-table"
+        style="width: 100%"
+      >
+        <el-table-column label="集合名" min-width="200">
           <template #default="{ row }">
             <router-link class="id-link" :to="{ name: 'records', params: { name: row.name } }">
               {{ row.name }}
             </router-link>
           </template>
         </el-table-column>
-        <el-table-column label="模式" min-width="90">
+        <el-table-column label="模式" min-width="64">
           <template #default="{ row }">
             <el-tag :type="row.mode === 'doc' ? 'primary' : 'success'" effect="light" size="small">
               {{ row.mode }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="schema 版本" min-width="116">
+        <el-table-column label="schema 版本" min-width="96">
           <template #default="{ row }">
-            <span class="mono">v{{ row.schema_version }}</span>
+            <span class="mono cell-nowrap">v{{ row.schema_version }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="存活记录" min-width="104">
+        <el-table-column label="存活记录" min-width="72">
           <template #default="{ row }">{{ formatNumber(row.record_count) }}</template>
         </el-table-column>
-        <el-table-column label="墓碑" min-width="84">
+        <el-table-column label="墓碑" min-width="56">
           <template #default="{ row }">
             <span :class="{ muted: row.tombstone_count === 0 }">{{ formatNumber(row.tombstone_count) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="数据大小" min-width="128">
+        <el-table-column label="数据大小" min-width="90">
           <template #default="{ row }">
             <span
               class="cell-nowrap"
@@ -61,12 +67,12 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="最近变更" min-width="170">
+        <el-table-column label="最近变更" min-width="164">
           <template #default="{ row }">
             <span class="cell-nowrap">{{ formatDateTime(row.last_change_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="244">
           <template #default="{ row }">
             <div class="table-actions">
               <el-button
@@ -285,6 +291,11 @@ async function handleDelete(row: CollectionStats): Promise<void> {
 </script>
 
 <style scoped>
+.collections-table :deep(.cell) {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
 .mode-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
