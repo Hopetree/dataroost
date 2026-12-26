@@ -22,7 +22,7 @@
     <div class="ai-layout">
       <aside class="panel ai-sidebar">
         <div class="ai-sidebar-head">
-          <span class="sidebar-title">对话</span>
+          <span class="sidebar-title">历史对话</span>
           <el-button type="primary" size="small" @click="startNewConversation">
             <el-icon><Plus /></el-icon>
             <span>新建对话</span>
