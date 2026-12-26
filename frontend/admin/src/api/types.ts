@@ -17,6 +17,9 @@ export interface CollectionInfo {
 export interface CollectionStats extends CollectionInfo {
   record_count: number
   tombstone_count: number
+  data_bytes: number
+  history_bytes: number
+  size_bytes: number
   last_change_at: string | null
 }
 

@@ -50,6 +50,17 @@
             <span :class="{ muted: row.tombstone_count === 0 }">{{ formatNumber(row.tombstone_count) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="数据大小" min-width="128">
+          <template #default="{ row }">
+            <span
+              class="cell-nowrap"
+              :class="{ muted: row.size_bytes === 0 }"
+              :title="`当前数据 ${formatBytes(row.data_bytes)} · 历史版本 ${formatBytes(row.history_bytes)}`"
+            >
+              {{ formatBytes(row.size_bytes) }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="最近变更" min-width="170">
           <template #default="{ row }">
             <span class="cell-nowrap">{{ formatDateTime(row.last_change_at) }}</span>
@@ -162,7 +173,7 @@ import {
 } from '@/api/collections'
 import { errorMessage } from '@/api/http'
 import type { CollectionStats, CollectionMode } from '@/api/types'
-import { formatDateTime, formatNumber } from '@/utils/format'
+import { formatBytes, formatDateTime, formatNumber } from '@/utils/format'
 
 const queryClient = useQueryClient()
 const { data, isLoading, isFetching, error, refetch } = useQuery({

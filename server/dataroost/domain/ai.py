@@ -140,7 +140,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool(
         "list_collections",
-        "列出全部集合及其模式、schema_version、存活记录数、墓碑数与最近变更时间。",
+        "列出全部集合及其模式、schema_version、存活记录数、墓碑数、数据大小与最近变更时间。",
     ),
     _tool(
         "get_collection",

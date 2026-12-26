@@ -560,6 +560,40 @@ def test_admin_collection_delete_cascades_and_invalidates_clients(env):
     assert [c["name"] for c in env.client.get("/api/v1/collections", headers=env.auth(all_token)).json()["collections"]] == ["keep.notes"]
 
 
+def test_collection_size_bytes_counts_live_payloads_and_versions(env):
+    headers = env.admin_client()
+    env.create_collection("size.notes", "doc")
+    empty = env.client.get("/api/admin/collections", headers=headers).json()["collections"][0]
+    assert empty["data_bytes"] == 0
+    assert empty["history_bytes"] == 0
+    assert empty["size_bytes"] == 0
+
+    first = {"text": "你好"}
+    second = {"text": "世界!"}
+    put1 = env.client.put(
+        "/api/admin/collections/size.notes/records/r1",
+        json={"base_rev": 0, "payload": first, "mutation_id": "size-0000-0001"},
+        headers=headers,
+    )
+    assert put1.status_code == 200
+    put2 = env.client.put(
+        "/api/admin/collections/size.notes/records/r1",
+        json={"base_rev": 1, "payload": second, "mutation_id": "size-0000-0002"},
+        headers=headers,
+    )
+    assert put2.status_code == 200
+
+    def canonical(value: object) -> bytes:
+        return json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+
+    item = env.client.get("/api/admin/collections", headers=headers).json()["collections"][0]
+    assert item["data_bytes"] == len(canonical(second))
+    assert item["history_bytes"] == len(canonical(first)) + len(canonical(second))
+    assert item["size_bytes"] == item["data_bytes"] + item["history_bytes"]
+
+
 def test_admin_record_put_strict_optimistic_locking_and_replay(env):
     env.create_collection("kv.items", "kv")
     env.create_collection("doc.notes", "doc")

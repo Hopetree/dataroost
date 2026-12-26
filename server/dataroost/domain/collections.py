@@ -115,18 +115,39 @@ def list_collections(conn: sqlite3.Connection) -> list[Collection]:
 def list_collections_with_stats(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = conn.execute(
         """
+        WITH record_stats AS (
+            SELECT collection,
+                   COALESCE(SUM(CASE WHEN deleted = 0 THEN 1 ELSE 0 END), 0) AS record_count,
+                   COALESCE(SUM(CASE WHEN deleted = 1 THEN 1 ELSE 0 END), 0) AS tombstone_count,
+                   COALESCE(SUM(CASE WHEN deleted = 0 AND payload IS NOT NULL
+                                     THEN LENGTH(CAST(payload AS BLOB)) ELSE 0 END), 0) AS data_bytes,
+                   MAX(updated_at) AS last_change_at
+            FROM records
+            GROUP BY collection
+        ),
+        version_stats AS (
+            SELECT collection,
+                   COALESCE(SUM(CASE WHEN payload IS NOT NULL
+                                     THEN LENGTH(CAST(payload AS BLOB)) ELSE 0 END), 0) AS history_bytes
+            FROM record_versions
+            GROUP BY collection
+        )
         SELECT c.name, c.mode, c.schema_version, c.created_at, c.updated_at,
-               COALESCE(SUM(CASE WHEN r.deleted = 0 THEN 1 ELSE 0 END), 0) AS record_count,
-               COALESCE(SUM(CASE WHEN r.deleted = 1 THEN 1 ELSE 0 END), 0) AS tombstone_count,
-               MAX(r.updated_at) AS last_change_at
+               COALESCE(rs.record_count, 0) AS record_count,
+               COALESCE(rs.tombstone_count, 0) AS tombstone_count,
+               COALESCE(rs.data_bytes, 0) AS data_bytes,
+               COALESCE(vs.history_bytes, 0) AS history_bytes,
+               rs.last_change_at AS last_change_at
         FROM collections c
-        LEFT JOIN records r ON r.collection = c.name
-        GROUP BY c.name
+        LEFT JOIN record_stats rs ON rs.collection = c.name
+        LEFT JOIN version_stats vs ON vs.collection = c.name
         ORDER BY c.name
         """
     ).fetchall()
     result: list[dict[str, Any]] = []
     for row in rows:
+        data_bytes = int(row["data_bytes"])
+        history_bytes = int(row["history_bytes"])
         item = {
             "name": row["name"],
             "mode": row["mode"],
@@ -135,6 +156,9 @@ def list_collections_with_stats(conn: sqlite3.Connection) -> list[dict[str, Any]
             "updated_at": row["updated_at"],
             "record_count": int(row["record_count"]),
             "tombstone_count": int(row["tombstone_count"]),
+            "data_bytes": data_bytes,
+            "history_bytes": history_bytes,
+            "size_bytes": data_bytes + history_bytes,
             "last_change_at": row["last_change_at"],
         }
         result.append(item)
