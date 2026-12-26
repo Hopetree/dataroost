@@ -241,6 +241,27 @@ export interface AiConversation {
   created_at: string
   updated_at: string
   message_count?: number
+  pending_count?: number
+}
+
+export interface AiConversationListParams {
+  page?: number
+  page_size?: number
+  q?: string
+  model?: string
+  date_field?: 'created' | 'updated'
+  date_from?: string
+  date_to?: string
+  pending?: boolean
+}
+
+export interface AiConversationListResponse {
+  conversations: AiConversation[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+  models: string[]
 }
 
 export interface AiMessage {

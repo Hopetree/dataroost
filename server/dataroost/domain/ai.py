@@ -10,12 +10,14 @@ admin explicitly confirms them through the admin API.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import ssl
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
 from typing import Any
 
 from .. import PROTOCOL_VERSION, SERVER_VERSION, __version__
@@ -40,7 +42,7 @@ from .records import (
     list_record_versions,
     overall_stats,
 )
-from .timeutil import now_iso
+from .timeutil import format_iso, now_iso, parse_iso
 from .tokens import (
     create_client,
     delete_client,
@@ -638,7 +640,12 @@ def _summarize_action(tool_name: str, args: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _conversation_from_row(row: Any, *, message_count: int | None = None) -> dict[str, Any]:
+def _conversation_from_row(
+    row: Any,
+    *,
+    message_count: int | None = None,
+    pending_count: int | None = None,
+) -> dict[str, Any]:
     data: dict[str, Any] = {
         "id": row["id"],
         "title": row["title"],
@@ -648,6 +655,8 @@ def _conversation_from_row(row: Any, *, message_count: int | None = None) -> dic
     }
     if message_count is not None:
         data["message_count"] = message_count
+    if pending_count is not None:
+        data["pending_count"] = pending_count
     return data
 
 
@@ -680,14 +689,156 @@ def _action_from_row(row: Any) -> dict[str, Any]:
     }
 
 
-def list_conversations(db: Database) -> list[dict[str, Any]]:
+_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _normalize_conversation_date(value: Any, *, field: str, end_of_day: bool) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise bad_request(f"{field} 必须是日期或 ISO-8601 时间字符串", field=field)
+    text = value.strip()
+    try:
+        if _DATE_ONLY_RE.match(text):
+            base = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
+            if end_of_day:
+                return format_iso(base.replace(hour=23, minute=59, second=59, microsecond=999000))
+            return format_iso(base)
+        parsed = parse_iso(text)
+    except ValueError as exc:
+        raise bad_request(f"{field} 必须是合法的日期或 ISO-8601 时间", field=field) from exc
+    return format_iso(parsed)
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def query_conversations(
+    db: Database,
+    *,
+    q: Any = None,
+    model: Any = None,
+    date_field: str = "updated",
+    date_from: Any = None,
+    date_to: Any = None,
+    pending_only: bool = False,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    if date_field not in ("created", "updated"):
+        raise bad_request("date_field 必须是 created 或 updated", field="date_field")
+    if not isinstance(page, int) or isinstance(page, bool) or page < 1:
+        raise bad_request("page 必须是正整数", field="page")
+    if not isinstance(page_size, int) or isinstance(page_size, bool) or not 1 <= page_size <= 100:
+        raise bad_request("page_size 必须是 1-100 的整数", field="page_size")
+
+    clean_q: str | None = None
+    if q is not None:
+        if not isinstance(q, str):
+            raise bad_request("q 必须是字符串", field="q")
+        if len(q) > 200:
+            raise bad_request("q 长度不能超过 200", field="q")
+        clean_q = q.strip() or None
+    clean_model: str | None = None
+    if model is not None:
+        if not isinstance(model, str):
+            raise bad_request("model 必须是字符串", field="model")
+        if len(model) > MAX_MODEL_NAME_LENGTH:
+            raise bad_request(f"model 不能超过 {MAX_MODEL_NAME_LENGTH} 个字符", field="model")
+        clean_model = model.strip() or None
+
+    clean_from = _normalize_conversation_date(date_from, field="date_from", end_of_day=False)
+    clean_to = _normalize_conversation_date(date_to, field="date_to", end_of_day=True)
+    if clean_from is not None and clean_to is not None and clean_from > clean_to:
+        raise bad_request("date_from 不能晚于 date_to", field="date_from")
+
+    clauses: list[str] = []
+    params: list[Any] = []
+    if clean_q:
+        clauses.append("c.title LIKE ? ESCAPE '\\'")
+        params.append(f"%{_escape_like(clean_q)}%")
+    if clean_model:
+        clauses.append("c.model = ?")
+        params.append(clean_model)
+    date_column = "c.created_at" if date_field == "created" else "c.updated_at"
+    if clean_from is not None:
+        clauses.append(f"{date_column} >= ?")
+        params.append(clean_from)
+    if clean_to is not None:
+        clauses.append(f"{date_column} <= ?")
+        params.append(clean_to)
+    if pending_only:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM ai_pending_actions pa "
+            "WHERE pa.conversation_id = c.id AND pa.status = 'pending')"
+        )
+    where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+
     with db.read() as conn:
+        total_row = conn.execute(
+            f"SELECT COUNT(*) AS c FROM ai_conversations c{where_sql}",  # noqa: S608 - fixed fragments
+            params,
+        ).fetchone()
+        total = int(total_row["c"]) if total_row is not None else 0
         rows = conn.execute(
             "SELECT c.id, c.title, c.model, c.created_at, c.updated_at, "
-            "(SELECT COUNT(*) FROM ai_messages m WHERE m.conversation_id = c.id) AS message_count "
-            "FROM ai_conversations c ORDER BY c.updated_at DESC, c.id DESC"
+            "(SELECT COUNT(*) FROM ai_messages m WHERE m.conversation_id = c.id) AS message_count, "
+            "(SELECT COUNT(*) FROM ai_pending_actions pa "
+            " WHERE pa.conversation_id = c.id AND pa.status = 'pending') AS pending_count "
+            f"FROM ai_conversations c{where_sql} "  # noqa: S608 - fixed fragments
+            "ORDER BY c.updated_at DESC, c.id DESC LIMIT ? OFFSET ?",
+            [*params, page_size, (page - 1) * page_size],
         ).fetchall()
-    return [_conversation_from_row(row, message_count=int(row["message_count"])) for row in rows]
+        model_rows = conn.execute(
+            "SELECT DISTINCT model FROM ai_conversations ORDER BY model"
+        ).fetchall()
+    conversations = [
+        _conversation_from_row(
+            row,
+            message_count=int(row["message_count"]),
+            pending_count=int(row["pending_count"]),
+        )
+        for row in rows
+    ]
+    pages = (total + page_size - 1) // page_size if total > 0 else 0
+    return {
+        "conversations": conversations,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "pages": pages,
+        "models": [row["model"] for row in model_rows],
+    }
+
+
+def list_conversations(db: Database) -> list[dict[str, Any]]:
+    """Backward-compatible full conversation list (no filters)."""
+    return query_conversations(db, page=1, page_size=100)["conversations"]
+
+
+def batch_delete_conversations(db: Database, ids: Any) -> dict[str, Any]:
+    if not isinstance(ids, list) or not ids:
+        raise bad_request("ids 必须是非空数组", field="ids")
+    if len(ids) > 200:
+        raise bad_request("单次最多删除 200 个会话", field="ids")
+    clean: list[str] = []
+    seen: set[str] = set()
+    for item in ids:
+        if not isinstance(item, str) or not item.strip():
+            raise bad_request("ids 只能包含非空字符串", field="ids")
+        value = item.strip()
+        if value not in seen:
+            seen.add(value)
+            clean.append(value)
+    placeholders = ",".join("?" for _ in clean)
+    with db.write() as conn:
+        cursor = conn.execute(
+            f"DELETE FROM ai_conversations WHERE id IN ({placeholders})",  # noqa: S608 - placeholders only
+            clean,
+        )
+        deleted = max(cursor.rowcount, 0)
+    return {"deleted": deleted}
 
 
 def get_conversation(db: Database, conversation_id: str) -> dict[str, Any]:

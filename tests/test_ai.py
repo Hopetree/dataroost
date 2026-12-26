@@ -692,6 +692,167 @@ def test_chat_upstream_failure_returns_502_and_keeps_user_message(env, monkeypat
     assert [item["role"] for item in detail["messages"]] == ["user"]
 
 
+def _seed_conversation(
+    env,
+    conversation_id: str,
+    title: str,
+    model: str,
+    created_at: str,
+    updated_at: str,
+    *,
+    pending: bool = False,
+) -> None:
+    with env.db.write() as conn:
+        conn.execute(
+            "INSERT INTO ai_conversations(id, title, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (conversation_id, title, model, created_at, updated_at),
+        )
+        conn.execute(
+            "INSERT INTO ai_messages(id, conversation_id, role, content, model, created_at) "
+            "VALUES (?, ?, 'user', '测试消息', ?, ?)",
+            (f"msg_{conversation_id}", conversation_id, model, created_at),
+        )
+        if pending:
+            conn.execute(
+                "INSERT INTO ai_pending_actions(id, conversation_id, tool_name, arguments_json, summary, status, created_at) "
+                "VALUES (?, ?, 'create_backup', '{}', '创建备份', 'pending', ?)",
+                (f"act_{conversation_id}", conversation_id, created_at),
+            )
+
+
+def test_conversation_list_filters_pagination_and_batch_delete(env):
+    headers = env.admin_client()
+    _seed_conversation(
+        env,
+        "conv_a1",
+        "Alpha 发布计划",
+        "model-a",
+        "2026-12-01T10:00:00.000Z",
+        "2026-12-20T10:00:00.000Z",
+        pending=True,
+    )
+    _seed_conversation(
+        env,
+        "conv_b1",
+        "Beta 记录整理",
+        "model-b",
+        "2026-12-10T10:00:00.000Z",
+        "2026-12-10T10:00:00.000Z",
+    )
+    _seed_conversation(
+        env,
+        "conv_a2",
+        "alpha 小写",
+        "model-a",
+        "2026-12-25T10:00:00.000Z",
+        "2026-12-25T10:00:00.000Z",
+    )
+    _seed_conversation(
+        env,
+        "conv_b2",
+        "含 100%_测试",
+        "model-b",
+        "2026-12-09T10:00:00.000Z",
+        "2026-12-09T10:00:00.000Z",
+        pending=True,
+    )
+
+    def get(**params):
+        response = env.client.get(
+            "/api/admin/ai/conversations", params=params, headers=headers
+        )
+        return response
+
+    all_data = get().json()
+    assert all_data["total"] == 4
+    assert all_data["page"] == 1 and all_data["page_size"] == 20 and all_data["pages"] == 1
+    assert [item["id"] for item in all_data["conversations"]] == [
+        "conv_a2",
+        "conv_a1",
+        "conv_b1",
+        "conv_b2",
+    ]
+    assert all_data["models"] == ["model-a", "model-b"]
+    first = all_data["conversations"][0]
+    assert first["message_count"] == 1 and first["pending_count"] == 0
+    by_id = {item["id"]: item for item in all_data["conversations"]}
+    assert by_id["conv_a1"]["pending_count"] == 1
+    assert by_id["conv_b2"]["pending_count"] == 1
+
+    paged = get(page=2, page_size=2).json()
+    assert paged["total"] == 4 and paged["pages"] == 2
+    assert [item["id"] for item in paged["conversations"]] == ["conv_b1", "conv_b2"]
+
+    assert [item["id"] for item in get(q="alpha").json()["conversations"]] == [
+        "conv_a2",
+        "conv_a1",
+    ]
+    assert [item["id"] for item in get(q="100%_").json()["conversations"]] == ["conv_b2"]
+    assert [item["id"] for item in get(q="%").json()["conversations"]] == ["conv_b2"]
+    assert [item["id"] for item in get(model="model-b").json()["conversations"]] == [
+        "conv_b1",
+        "conv_b2",
+    ]
+    assert [
+        item["id"]
+        for item in get(
+            date_field="created", date_from="2026-12-09", date_to="2026-12-10"
+        ).json()["conversations"]
+    ] == ["conv_b1", "conv_b2"]
+    assert [
+        item["id"]
+        for item in get(
+            date_field="updated",
+            date_from="2026-12-20T00:00:00.000Z",
+            date_to="2026-12-25T23:59:59.999Z",
+        ).json()["conversations"]
+    ] == ["conv_a2", "conv_a1"]
+    assert [item["id"] for item in get(pending="true").json()["conversations"]] == [
+        "conv_a1",
+        "conv_b2",
+    ]
+    assert len(get(pending="false").json()["conversations"]) == 4
+    assert len(get(q="不存在的标题").json()["conversations"]) == 0
+
+    for invalid in (
+        {"date_field": "invalid"},
+        {"date_from": "not-a-date"},
+        {"date_to": "2026-13-40"},
+        {"date_from": "2026-12-20", "date_to": "2026-12-01"},
+        {"page": 0},
+        {"page_size": 101},
+        {"pending": "maybe"},
+    ):
+        response = get(**invalid)
+        assert response.status_code == 400, (invalid, response.text)
+
+    # Batch delete requires CSRF, validates ids and cascades messages/actions.
+    assert env.client.post(
+        "/api/admin/ai/conversations/batch-delete", json={"ids": ["missing"]}, headers=headers
+    ).json() == {"ok": True, "deleted": 0}
+    assert env.client.post(
+        "/api/admin/ai/conversations/batch-delete", json={"ids": []}
+    ).status_code == 403
+    for body in ({"ids": []}, {"ids": "conv_a1"}, {"ids": [""]}, {"ids": [1]}, {"ids": None}):
+        response = env.client.post(
+            "/api/admin/ai/conversations/batch-delete", json=body, headers=headers
+        )
+        assert response.status_code == 400, (body, response.text)
+    assert env.client.post(
+        "/api/admin/ai/conversations/batch-delete",
+        json={"ids": ["conv_a1", "conv_b2", "conv_b2", "missing"]},
+        headers=headers,
+    ).json() == {"ok": True, "deleted": 2}
+    assert env.client.get("/api/admin/ai/conversations/conv_a1", headers=headers).status_code == 404
+    assert env.client.get("/api/admin/ai/conversations/conv_b2", headers=headers).status_code == 404
+    remaining = get().json()
+    assert remaining["total"] == 2
+    assert [item["id"] for item in remaining["conversations"]] == ["conv_a2", "conv_b1"]
+    with env.db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) AS c FROM ai_messages WHERE conversation_id IN ('conv_a1','conv_b2')").fetchone()["c"] == 0
+        assert conn.execute("SELECT COUNT(*) AS c FROM ai_pending_actions WHERE conversation_id IN ('conv_a1','conv_b2')").fetchone()["c"] == 0
+
+
 def test_tool_argument_validation_helpers():
     with pytest.raises(DomainError) as exc_info:
         ai.validate_tool_arguments("put_record", {"collection": "c", "id": "r"})

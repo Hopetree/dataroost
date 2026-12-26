@@ -542,20 +542,14 @@ test('单 HTML 托管示例：首次接入、离线编辑、冲突副本与恢�
   await expect(page.locator('#setup-alert')).toContainText('Token 无效或已吊销')
 })
 
-test('AI 助手：模型配置与对话输入状态', async ({ page }) => {
+test('AI 管理：模型配置、会话筛选与全局对话抽屉', async ({ page }) => {
   const request = page.request
   const csrf = await loginViaApi(request)
   const mainHeading = (name: string) => page.getByRole('main').getByRole('heading', { name, exact: true })
   await page.goto('/admin/ai')
-  await expect(mainHeading('AI 助手')).toBeVisible()
-  await expect(page.getByText('尚未配置 AI 模型渠道')).toBeVisible()
-
-  await page.getByRole('button', { name: '模型配置', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '模型配置' })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByPlaceholder('例如 http://127.0.0.1:8000/v1')).toBeVisible()
-  await dialog.getByRole('button', { name: '取消' }).click()
-  await expect(dialog).toBeHidden()
+  await expect(mainHeading('AI 管理')).toBeVisible()
+  await expect(page.getByText('未配置', { exact: true })).toBeVisible()
+  await expect(page.getByPlaceholder('例如 http://127.0.0.1:8000/v1')).toBeVisible()
 
   const response = await request.put('/api/admin/ai/settings', {
     headers: { 'X-CSRF-Token': csrf },
@@ -569,25 +563,33 @@ test('AI 助手：模型配置与对话输入状态', async ({ page }) => {
   expect(response.ok()).toBeTruthy()
 
   await page.reload()
-  await expect(mainHeading('AI 助手')).toBeVisible()
-  await expect(page.getByText('尚未配置 AI 模型渠道')).toBeHidden()
-  await expect(page.locator('.ai-chat-head .el-select')).toContainText('e2e-model-a')
-  await expect(
-    page.getByPlaceholder('描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...'),
-  ).toBeEnabled()
+  await expect(mainHeading('AI 管理')).toBeVisible()
+  await expect(page.getByText('已配置', { exact: true })).toBeVisible()
+  await expect(page.getByPlaceholder('例如 http://127.0.0.1:8000/v1')).toHaveValue(
+    'http://127.0.0.1:18080/v1',
+  )
 
-  // Global topbar entry opens the AI drawer on any admin page.
+  // Conversation management: filters, date shortcuts and batch delete state.
+  await page.getByRole('tab', { name: '会话管理' }).click()
+  await expect(page.getByPlaceholder('按对话标题搜索')).toBeVisible()
+  await expect(page.getByText('仅看有待确认操作')).toBeVisible()
+  await expect(page.getByRole('button', { name: '批量删除' })).toBeDisabled()
+  await page.locator('.filter-date-range input').first().click()
+  await expect(page.getByText('今天', { exact: true })).toBeVisible()
+  await expect(page.getByText('最近 7 天', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Topbar AI assistant drawer works everywhere and has no model config button.
   await page.goto('/admin/')
   await expect(mainHeading('概览')).toBeVisible()
-  await expect(page.locator('.sidebar').getByText('AI 助手')).toHaveCount(0)
   await page.locator('.topbar').getByRole('button', { name: 'AI 助手', exact: true }).click()
   const drawer = page.locator('.ai-chat-drawer')
   await expect(drawer).toBeVisible()
   await expect(drawer.getByText('在任意页面快速对话')).toBeVisible()
+  await expect(drawer.getByRole('button', { name: '模型配置', exact: true })).toHaveCount(0)
   await expect(
     drawer.getByPlaceholder('描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...'),
   ).toBeEnabled()
   await drawer.locator('.el-drawer__close-btn').click()
   await expect(drawer).toBeHidden()
-  await expect(page).toHaveURL(/\/admin\/?$/)
 })

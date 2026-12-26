@@ -2,8 +2,9 @@ import { apiFetch } from './http'
 import type {
   AiActionResponse,
   AiChatResponse,
-  AiConversation,
   AiConversationDetail,
+  AiConversationListParams,
+  AiConversationListResponse,
   AiSettings,
 } from './types'
 
@@ -24,9 +25,22 @@ export function updateAiSettings(input: {
 }
 
 export function listAiConversations(
+  params: AiConversationListParams = {},
   signal?: AbortSignal,
-): Promise<{ conversations: AiConversation[] }> {
-  return apiFetch<{ conversations: AiConversation[] }>('/api/admin/ai/conversations', { signal })
+): Promise<AiConversationListResponse> {
+  return apiFetch<AiConversationListResponse>('/api/admin/ai/conversations', {
+    query: {
+      page: params.page,
+      page_size: params.page_size,
+      q: params.q,
+      model: params.model,
+      date_field: params.date_field,
+      date_from: params.date_from,
+      date_to: params.date_to,
+      pending: params.pending === undefined ? undefined : params.pending ? 'true' : 'false',
+    },
+    signal,
+  })
 }
 
 export function getAiConversation(
@@ -44,6 +58,13 @@ export function deleteAiConversation(id: string): Promise<{ ok: boolean; convers
     `/api/admin/ai/conversations/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   )
+}
+
+export function batchDeleteAiConversations(ids: string[]): Promise<{ ok: boolean; deleted: number }> {
+  return apiFetch<{ ok: boolean; deleted: number }>('/api/admin/ai/conversations/batch-delete', {
+    method: 'POST',
+    body: { ids },
+  })
 }
 
 export function sendAiChat(input: {

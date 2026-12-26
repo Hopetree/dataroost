@@ -439,9 +439,10 @@ meta = { editSeq }
 | --- | --- | --- |
 | `GET` | `/api/admin/ai/settings` | 返回脱敏模型配置：`{settings:{configured, base_url, api_key_configured, api_key_masked, models, default_model, updated_at}}`；不返回 API Key 明文 |
 | `PUT` | `/api/admin/ai/settings` | `{base_url, models, default_model, api_key?}`；`base_url` 仅支持 `http/https`；`models` 非空、去重、最多 100 个；`default_model` 必须在 `models` 中；`api_key` 省略保持原值，空字符串清除；返回更新后的脱敏配置 |
-| `GET` | `/api/admin/ai/conversations` | `{conversations:[{id,title,model,created_at,updated_at,message_count}]}`，按最近更新倒序 |
+| `GET` | `/api/admin/ai/conversations` | 对话列表与分页：查询参数 `page`(默认 1)、`page_size`(默认 20，1–100)、`q`(标题关键词，最长 200)、`model`(精确匹配)、`date_field=created\|updated`(默认 updated)、`date_from`/`date_to`(日期 `YYYY-MM-DD` 或 ISO-8601，含边界；`date_from` 不能晚于 `date_to`)、`pending=true\|false`（仅看/排除有待确认操作的会话）；返回 `{conversations:[{id,title,model,created_at,updated_at,message_count,pending_count}], total, page, page_size, pages, models:[...]}`，按最近更新倒序 |
 | `GET` | `/api/admin/ai/conversations/{id}` | `{conversation, messages:[{id,role,content,model,created_at,meta?}], pending_actions:[{id,tool_name,arguments,summary,status,result,error,created_at,resolved_at}]}` |
 | `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话并级联删除消息与待确认操作，返回 `{ok:true, conversation_id}` |
+| `POST` | `/api/admin/ai/conversations/batch-delete` | 批量删除会话（需 CSRF）：`{ids:[...]}`（非空数组，最多 200 个，自动去重）；返回 `{ok:true, deleted}`；级联删除消息与待确认操作 |
 | `POST` | `/api/admin/ai/chat` | `{message, conversation_id?, model?}`；`message` 非空且 ≤32000 字符；`model` 省略使用默认模型，否则必须在已配置 `models` 中；返回 `{conversation, model, user_message, assistant_message, pending_actions}`；上游错误返回 `502 ai_upstream_error`（用户消息保留在对话中） |
 | `POST` | `/api/admin/ai/actions/{id}/confirm` | 确认并执行待确认操作，返回 `{action, result}`；`create_client`/`rotate_client` 额外返回一次性 `token`（不写入对话或操作结果）；失败时操作标记为 `failed` 并返回对应领域错误（如 `409 rev_mismatch`） |
 | `POST` | `/api/admin/ai/actions/{id}/cancel` | 取消待确认操作，返回 `{action}`；已处理的操作返回 `409 ai_action_not_pending` |

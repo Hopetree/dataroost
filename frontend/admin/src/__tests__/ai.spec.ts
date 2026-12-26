@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  batchDeleteAiConversations,
   cancelAiAction,
   confirmAiAction,
   deleteAiConversation,
@@ -86,5 +87,40 @@ describe('AI API module', () => {
     expect(fetchMock.mock.calls[4][1].headers['X-CSRF-Token']).toBe('csrf-ai')
     expect(fetchMock.mock.calls[5][1].method).toBe('POST')
     expect(fetchMock.mock.calls[5][1].headers['X-CSRF-Token']).toBe('csrf-ai')
+  })
+
+  it('passes conversation filter params and batch deletes conversations', async () => {
+    setCsrfProvider(() => 'csrf-ai')
+    const fetchMock = vi.fn().mockImplementation(async () => ok({ conversations: [], total: 0 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await listAiConversations({
+      page: 2,
+      page_size: 50,
+      q: 'alpha',
+      model: 'm1',
+      date_field: 'created',
+      date_from: '2026-12-01T00:00:00.000Z',
+      date_to: '2026-12-31T23:59:59.999Z',
+      pending: true,
+    })
+    const url = fetchMock.mock.calls[0][0] as string
+    expect(url).toContain('/api/admin/ai/conversations?')
+    const query = new URLSearchParams(url.split('?')[1])
+    expect(query.get('page')).toBe('2')
+    expect(query.get('page_size')).toBe('50')
+    expect(query.get('q')).toBe('alpha')
+    expect(query.get('model')).toBe('m1')
+    expect(query.get('date_field')).toBe('created')
+    expect(query.get('date_from')).toBe('2026-12-01T00:00:00.000Z')
+    expect(query.get('date_to')).toBe('2026-12-31T23:59:59.999Z')
+    expect(query.get('pending')).toBe('true')
+
+    await batchDeleteAiConversations(['conv_1', 'conv_2'])
+    const [batchUrl, batchInit] = fetchMock.mock.calls[1]
+    expect(batchUrl).toBe('/api/admin/ai/conversations/batch-delete')
+    expect(batchInit.method).toBe('POST')
+    expect(batchInit.headers['X-CSRF-Token']).toBe('csrf-ai')
+    expect(JSON.parse(batchInit.body)).toEqual({ ids: ['conv_1', 'conv_2'] })
   })
 })

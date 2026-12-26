@@ -10,16 +10,17 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from ..domain.ai import (
+    batch_delete_conversations,
     delete_conversation,
     get_conversation,
     get_public_ai_settings,
-    list_conversations,
+    query_conversations,
     resolve_action,
     run_chat_turn,
     save_ai_settings,
 )
 from ..domain.errors import bad_request
-from .common import json_response, read_json_body, require_admin
+from .common import json_response, parse_int_query, read_json_body, require_admin
 
 
 def _ctx(request: Request) -> Any:
@@ -60,8 +61,32 @@ async def ai_put_settings(request: Request) -> JSONResponse:
 async def ai_list_conversations(request: Request) -> JSONResponse:
     ctx = _ctx(request)
     await require_admin(request)
-    conversations = await run_in_threadpool(list_conversations, ctx.db)
-    return json_response({"conversations": conversations})
+    page = parse_int_query(request, "page", default=1, minimum=1) or 1
+    page_size = parse_int_query(request, "page_size", default=20, minimum=1, maximum=100) or 20
+    date_field = request.query_params.get("date_field") or "updated"
+    pending_raw = request.query_params.get("pending")
+    pending_only = False
+    if pending_raw is not None and pending_raw != "":
+        lowered = pending_raw.strip().lower()
+        if lowered in ("1", "true", "yes"):
+            pending_only = True
+        elif lowered in ("0", "false", "no"):
+            pending_only = False
+        else:
+            raise bad_request("pending 必须是 true 或 false", field="pending")
+    data = await run_in_threadpool(
+        query_conversations,
+        ctx.db,
+        q=request.query_params.get("q") or None,
+        model=request.query_params.get("model") or None,
+        date_field=date_field,
+        date_from=request.query_params.get("date_from") or None,
+        date_to=request.query_params.get("date_to") or None,
+        pending_only=pending_only,
+        page=page,
+        page_size=page_size,
+    )
+    return json_response(data)
 
 
 async def ai_get_conversation(request: Request) -> JSONResponse:
@@ -77,6 +102,20 @@ async def ai_delete_conversation(request: Request) -> JSONResponse:
     conversation_id = request.path_params["conversation_id"]
     await run_in_threadpool(delete_conversation, ctx.db, conversation_id)
     return json_response({"ok": True, "conversation_id": conversation_id})
+
+
+async def ai_batch_delete_conversations(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    result = await run_in_threadpool(batch_delete_conversations, ctx.db, body.get("ids"))
+    return json_response({"ok": True, "deleted": result["deleted"]})
 
 
 async def ai_chat(request: Request) -> JSONResponse:
@@ -133,6 +172,11 @@ def ai_routes() -> list[Route]:
         Route("/api/admin/ai/settings", ai_get_settings, methods=["GET"]),
         Route("/api/admin/ai/settings", ai_put_settings, methods=["PUT"]),
         Route("/api/admin/ai/conversations", ai_list_conversations, methods=["GET"]),
+        Route(
+            "/api/admin/ai/conversations/batch-delete",
+            ai_batch_delete_conversations,
+            methods=["POST"],
+        ),
         Route(
             "/api/admin/ai/conversations/{conversation_id}",
             ai_get_conversation,

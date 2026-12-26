@@ -4,7 +4,7 @@
 
 ## 1. 模型配置
 
-- 在管理台「AI 助手 → 模型配置」中配置**一个渠道**：`API Base URL`、`API Key`（可留空）、**多个模型**与**默认模型**。
+- 在管理台「AI 管理 → 模型配置」页面（`/admin/ai`）配置**一个渠道**：`API Base URL`、`API Key`（可留空）、**多个模型**与**默认模型**；AI 对话抽屉内不提供模型配置入口。
 - 请求地址为 `<base_url>/chat/completions`（也支持直接填写完整的 `/chat/completions` 地址）；上游需要支持 OpenAI Chat Completions 的 `tools` / `tool_calls` 工具调用格式，使用非流式 JSON 响应。
 - 对话未指定模型时使用默认模型；也可以在对话顶部切换已配置的其他模型。
 - API Key 只保存在服务端数据库 `ai_settings` 中，读取接口只返回脱敏值（如 `••••1234`）；配置文件与数据库依赖主机权限/磁盘加密保护。
@@ -45,7 +45,10 @@
 
 ## 5. 前端展示与入口
 
-- **全局侧边栏对话**：任意管理台页面可点击顶栏「AI 助手」按钮打开右侧抽屉进行对话，无需离开当前页面；左侧导航不放置 AI 助手入口；独立页面 `/admin/ai` 仍保留。
+- **全局侧边栏对话**：任意管理台页面可点击顶栏「AI 助手」按钮打开右侧抽屉进行对话，无需离开当前页面；抽屉仅保留模型选择、对话与待确认操作，不提供模型配置入口。
+- **AI 管理页面**（左侧导航「AI 管理」，`/admin/ai`）：
+  - **模型配置**：单渠道、API Base URL、API Key（脱敏展示/可清除）、多模型列表与默认模型配置；
+  - **会话管理**：列表分页；支持按标题关键词（`q`）、模型、日期字段（创建/更新）、日期范围与「仅看有待确认操作」过滤；日期范围选择器提供今天/昨天/最近 7 天/最近 30 天/本月/上月快捷选项；支持表格勾选后批量删除会话以及逐条删除（级联删除消息与待确认操作）。
 - AI 助手消息气泡使用前端安全 Markdown 渲染（`frontend/admin/src/utils/markdown.ts` + `AiMarkdown.vue`），仅解析为受控 Vue 节点，不使用 `v-html`：
 
 - 支持标题、段落/换行、有序/无序与嵌套列表、引用、代码块、行内代码、表格、粗体/斜体/删除线、`http(s)` 安全链接；
@@ -59,9 +62,10 @@
 | --- | --- | --- |
 | `GET` | `/api/admin/ai/settings` | 读取脱敏后的模型配置 |
 | `PUT` | `/api/admin/ai/settings` | 保存模型配置（需 CSRF）：`{base_url, models, default_model, api_key?}`；`api_key` 缺省保持原值、空字符串清除 |
-| `GET` | `/api/admin/ai/conversations` | 对话列表（含 `message_count`） |
+| `GET` | `/api/admin/ai/conversations` | 对话列表与分页：`page`(默认 1) / `page_size`(默认 20，最大 100) / `q`(标题关键词) / `model` / `date_field=created\|updated` / `date_from` / `date_to`(日期或 ISO 时间，含边界) / `pending=true\|false`；返回 `{conversations, total, page, page_size, pages, models}`，每条含 `message_count`、`pending_count` |
 | `GET` | `/api/admin/ai/conversations/{id}` | 对话详情：消息与待确认操作列表 |
 | `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话及级联数据（需 CSRF） |
+| `POST` | `/api/admin/ai/conversations/batch-delete` | 批量删除会话（需 CSRF）：`{ids:[...]}`（非空、最多 200 个、自动去重），返回 `{ok:true, deleted}`；级联删除消息与待确认操作 |
 | `POST` | `/api/admin/ai/chat` | 发送消息：`{message, conversation_id?, model?}`（需 CSRF），返回对话/用户消息/助手消息/新建待确认操作 |
 | `POST` | `/api/admin/ai/actions/{id}/confirm` | 确认执行待确认操作（需 CSRF），返回操作结果；创建/轮换客户端时额外返回一次性 `token` |
 | `POST` | `/api/admin/ai/actions/{id}/cancel` | 取消待确认操作（需 CSRF） |

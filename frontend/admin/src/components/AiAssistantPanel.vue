@@ -8,9 +8,8 @@
       title="尚未配置 AI 模型渠道"
     >
       <p class="alert-text">
-        请在「模型配置」中填写 OpenAI 兼容接口地址、模型列表与默认模型后开始对话。支持配置一个渠道与多个模型。
+        请前往左侧「AI 管理」页面配置 OpenAI 兼容接口地址、模型列表与默认模型后开始对话。支持配置一个渠道与多个模型。
       </p>
-      <el-button type="primary" size="small" @click="openConfig">配置模型</el-button>
     </el-alert>
     <el-alert
       v-if="settingsError"
@@ -74,19 +73,6 @@
             >
               <el-option v-for="model in settings.models" :key="model" :label="model" :value="model" />
             </el-select>
-            <el-button
-              size="small"
-              :loading="settingsLoading"
-              aria-label="刷新配置"
-              title="刷新模型配置"
-              @click="() => refetchSettings()"
-            >
-              <el-icon><Refresh /></el-icon>
-            </el-button>
-            <el-button size="small" type="primary" plain @click="openConfig">
-              <el-icon><Setting /></el-icon>
-              <span>模型配置</span>
-            </el-button>
           </div>
         </header>
 
@@ -207,74 +193,6 @@
       </section>
     </div>
 
-    <el-dialog
-      v-model="configVisible"
-      title="模型配置"
-      width="620px"
-      :close-on-click-modal="false"
-    >
-      <el-form label-position="top">
-        <el-form-item label="API Base URL">
-          <el-input
-            v-model="configForm.base_url"
-            placeholder="例如 http://127.0.0.1:8000/v1"
-            clearable
-          />
-          <div class="form-hint muted">
-            OpenAI 兼容接口地址，系统请求 <code>{base_url}/chat/completions</code>；HTTPS 不校验服务端证书。
-          </div>
-        </el-form-item>
-        <el-form-item label="API Key（可选）">
-          <el-input
-            v-model="configForm.api_key"
-            type="password"
-            show-password
-            autocomplete="new-password"
-            :placeholder="
-              settings.api_key_configured
-                ? `已配置（${settings.api_key_masked}），留空保持不变`
-                : '可留空'
-            "
-          />
-          <el-checkbox v-if="settings.api_key_configured" v-model="configForm.clear_api_key">
-            清除已保存的 API Key
-          </el-checkbox>
-        </el-form-item>
-        <el-form-item label="模型列表">
-          <el-select
-            v-model="configForm.models"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            :reserve-keyword="false"
-            placeholder="输入模型名后回车添加，可添加多个"
-            style="width: 100%"
-          >
-            <el-option v-for="model in configForm.models" :key="model" :label="model" :value="model" />
-          </el-select>
-          <div class="form-hint muted">支持配置多个模型；每个模型名不能为空。</div>
-        </el-form-item>
-        <el-form-item label="默认模型">
-          <el-select
-            v-model="configForm.default_model"
-            :disabled="configForm.models.length === 0"
-            placeholder="选择默认对话模型"
-            style="width: 100%"
-          >
-            <el-option v-for="model in configForm.models" :key="model" :label="model" :value="model" />
-          </el-select>
-          <div class="form-hint muted">未指定模型时使用默认模型进行对话。</div>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="configVisible = false">取消</el-button>
-        <el-button type="primary" :loading="configSaving" @click="handleSaveConfig">
-          保存配置
-        </el-button>
-      </template>
-    </el-dialog>
-
     <OneTimeTokenDialog
       v-model="tokenDialog.visible"
       :token="tokenDialog.token"
@@ -291,8 +209,6 @@ import {
   Delete,
   Plus,
   Promotion,
-  Refresh,
-  Setting,
 } from '@element-plus/icons-vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -305,7 +221,6 @@ import {
   getAiSettings,
   listAiConversations,
   sendAiChat,
-  updateAiSettings,
 } from '@/api/ai'
 import { errorMessage } from '@/api/http'
 import type {
@@ -351,7 +266,6 @@ const {
   data: settingsData,
   isLoading: settingsLoading,
   error: settingsError,
-  refetch: refetchSettings,
 } = useQuery({
   queryKey: ['aiSettings'],
   queryFn: ({ signal }) => getAiSettings(signal),
@@ -371,7 +285,7 @@ const {
   refetch: refetchConversations,
 } = useQuery({
   queryKey: ['aiConversations'],
-  queryFn: ({ signal }) => listAiConversations(signal),
+  queryFn: ({ signal }) => listAiConversations({ page_size: 100 }, signal),
 })
 const conversations = computed<AiConversation[]>(
   () => conversationsData.value?.conversations ?? [],
@@ -470,7 +384,7 @@ async function handleSend(): Promise<void> {
   const text = draft.value.trim()
   if (!text || sending.value) return
   if (!aiConfigured.value) {
-    openConfig()
+    chatError.value = '尚未配置 AI 模型，请先前往左侧「AI 管理」页面配置模型渠道。'
     return
   }
   sending.value = true
@@ -635,74 +549,6 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
   }
 }
 
-const configVisible = ref(false)
-const configSaving = ref(false)
-const configForm = reactive({
-  base_url: '',
-  api_key: '',
-  models: [] as string[],
-  default_model: '',
-  clear_api_key: false,
-})
-
-function openConfig(): void {
-  const value = settings.value
-  configForm.base_url = value.base_url
-  configForm.api_key = ''
-  configForm.models = [...value.models]
-  configForm.default_model = value.default_model
-  configForm.clear_api_key = false
-  configVisible.value = true
-}
-
-async function handleSaveConfig(): Promise<void> {
-  const baseUrl = configForm.base_url.trim()
-  const models = Array.from(
-    new Set(
-      configForm.models
-        .map((model) => model.trim())
-        .filter((model) => model.length > 0),
-    ),
-  )
-  if (!baseUrl) {
-    ElMessage.warning('请填写 API Base URL')
-    return
-  }
-  if (models.length === 0) {
-    ElMessage.warning('请至少配置一个模型')
-    return
-  }
-  if (!configForm.default_model || !models.includes(configForm.default_model)) {
-    ElMessage.warning('请选择默认模型')
-    return
-  }
-  configSaving.value = true
-  try {
-    const payload: {
-      base_url: string
-      models: string[]
-      default_model: string
-      api_key?: string
-    } = {
-      base_url: baseUrl,
-      models,
-      default_model: configForm.default_model,
-    }
-    if (configForm.clear_api_key) {
-      payload.api_key = ''
-    } else if (configForm.api_key.trim()) {
-      payload.api_key = configForm.api_key.trim()
-    }
-    await updateAiSettings(payload)
-    ElMessage.success('模型配置已保存')
-    configVisible.value = false
-    await queryClient.invalidateQueries({ queryKey: ['aiSettings'] })
-  } catch (error) {
-    ElMessage.error(errorMessage(error))
-  } finally {
-    configSaving.value = false
-  }
-}
 </script>
 
 <style scoped>
