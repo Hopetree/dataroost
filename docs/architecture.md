@@ -40,7 +40,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - 写事务以 `BEGIN IMMEDIATE` 开始（`isolation_level=None` 手动管理），每次写入是一个独立事务；读请求使用自动提交连接。
 - 维护任务运行在进程内后台线程（启动时立即执行一次，之后周期执行），失败只记日志，不影响服务。
 
-## 3. 存储模型（schema v3：`0001_init.sql` + `0002_client_expiry.sql` + `0003_ai.sql`）
+## 3. 存储模型（schema v4：`0001_init.sql` + `0002_client_expiry.sql` + `0003_ai.sql` + `0004_ai_prompts.sql`）
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 | `ai_settings` | 单行 `id=1`：`base_url, api_key, models_json, default_model, updated_at` | 单个 OpenAI 兼容渠道配置；支持多模型与默认模型；API Key 仅管理台脱敏返回 |
 | `ai_conversations` / `ai_messages` | 对话标题/模型/时间；消息 `role(user/assistant), content, model, meta_json` | 管理台 AI 助手对话历史（级联删除；不持久化工具原始结果） |
 | `ai_pending_actions` | `id PK, conversation_id, tool_name, arguments_json, summary, status(pending/executed/cancelled/failed), result_json, error_json, created_at, resolved_at` | AI 写入类工具生成的待确认操作；确认后才执行，一次性 Token 不写入结果 |
+| `ai_prompts` | `id PK, title, content, enabled(0/1), created_at, updated_at` | AI 管理页维护的常用提示词；启用的提示词标题展示在对话空状态页，点击填充内容 |
 
 迁移：纯 SQL 文件按 `0001_...`、`0002_...` 连续编号；启动/`init`/`check` 时按 `PRAGMA user_version` 在显式事务中逐个应用（不使用 `executescript`，避免隐式提交）；已有非空数据库迁移前先生成 `pre-migrate-*` 备份；版本高于程序支持范围时报错拒绝启动。
 

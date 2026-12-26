@@ -274,26 +274,147 @@
           </div>
         </div>
       </el-tab-pane>
+
+      <el-tab-pane label="常用提示词" name="prompts">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>常用提示词</h2>
+            <el-button type="primary" size="small" @click="openPromptDialog()">
+              <el-icon><Plus /></el-icon>
+              <span>新建提示词</span>
+            </el-button>
+          </div>
+          <div v-if="promptsError" class="empty-block">
+            <p>加载常用提示词失败：{{ errorMessage(promptsError) }}</p>
+            <el-button type="primary" size="small" @click="() => refetchPrompts()">
+              重试
+            </el-button>
+          </div>
+          <el-table
+            v-else
+            v-loading="promptsLoading"
+            :data="prompts"
+            row-key="id"
+            class="conversation-table"
+            style="width: 100%"
+          >
+            <el-table-column label="标题" min-width="180">
+              <template #default="{ row }">
+                <span class="prompt-title">{{ row.title }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="提示词内容" min-width="340">
+              <template #default="{ row }">
+                <div class="prompt-content-preview">{{ row.content }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="启用状态" width="110">
+              <template #default="{ row }">
+                <el-switch
+                  :model-value="row.enabled"
+                  :loading="promptTogglingId === row.id"
+                  @change="handleTogglePrompt(row, $event)"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column label="最近更新" width="170">
+              <template #default="{ row }">
+                <span class="cell-nowrap">{{ formatDateTime(row.updated_at) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" text type="primary" @click="openPromptDialog(row)">
+                  编辑
+                </el-button>
+                <el-button
+                  size="small"
+                  text
+                  type="danger"
+                  :loading="promptDeletingId === row.id"
+                  @click="handleDeletePrompt(row)"
+                >
+                  删除
+                </el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <div class="empty-block">
+                <p>
+                  还没有常用提示词。创建并启用后，会显示在 AI 助手对话空状态页的提示词区域，点击标题即可填充内容。
+                </p>
+                <el-button type="primary" @click="openPromptDialog()">新建提示词</el-button>
+              </div>
+            </template>
+          </el-table>
+        </div>
+      </el-tab-pane>
     </el-tabs>
+
+    <el-dialog
+      v-model="promptDialogVisible"
+      :title="editingPrompt ? '编辑提示词' : '新建提示词'"
+      width="620px"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top">
+        <el-form-item label="标题">
+          <el-input
+            v-model="promptForm.title"
+            placeholder="例如：数据汇总"
+            maxlength="80"
+            show-word-limit
+          />
+          <div class="form-hint muted">标题显示在 AI 助手对话页的常用提示词区域，点击后填充提示词内容。</div>
+        </el-form-item>
+        <el-form-item label="提示词内容">
+          <el-input
+            v-model="promptForm.content"
+            type="textarea"
+            :autosize="{ minRows: 8, maxRows: 16 }"
+            maxlength="32000"
+            show-word-limit
+            placeholder="请输入提示词内容，例如：请汇总平台当前所有集合、记录数量与最近备份情况"
+          />
+        </el-form-item>
+        <el-form-item label="启用状态">
+          <el-switch v-model="promptForm.enabled" />
+          <span class="prompt-enabled-hint muted">
+            {{ promptForm.enabled ? '启用后显示在 AI 助手常用提示词中' : '停用后暂不显示在 AI 助手中' }}
+          </span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="promptDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="promptSaving" @click="handleSavePrompt">
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Delete, Refresh, Search } from '@element-plus/icons-vue'
+import { Delete, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, reactive, ref, watch } from 'vue'
 import {
   batchDeleteAiConversations,
+  createAiPrompt,
   deleteAiConversation,
+  deleteAiPrompt,
   getAiSettings,
   listAiConversations,
+  listAiPrompts,
+  updateAiPrompt,
   updateAiSettings,
 } from '@/api/ai'
 import { errorMessage } from '@/api/http'
 import type {
   AiConversation,
   AiConversationListParams,
+  AiPrompt,
   AiSettings,
 } from '@/api/types'
 import { formatDateTime, formatNumber } from '@/utils/format'
@@ -304,7 +425,7 @@ interface DateShortcut {
 }
 
 const queryClient = useQueryClient()
-const activeTab = ref<'config' | 'conversations'>('config')
+const activeTab = ref<'config' | 'conversations' | 'prompts'>('config')
 
 const defaultSettings: AiSettings = {
   configured: false,
@@ -608,6 +729,111 @@ async function handleDeleteConversation(row: AiConversation): Promise<void> {
     deletingId.value = null
   }
 }
+
+// --- reusable prompts -------------------------------------------------------
+
+const {
+  data: promptsData,
+  isLoading: promptsLoading,
+  error: promptsError,
+  refetch: refetchPrompts,
+} = useQuery({
+  queryKey: ['aiPrompts'],
+  queryFn: ({ signal }) => listAiPrompts({}, signal),
+})
+const prompts = computed<AiPrompt[]>(() => promptsData.value?.prompts ?? [])
+
+const promptDialogVisible = ref(false)
+const editingPrompt = ref<AiPrompt | null>(null)
+const promptSaving = ref(false)
+const promptTogglingId = ref<string | null>(null)
+const promptDeletingId = ref<string | null>(null)
+const promptForm = reactive({
+  title: '',
+  content: '',
+  enabled: true,
+})
+
+async function invalidatePromptQueries(): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: ['aiPrompts'] })
+}
+
+function openPromptDialog(prompt?: AiPrompt): void {
+  editingPrompt.value = prompt ?? null
+  promptForm.title = prompt?.title ?? ''
+  promptForm.content = prompt?.content ?? ''
+  promptForm.enabled = prompt?.enabled ?? true
+  promptDialogVisible.value = true
+}
+
+async function handleSavePrompt(): Promise<void> {
+  const title = promptForm.title.trim()
+  const content = promptForm.content.trim()
+  if (!title) {
+    ElMessage.warning('请填写提示词标题')
+    return
+  }
+  if (!content) {
+    ElMessage.warning('请填写提示词内容')
+    return
+  }
+  promptSaving.value = true
+  try {
+    if (editingPrompt.value) {
+      await updateAiPrompt(editingPrompt.value.id, {
+        title,
+        content,
+        enabled: promptForm.enabled,
+      })
+      ElMessage.success('提示词已更新')
+    } else {
+      await createAiPrompt({ title, content, enabled: promptForm.enabled })
+      ElMessage.success('提示词已创建')
+    }
+    promptDialogVisible.value = false
+    await invalidatePromptQueries()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    promptSaving.value = false
+  }
+}
+
+async function handleTogglePrompt(prompt: AiPrompt, value: unknown): Promise<void> {
+  const enabled = Boolean(value)
+  promptTogglingId.value = prompt.id
+  try {
+    await updateAiPrompt(prompt.id, { enabled })
+    ElMessage.success(enabled ? '提示词已启用' : '提示词已停用')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    promptTogglingId.value = null
+    await invalidatePromptQueries()
+  }
+}
+
+async function handleDeletePrompt(prompt: AiPrompt): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除提示词「${prompt.title}」？删除后无法恢复。`,
+      '删除提示词',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  promptDeletingId.value = prompt.id
+  try {
+    await deleteAiPrompt(prompt.id)
+    ElMessage.success('提示词已删除')
+    await invalidatePromptQueries()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    promptDeletingId.value = null
+  }
+}
 </script>
 
 <style scoped>
@@ -728,6 +954,27 @@ async function handleDeleteConversation(row: AiConversation): Promise<void> {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.prompt-title {
+  font-weight: 550;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.prompt-content-preview {
+  max-height: 76px;
+  overflow: hidden;
+  color: var(--dr-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prompt-enabled-hint {
+  margin-left: 10px;
+  font-size: 12.5px;
 }
 
 @media (max-width: 900px) {

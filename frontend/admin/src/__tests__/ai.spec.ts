@@ -3,11 +3,15 @@ import {
   batchDeleteAiConversations,
   cancelAiAction,
   confirmAiAction,
+  createAiPrompt,
   deleteAiConversation,
+  deleteAiPrompt,
   getAiConversation,
   getAiSettings,
   listAiConversations,
+  listAiPrompts,
   sendAiChat,
+  updateAiPrompt,
   updateAiSettings,
 } from '@/api/ai'
 import { setCsrfProvider } from '@/api/http'
@@ -122,5 +126,36 @@ describe('AI API module', () => {
     expect(batchInit.method).toBe('POST')
     expect(batchInit.headers['X-CSRF-Token']).toBe('csrf-ai')
     expect(JSON.parse(batchInit.body)).toEqual({ ids: ['conv_1', 'conv_2'] })
+  })
+
+  it('manages reusable prompts with enabled filter and CSRF', async () => {
+    setCsrfProvider(() => 'csrf-ai')
+    const fetchMock = vi.fn().mockImplementation(async () => ok({ prompts: [], prompt: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await listAiPrompts()
+    await listAiPrompts({ enabled: true })
+    await createAiPrompt({ title: '数据汇总', content: '请汇总平台数据', enabled: true })
+    await updateAiPrompt('prm/1', { title: '新标题', enabled: false })
+    await deleteAiPrompt('prm/1')
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/ai/prompts')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/admin/ai/prompts?enabled=true')
+    expect(fetchMock.mock.calls[2][1].method).toBe('POST')
+    expect(fetchMock.mock.calls[2][1].headers['X-CSRF-Token']).toBe('csrf-ai')
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      title: '数据汇总',
+      content: '请汇总平台数据',
+      enabled: true,
+    })
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/admin/ai/prompts/prm%2F1')
+    expect(fetchMock.mock.calls[3][1].method).toBe('PATCH')
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+      title: '新标题',
+      enabled: false,
+    })
+    expect(fetchMock.mock.calls[4][0]).toBe('/api/admin/ai/prompts/prm%2F1')
+    expect(fetchMock.mock.calls[4][1].method).toBe('DELETE')
+    expect(fetchMock.mock.calls[4][1].headers['X-CSRF-Token']).toBe('csrf-ai')
   })
 })

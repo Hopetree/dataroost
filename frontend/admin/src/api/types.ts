@@ -314,3 +314,12 @@ export interface AiActionResponse {
   result?: unknown
   token?: string
 }
+
+export interface AiPrompt {
+  id: string
+  title: string
+  content: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}

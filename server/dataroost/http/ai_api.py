@@ -11,13 +11,17 @@ from starlette.routing import Route
 
 from ..domain.ai import (
     batch_delete_conversations,
+    create_ai_prompt,
+    delete_ai_prompt,
     delete_conversation,
     get_conversation,
     get_public_ai_settings,
+    list_ai_prompts,
     query_conversations,
     resolve_action,
     run_chat_turn,
     save_ai_settings,
+    update_ai_prompt,
 )
 from ..domain.errors import bad_request
 from .common import json_response, parse_int_query, read_json_body, require_admin
@@ -118,6 +122,82 @@ async def ai_batch_delete_conversations(request: Request) -> JSONResponse:
     return json_response({"ok": True, "deleted": result["deleted"]})
 
 
+async def ai_list_prompts(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    raw_enabled = request.query_params.get("enabled")
+    enabled: bool | None = None
+    if raw_enabled is not None and raw_enabled != "":
+        lowered = raw_enabled.strip().lower()
+        if lowered in ("1", "true", "yes"):
+            enabled = True
+        elif lowered in ("0", "false", "no"):
+            enabled = False
+        else:
+            raise bad_request("enabled 必须是 true 或 false", field="enabled")
+    prompts = await run_in_threadpool(list_ai_prompts, ctx.db, enabled=enabled)
+    return json_response({"prompts": prompts})
+
+
+async def ai_create_prompt(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    unknown = set(body) - {"title", "content", "enabled"}
+    if unknown:
+        raise bad_request(f"未知字段: {', '.join(sorted(unknown))}")
+    if "title" not in body:
+        raise bad_request("缺少 title 字段", field="title")
+    if "content" not in body:
+        raise bad_request("缺少 content 字段", field="content")
+    prompt = await run_in_threadpool(
+        create_ai_prompt,
+        ctx.db,
+        title=body["title"],
+        content=body["content"],
+        enabled=body.get("enabled", True),
+    )
+    return json_response({"prompt": prompt}, status_code=201)
+
+
+async def ai_update_prompt(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    unknown = set(body) - {"title", "content", "enabled"}
+    if unknown:
+        raise bad_request(f"未知字段: {', '.join(sorted(unknown))}")
+    if not body:
+        raise bad_request("至少需要提供一个可更新字段: title、content 或 enabled")
+    prompt = await run_in_threadpool(
+        update_ai_prompt,
+        ctx.db,
+        request.path_params["prompt_id"],
+        **body,
+    )
+    return json_response({"prompt": prompt})
+
+
+async def ai_delete_prompt(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    prompt_id = request.path_params["prompt_id"]
+    await run_in_threadpool(delete_ai_prompt, ctx.db, prompt_id)
+    return json_response({"ok": True, "prompt_id": prompt_id})
+
+
 async def ai_chat(request: Request) -> JSONResponse:
     ctx = _ctx(request)
     await require_admin(request, csrf=True)
@@ -187,6 +267,10 @@ def ai_routes() -> list[Route]:
             ai_delete_conversation,
             methods=["DELETE"],
         ),
+        Route("/api/admin/ai/prompts", ai_list_prompts, methods=["GET"]),
+        Route("/api/admin/ai/prompts", ai_create_prompt, methods=["POST"]),
+        Route("/api/admin/ai/prompts/{prompt_id}", ai_update_prompt, methods=["PATCH"]),
+        Route("/api/admin/ai/prompts/{prompt_id}", ai_delete_prompt, methods=["DELETE"]),
         Route("/api/admin/ai/chat", ai_chat, methods=["POST"]),
         Route(
             "/api/admin/ai/actions/{action_id}/confirm",

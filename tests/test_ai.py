@@ -113,6 +113,7 @@ def test_ai_endpoints_require_init_and_auth(make_env):
     for method, path in [
         ("GET", "/api/admin/ai/settings"),
         ("GET", "/api/admin/ai/conversations"),
+        ("GET", "/api/admin/ai/prompts"),
         ("POST", "/api/admin/ai/chat"),
     ]:
         response = env.client.request(method, path, json={} if method == "POST" else None)
@@ -851,6 +852,109 @@ def test_conversation_list_filters_pagination_and_batch_delete(env):
     with env.db.read() as conn:
         assert conn.execute("SELECT COUNT(*) AS c FROM ai_messages WHERE conversation_id IN ('conv_a1','conv_b2')").fetchone()["c"] == 0
         assert conn.execute("SELECT COUNT(*) AS c FROM ai_pending_actions WHERE conversation_id IN ('conv_a1','conv_b2')").fetchone()["c"] == 0
+
+
+def test_ai_prompt_crud_validation_and_enabled_filter(env):
+    headers = env.admin_client()
+    assert env.client.get("/api/admin/ai/prompts", headers=headers).json() == {"prompts": []}
+
+    no_csrf = env.client.post(
+        "/api/admin/ai/prompts", json={"title": "标题", "content": "内容"}
+    )
+    assert no_csrf.status_code == 403
+
+    invalid_bodies = [
+        {"content": "内容"},
+        {"title": "标题"},
+        {"title": "", "content": "内容"},
+        {"title": "   ", "content": "内容"},
+        {"title": "标题", "content": "   "},
+        {"title": "标题", "content": 123},
+        {"title": 123, "content": "内容"},
+        {"title": "标题", "content": "内容", "enabled": "yes"},
+        {"title": "x" * 81, "content": "内容"},
+        {"title": "标题", "content": "x" * 32001},
+        {"title": "标题", "content": "内容", "extra": 1},
+    ]
+    for body in invalid_bodies:
+        response = env.client.post("/api/admin/ai/prompts", json=body, headers=headers)
+        assert response.status_code == 400, (body, response.text)
+
+    first = env.client.post(
+        "/api/admin/ai/prompts",
+        json={"title": "  汇总数据  ", "content": "  请汇总平台当前数据  "},
+        headers=headers,
+    )
+    assert first.status_code == 201, first.text
+    p1 = first.json()["prompt"]
+    assert p1["id"].startswith("prm_")
+    assert p1["title"] == "汇总数据"
+    assert p1["content"] == "请汇总平台当前数据"
+    assert p1["enabled"] is True
+    assert p1["created_at"].endswith("Z") and p1["updated_at"].endswith("Z")
+
+    second = env.client.post(
+        "/api/admin/ai/prompts",
+        json={"title": "检查备份", "content": "查看最新备份并汇总", "enabled": False},
+        headers=headers,
+    )
+    assert second.status_code == 201
+    p2 = second.json()["prompt"]
+    assert p2["enabled"] is False
+
+    all_prompts = env.client.get("/api/admin/ai/prompts", headers=headers).json()["prompts"]
+    assert [item["id"] for item in all_prompts] == [p1["id"], p2["id"]]
+    enabled = env.client.get(
+        "/api/admin/ai/prompts", params={"enabled": "true"}, headers=headers
+    ).json()["prompts"]
+    assert [item["id"] for item in enabled] == [p1["id"]]
+    disabled = env.client.get(
+        "/api/admin/ai/prompts", params={"enabled": "false"}, headers=headers
+    ).json()["prompts"]
+    assert [item["id"] for item in disabled] == [p2["id"]]
+    assert env.client.get(
+        "/api/admin/ai/prompts", params={"enabled": "maybe"}, headers=headers
+    ).status_code == 400
+
+    patched = env.client.patch(
+        f"/api/admin/ai/prompts/{p2['id']}", json={"enabled": True}, headers=headers
+    )
+    assert patched.status_code == 200
+    assert patched.json()["prompt"]["enabled"] is True
+    assert patched.json()["prompt"]["title"] == "检查备份"
+
+    patched2 = env.client.patch(
+        f"/api/admin/ai/prompts/{p1['id']}",
+        json={"title": "新标题", "content": "新的提示词内容"},
+        headers=headers,
+    )
+    assert patched2.status_code == 200
+    assert patched2.json()["prompt"]["title"] == "新标题"
+    assert patched2.json()["prompt"]["content"] == "新的提示词内容"
+    assert patched2.json()["prompt"]["enabled"] is True
+
+    for prompt_id, body in [
+        (p1["id"], {}),
+        (p1["id"], {"unknown": 1}),
+        (p1["id"], {"title": ""}),
+        (p1["id"], {"enabled": "no"}),
+    ]:
+        response = env.client.patch(
+            f"/api/admin/ai/prompts/{prompt_id}", json=body, headers=headers
+        )
+        assert response.status_code == 400, (body, response.text)
+    missing = env.client.patch(
+        "/api/admin/ai/prompts/missing", json={"enabled": False}, headers=headers
+    )
+    assert missing.status_code == 404
+
+    assert env.client.delete(f"/api/admin/ai/prompts/{p1['id']}").status_code == 403
+    deleted = env.client.delete(f"/api/admin/ai/prompts/{p1['id']}", headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json() == {"ok": True, "prompt_id": p1["id"]}
+    assert env.client.delete(f"/api/admin/ai/prompts/{p1['id']}", headers=headers).status_code == 404
+    remaining = env.client.get("/api/admin/ai/prompts", headers=headers).json()["prompts"]
+    assert [item["id"] for item in remaining] == [p2["id"]]
 
 
 def test_tool_argument_validation_helpers():

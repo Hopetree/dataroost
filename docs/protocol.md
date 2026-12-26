@@ -446,6 +446,10 @@ meta = { editSeq }
 | `POST` | `/api/admin/ai/chat` | `{message, conversation_id?, model?}`；`message` 非空且 ≤32000 字符；`model` 省略使用默认模型，否则必须在已配置 `models` 中；返回 `{conversation, model, user_message, assistant_message, pending_actions}`；上游错误返回 `502 ai_upstream_error`（用户消息保留在对话中） |
 | `POST` | `/api/admin/ai/actions/{id}/confirm` | 确认并执行待确认操作，返回 `{action, result}`；`create_client`/`rotate_client` 额外返回一次性 `token`（不写入对话或操作结果）；失败时操作标记为 `failed` 并返回对应领域错误（如 `409 rev_mismatch`） |
 | `POST` | `/api/admin/ai/actions/{id}/cancel` | 取消待确认操作，返回 `{action}`；已处理的操作返回 `409 ai_action_not_pending` |
+| `GET` | `/api/admin/ai/prompts` | 常用提示词列表：可选 `enabled=true\|false` 过滤；返回 `{prompts:[{id,title,content,enabled,created_at,updated_at}]}`（按创建时间升序）；非法 `enabled` → 400 |
+| `POST` | `/api/admin/ai/prompts` | 新建提示词（需 CSRF）：`{title, content, enabled?}`，`title` 去空白后 1–80 字符且不能含控制字符，`content` 去空白后 1–32000 字符，`enabled` 默认 `true`；返回 201 `{prompt}` |
+| `PATCH` | `/api/admin/ai/prompts/{id}` | 更新提示词（需 CSRF）：`title` / `content` / `enabled` 至少提供一项且不允许未知字段；返回 `{prompt}`；不存在 → 404 |
+| `DELETE` | `/api/admin/ai/prompts/{id}` | 删除提示词（需 CSRF），返回 `{ok:true, prompt_id}`；不存在 → 404 |
 
 - 模型请求发往 `<base_url>/chat/completions`（也兼容直接填完整 `/chat/completions` 地址），请求体包含 `model`、`messages`、`tools`、`tool_choice:"auto"`、`stream:false`；HTTPS 不校验上游证书。
 - 只读工具直接执行并返回给模型；写入类工具只创建 `pending` 待确认操作，管理员确认后才通过领域写入函数执行，记录 `updated_by`/`change_log.actor` 为 `ai`。

@@ -48,6 +48,7 @@ def test_build_release_archive_and_scan(tmp_path):
         "dataroost/storage/migrations/0001_init.sql",
         "dataroost/storage/migrations/0002_client_expiry.sql",
         "dataroost/storage/migrations/0003_ai.sql",
+        "dataroost/storage/migrations/0004_ai_prompts.sql",
         "tools/runtime_gate.py",
         "tools/scan_release.py",
         "deploy/systemd/dataroost.service",

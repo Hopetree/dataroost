@@ -5,6 +5,7 @@ import type {
   AiConversationDetail,
   AiConversationListParams,
   AiConversationListResponse,
+  AiPrompt,
   AiSettings,
 } from './types'
 
@@ -65,6 +66,46 @@ export function batchDeleteAiConversations(ids: string[]): Promise<{ ok: boolean
     method: 'POST',
     body: { ids },
   })
+}
+
+export function listAiPrompts(
+  params: { enabled?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<{ prompts: AiPrompt[] }> {
+  return apiFetch<{ prompts: AiPrompt[] }>('/api/admin/ai/prompts', {
+    query: {
+      enabled: params.enabled === undefined ? undefined : params.enabled ? 'true' : 'false',
+    },
+    signal,
+  })
+}
+
+export function createAiPrompt(input: {
+  title: string
+  content: string
+  enabled: boolean
+}): Promise<{ prompt: AiPrompt }> {
+  return apiFetch<{ prompt: AiPrompt }>('/api/admin/ai/prompts', {
+    method: 'POST',
+    body: input,
+  })
+}
+
+export function updateAiPrompt(
+  id: string,
+  input: { title?: string; content?: string; enabled?: boolean },
+): Promise<{ prompt: AiPrompt }> {
+  return apiFetch<{ prompt: AiPrompt }>(`/api/admin/ai/prompts/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: input,
+  })
+}
+
+export function deleteAiPrompt(id: string): Promise<{ ok: boolean; prompt_id: string }> {
+  return apiFetch<{ ok: boolean; prompt_id: string }>(
+    `/api/admin/ai/prompts/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  )
 }
 
 export function sendAiChat(input: {

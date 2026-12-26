@@ -579,6 +579,19 @@ test('AI 管理：模型配置、会话筛选与全局对话抽屉', async ({ pa
   await expect(page.getByText('最近 7 天', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
 
+  // Reusable prompts: create, list and edit enabled state.
+  await page.getByRole('tab', { name: '常用提示词' }).click()
+  await expect(page.getByRole('button', { name: '新建提示词' }).first()).toBeVisible()
+  await page.getByRole('button', { name: '新建提示词' }).first().click()
+  const promptDialog = page.getByRole('dialog', { name: '新建提示词' })
+  await promptDialog.getByPlaceholder('例如：数据汇总').fill('数据汇总')
+  await promptDialog
+    .getByPlaceholder(/请输入提示词内容/)
+    .fill('请汇总平台当前所有集合与记录数量')
+  await promptDialog.getByRole('button', { name: '保存' }).click()
+  await expect(promptDialog).toBeHidden()
+  await expect(page.getByRole('cell', { name: '数据汇总' })).toBeVisible()
+
   // Topbar AI assistant drawer works everywhere and has no model config button.
   await page.goto('/admin/')
   await expect(mainHeading('概览')).toBeVisible()
@@ -587,9 +600,13 @@ test('AI 管理：模型配置、会话筛选与全局对话抽屉', async ({ pa
   await expect(drawer).toBeVisible()
   await expect(drawer.getByText('在任意页面快速对话')).toBeVisible()
   await expect(drawer.getByRole('button', { name: '模型配置', exact: true })).toHaveCount(0)
-  await expect(
-    drawer.getByPlaceholder('描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...'),
-  ).toBeEnabled()
+  const composer = drawer.getByPlaceholder(
+    '描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...',
+  )
+  await expect(composer).toBeEnabled()
+  await expect(drawer.getByText('常用提示词')).toBeVisible()
+  await drawer.getByRole('button', { name: '数据汇总' }).click()
+  await expect(composer).toHaveValue('请汇总平台当前所有集合与记录数量')
   await drawer.locator('.el-drawer__close-btn').click()
   await expect(drawer).toBeHidden()
 })

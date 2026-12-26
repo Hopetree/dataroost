@@ -63,6 +63,8 @@ MAX_MODELS = 100
 MAX_MODEL_NAME_LENGTH = 200
 MAX_BASE_URL_LENGTH = 500
 MAX_API_KEY_LENGTH = 4096
+MAX_PROMPT_TITLE_LENGTH = 80
+MAX_PROMPT_CONTENT_LENGTH = 32000
 
 _ACTION_LOCK = threading.Lock()
 
@@ -872,6 +874,155 @@ def delete_conversation(db: Database, conversation_id: str) -> None:
         cursor = conn.execute("DELETE FROM ai_conversations WHERE id = ?", (conversation_id,))
         if cursor.rowcount == 0:
             raise not_found("对话不存在", details={"conversation_id": conversation_id})
+
+
+# ---------------------------------------------------------------------------
+# reusable prompts
+# ---------------------------------------------------------------------------
+
+
+def _prompt_from_row(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "content": row["content"],
+        "enabled": bool(row["enabled"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def validate_prompt_title(value: Any) -> str:
+    if not isinstance(value, str):
+        raise bad_request("title 必须是字符串", field="title")
+    title = value.strip()
+    if not title:
+        raise bad_request("title 不能为空", field="title")
+    if len(title) > MAX_PROMPT_TITLE_LENGTH:
+        raise bad_request(
+            f"title 不能超过 {MAX_PROMPT_TITLE_LENGTH} 个字符", field="title"
+        )
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in title):
+        raise bad_request("title 不能包含换行或控制字符", field="title")
+    return title
+
+
+def validate_prompt_content(value: Any) -> str:
+    if not isinstance(value, str):
+        raise bad_request("content 必须是字符串", field="content")
+    content = value.strip()
+    if not content:
+        raise bad_request("content 不能为空", field="content")
+    if len(content) > MAX_PROMPT_CONTENT_LENGTH:
+        raise bad_request(
+            f"content 不能超过 {MAX_PROMPT_CONTENT_LENGTH} 个字符", field="content"
+        )
+    return content
+
+
+def validate_prompt_enabled(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise bad_request("enabled 必须是布尔值", field="enabled")
+    return value
+
+
+def list_ai_prompts(db: Database, *, enabled: bool | None = None) -> list[dict[str, Any]]:
+    with db.read() as conn:
+        if enabled is None:
+            rows = conn.execute(
+                "SELECT id, title, content, enabled, created_at, updated_at "
+                "FROM ai_prompts ORDER BY created_at ASC, id ASC"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, title, content, enabled, created_at, updated_at "
+                "FROM ai_prompts WHERE enabled = ? ORDER BY created_at ASC, id ASC",
+                (1 if enabled else 0,),
+            ).fetchall()
+    return [_prompt_from_row(row) for row in rows]
+
+
+def get_ai_prompt(db: Database, prompt_id: str) -> dict[str, Any]:
+    with db.read() as conn:
+        row = conn.execute(
+            "SELECT id, title, content, enabled, created_at, updated_at "
+            "FROM ai_prompts WHERE id = ?",
+            (prompt_id,),
+        ).fetchone()
+    if row is None:
+        raise not_found("提示词不存在", details={"prompt_id": prompt_id})
+    return _prompt_from_row(row)
+
+
+def create_ai_prompt(
+    db: Database,
+    *,
+    title: Any,
+    content: Any,
+    enabled: Any = True,
+) -> dict[str, Any]:
+    clean_title = validate_prompt_title(title)
+    clean_content = validate_prompt_content(content)
+    clean_enabled = validate_prompt_enabled(enabled)
+    prompt_id = "prm_" + secrets.token_hex(8)
+    now = now_iso()
+    with db.write() as conn:
+        conn.execute(
+            "INSERT INTO ai_prompts(id, title, content, enabled, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (prompt_id, clean_title, clean_content, 1 if clean_enabled else 0, now, now),
+        )
+        row = conn.execute(
+            "SELECT id, title, content, enabled, created_at, updated_at "
+            "FROM ai_prompts WHERE id = ?",
+            (prompt_id,),
+        ).fetchone()
+        assert row is not None
+        return _prompt_from_row(row)
+
+
+def update_ai_prompt(db: Database, prompt_id: str, **fields: Any) -> dict[str, Any]:
+    allowed = {"title", "content", "enabled"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise bad_request(f"不支持更新的字段: {', '.join(sorted(unknown))}")
+    if not fields:
+        raise bad_request("至少需要提供一个可更新字段: title、content 或 enabled")
+    clauses: list[str] = []
+    params: list[Any] = []
+    if "title" in fields:
+        clauses.append("title = ?")
+        params.append(validate_prompt_title(fields["title"]))
+    if "content" in fields:
+        clauses.append("content = ?")
+        params.append(validate_prompt_content(fields["content"]))
+    if "enabled" in fields:
+        clauses.append("enabled = ?")
+        params.append(1 if validate_prompt_enabled(fields["enabled"]) else 0)
+    clauses.append("updated_at = ?")
+    params.append(now_iso())
+    with db.write() as conn:
+        existing = conn.execute("SELECT id FROM ai_prompts WHERE id = ?", (prompt_id,)).fetchone()
+        if existing is None:
+            raise not_found("提示词不存在", details={"prompt_id": prompt_id})
+        conn.execute(
+            f"UPDATE ai_prompts SET {', '.join(clauses)} WHERE id = ?",  # noqa: S608 - fixed clauses
+            [*params, prompt_id],
+        )
+        row = conn.execute(
+            "SELECT id, title, content, enabled, created_at, updated_at "
+            "FROM ai_prompts WHERE id = ?",
+            (prompt_id,),
+        ).fetchone()
+        assert row is not None
+        return _prompt_from_row(row)
+
+
+def delete_ai_prompt(db: Database, prompt_id: str) -> None:
+    with db.write() as conn:
+        cursor = conn.execute("DELETE FROM ai_prompts WHERE id = ?", (prompt_id,))
+        if cursor.rowcount == 0:
+            raise not_found("提示词不存在", details={"prompt_id": prompt_id})
 
 
 def get_action(db: Database, action_id: str) -> dict[str, Any]:

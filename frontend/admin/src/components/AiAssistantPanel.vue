@@ -98,6 +98,21 @@
                 {{ prompt }}
               </button>
             </div>
+            <template v-if="enabledPrompts.length > 0">
+              <div class="prompt-divider"><span>常用提示词</span></div>
+              <div class="prompt-chips prompt-chips-custom">
+                <button
+                  v-for="prompt in enabledPrompts"
+                  :key="prompt.id"
+                  type="button"
+                  class="prompt-chip prompt-chip-custom"
+                  :title="prompt.content"
+                  @click="usePrompt(prompt.content)"
+                >
+                  {{ prompt.title }}
+                </button>
+              </div>
+            </template>
           </div>
 
           <template v-for="message in messages" :key="message.id">
@@ -237,6 +252,7 @@ import {
   getAiConversation,
   getAiSettings,
   listAiConversations,
+  listAiPrompts,
   sendAiChat,
 } from '@/api/ai'
 import { errorMessage } from '@/api/http'
@@ -309,6 +325,12 @@ const {
 const conversations = computed<AiConversation[]>(
   () => conversationsData.value?.conversations ?? [],
 )
+
+const { data: promptsData } = useQuery({
+  queryKey: ['aiPrompts', 'enabled'],
+  queryFn: ({ signal }) => listAiPrompts({ enabled: true }, signal),
+})
+const enabledPrompts = computed(() => promptsData.value?.prompts ?? [])
 
 const selectedConversationId = ref<string | null>(null)
 const selectionInitialized = ref(false)
@@ -831,6 +853,41 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
 .prompt-chip:hover {
   border-color: var(--dr-primary);
   color: var(--dr-primary);
+}
+
+.prompt-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 18px 0 2px;
+  color: var(--dr-text-muted);
+  font-size: 12px;
+}
+
+.prompt-divider::before,
+.prompt-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--dr-border);
+}
+
+.prompt-chips-custom {
+  margin-top: 4px;
+}
+
+.prompt-chip-custom {
+  border-color: transparent;
+  background: var(--dr-primary-soft);
+  color: var(--dr-primary);
+  font-weight: 550;
+}
+
+.prompt-chip-custom:hover {
+  border-color: var(--dr-primary);
+  background: var(--dr-primary);
+  color: #ffffff;
 }
 
 .message-row {
