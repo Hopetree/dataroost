@@ -16,31 +16,18 @@
       </router-link>
 
       <nav class="nav" aria-label="主导航">
-        <template v-for="item in navItems" :key="item.name">
-          <router-link
-            v-if="item.to"
-            :to="item.to"
-            class="nav-item"
-            :class="{ active: isActive(item) }"
-            :title="ui.sidebarCollapsed ? item.label : undefined"
-          >
-            <el-icon :size="18"><component :is="item.icon" /></el-icon>
-            <span class="nav-label">{{ item.label }}</span>
-            <span v-if="item.badge" class="nav-dot" aria-hidden="true" />
-          </router-link>
-          <button
-            v-else
-            type="button"
-            class="nav-item nav-item-button"
-            :class="{ active: isActive(item) }"
-            :title="ui.sidebarCollapsed ? item.label : undefined"
-            @click="handleNavAction(item)"
-          >
-            <el-icon :size="18"><component :is="item.icon" /></el-icon>
-            <span class="nav-label">{{ item.label }}</span>
-            <span v-if="item.badge" class="nav-dot" aria-hidden="true" />
-          </button>
-        </template>
+        <router-link
+          v-for="item in navItems"
+          :key="item.name"
+          :to="item.to!"
+          class="nav-item"
+          :class="{ active: isActive(item) }"
+          :title="ui.sidebarCollapsed ? item.label : undefined"
+        >
+          <el-icon :size="18"><component :is="item.icon" /></el-icon>
+          <span class="nav-label">{{ item.label }}</span>
+          <span v-if="item.badge" class="nav-dot" aria-hidden="true" />
+        </router-link>
       </nav>
 
       <div class="sidebar-foot">
@@ -164,10 +151,9 @@ interface NavItem {
   name: string
   label: string
   icon: Component
-  to?: { name: string }
+  to: { name: string }
   prefix?: string
   badge?: boolean
-  action?: 'ai'
 }
 
 const route = useRoute()
@@ -196,24 +182,13 @@ const navItems: NavItem[] = [
     to: { name: 'clients' },
     prefix: '/clients',
   },
-  {
-    name: 'ai',
-    label: 'AI 助手',
-    icon: ChatDotRound,
-    action: 'ai',
-  },
   { name: 'backups', label: '备份', icon: Download, to: { name: 'backups' }, prefix: '/backups' },
   { name: 'settings', label: '设置', icon: Setting, to: { name: 'settings' }, prefix: '/settings' },
 ]
 
 function isActive(item: NavItem): boolean {
-  if (item.action === 'ai') return aiDrawerOpen.value
   if (item.prefix) return route.path === item.prefix || route.path.startsWith(`${item.prefix}/`)
   return route.name === item.name
-}
-
-function handleNavAction(item: NavItem): void {
-  if (item.action === 'ai') aiDrawerOpen.value = true
 }
 
 const themeModeLabel = computed(() => {
@@ -372,15 +347,6 @@ async function handleLogout(): Promise<void> {
 .nav-item:hover {
   background: rgba(148, 163, 184, 0.1);
   color: var(--dr-sidebar-text-active);
-}
-
-.nav-item-button {
-  width: 100%;
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 .nav-item.active {

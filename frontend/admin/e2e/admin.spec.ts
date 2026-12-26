@@ -576,9 +576,10 @@ test('AI 助手：模型配置与对话输入状态', async ({ page }) => {
     page.getByPlaceholder('描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...'),
   ).toBeEnabled()
 
-  // Global topbar and sidebar entries open the AI drawer on any admin page.
+  // Global topbar entry opens the AI drawer on any admin page.
   await page.goto('/admin/')
   await expect(mainHeading('概览')).toBeVisible()
+  await expect(page.locator('.sidebar').getByText('AI 助手')).toHaveCount(0)
   await page.locator('.topbar').getByRole('button', { name: 'AI 助手', exact: true }).click()
   const drawer = page.locator('.ai-chat-drawer')
   await expect(drawer).toBeVisible()
@@ -586,11 +587,6 @@ test('AI 助手：模型配置与对话输入状态', async ({ page }) => {
   await expect(
     drawer.getByPlaceholder('描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...'),
   ).toBeEnabled()
-  await drawer.locator('.el-drawer__close-btn').click()
-  await expect(drawer).toBeHidden()
-
-  await page.locator('.sidebar').getByRole('button', { name: 'AI 助手', exact: true }).click()
-  await expect(drawer).toBeVisible()
   await drawer.locator('.el-drawer__close-btn').click()
   await expect(drawer).toBeHidden()
   await expect(page).toHaveURL(/\/admin\/?$/)
