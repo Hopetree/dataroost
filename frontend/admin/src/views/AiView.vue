@@ -123,7 +123,12 @@
                 <span v-if="message.model" class="muted">{{ message.model }}</span>
                 <span class="muted">{{ formatDateTime(message.created_at) }}</span>
               </div>
-              <div class="message-bubble">{{ message.content }}</div>
+              <AiMarkdown
+                v-if="message.role === 'assistant'"
+                class="message-bubble markdown"
+                :content="message.content"
+              />
+              <div v-else class="message-bubble plain">{{ message.content }}</div>
             </div>
           </template>
 
@@ -312,6 +317,7 @@ import type {
   AiPendingAction,
   AiSettings,
 } from '@/api/types'
+import AiMarkdown from '@/components/AiMarkdown.vue'
 import OneTimeTokenDialog from '@/components/OneTimeTokenDialog.vue'
 import { formatDateTime } from '@/utils/format'
 
@@ -934,8 +940,11 @@ async function handleSaveConfig(): Promise<void> {
   border-radius: 12px;
   background: var(--dr-surface-2);
   line-height: 1.65;
-  white-space: pre-wrap;
   word-break: break-word;
+}
+
+.message-bubble.plain {
+  white-space: pre-wrap;
 }
 
 .message-row.user .message-bubble {

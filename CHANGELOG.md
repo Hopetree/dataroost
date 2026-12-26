@@ -12,6 +12,7 @@
 - **待确认写入机制**：AI 的写入类工具不直接执行，生成 `ai_pending_actions` 待确认操作，需管理员在界面确认后执行；记录类写入携带 `base_rev` 乐观锁校验，失败返回冲突并标记操作失败；写入者记为 `ai`。
 - **AI 数据表与接口**：schema v3 新增 `0003_ai.sql`（`ai_settings`、`ai_conversations`、`ai_messages`、`ai_pending_actions`）；管理 API 新增 `/api/admin/ai/settings`、`/api/admin/ai/conversations`、`/api/admin/ai/chat`、`/api/admin/ai/actions/{id}/confirm|cancel`。
 - **文档**：新增 `docs/ai-capabilities.md`（发布包内 `AI_CAPABILITIES.md`），按资源列出 AI 的读写能力、确认规则与边界。
+- **AI 消息安全 Markdown 渲染**：管理台 AI 助手消息气泡支持标题、列表、代码块、行内代码、引用、表格、粗体/斜体/删除线与安全链接；解析为 Vue 节点而非 `v-html`，原始 HTML 与图片语法按纯文本展示，链接仅允许绝对 `http(s)` 地址。
 
 ## [0.1.1] - 2026-12-26
 
