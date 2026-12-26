@@ -151,7 +151,7 @@ def test_overview_and_settings(env):
     settings_data = settings.json()["settings"]
     assert settings_data["limits"]["max_payload_bytes"] == 524288
     assert settings_data["limits"]["max_request_bytes"] == 4194304
-    assert settings_data["retention"]["backup_keep"] == 7
+    assert settings_data["retention"]["backup_keep"] == 14
     assert settings_data["server"]["host"] == "127.0.0.1"
     assert "password" not in str(settings_data).lower()
     assert "token" not in str(settings_data).lower()

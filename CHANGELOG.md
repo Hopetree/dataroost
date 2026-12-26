@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 恢复数据保留默认值为初始配置：`versions_per_record` 100、`version_retention_days` 180、`tombstone_retention_days` 90、`mutation_retention_days` 180、`change_log_retention_days` 30、`backup_keep` 14；维护任务间隔保持 24 小时。
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

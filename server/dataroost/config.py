@@ -89,12 +89,12 @@ class LimitsConfig:
 
 @dataclass(frozen=True)
 class RetentionConfig:
-    versions_per_record: int = 10
-    version_retention_days: int = 30
-    tombstone_retention_days: int = 15
-    mutation_retention_days: int = 30
-    change_log_retention_days: int = 14
-    backup_keep: int = 7
+    versions_per_record: int = 100
+    version_retention_days: int = 180
+    tombstone_retention_days: int = 90
+    mutation_retention_days: int = 180
+    change_log_retention_days: int = 30
+    backup_keep: int = 14
     maintenance_interval_hours: float = 24
 
 
