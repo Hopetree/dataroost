@@ -70,7 +70,7 @@ _ACTION_LOCK = threading.Lock()
 
 SYSTEM_PROMPT = (
     "你是 DataRoost 平台的 AI 助手。你可以通过提供的工具读取和管理 DataRoost 平台的资源："
-    "概览、只读设置、集合、记录、记录版本历史、托管应用元数据、客户端 Token 和备份。"
+    "概览、只读设置、集合、记录、记录版本历史、托管应用元数据、客户端 Token、备份和常用提示词。"
     "当用户要求基于平台数据回答或处理数据时，必须先调用工具获取真实数据，不要编造记录或结果。"
     "写入类工具（新增、修改、删除、创建 Token、备份等）不会立即执行，而是生成待用户确认的操作；"
     "你必须在回复中明确告知用户已生成待确认操作及其摘要，等待用户在界面上确认，绝不能声称操作已执行。"
@@ -351,6 +351,53 @@ TOOLS: list[dict[str, Any]] = [
         "create_backup",
         _write_note("立即创建一份 SQLite 一致性备份并更新备份记录"),
     ),
+    _tool(
+        "list_prompts",
+        "列出常用提示词（包含标题、内容、启用状态、时间）；可选按启用状态过滤。",
+        _object_schema(
+            {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "可选：true 仅启用，false 仅停用，不传返回全部",
+                }
+            }
+        ),
+    ),
+    _tool(
+        "get_prompt",
+        "读取指定常用提示词的完整内容与启用状态。",
+        _object_schema({"id": _string_schema("提示词 ID（prm_...）")}, ["id"]),
+    ),
+    _tool(
+        "create_prompt",
+        _write_note("新建常用提示词；title 必填（≤80 字符），content 必填（≤32000 字符），enabled 默认 true"),
+        _object_schema(
+            {
+                "title": _string_schema("提示词标题（1-80 字符，单行）"),
+                "content": _string_schema("提示词内容（1-32000 字符）"),
+                "enabled": {"type": "boolean", "description": "是否启用，默认 true"},
+            },
+            ["title", "content"],
+        ),
+    ),
+    _tool(
+        "update_prompt",
+        _write_note("更新常用提示词的标题、内容或启用状态；至少提供 title、content、enabled 之一"),
+        _object_schema(
+            {
+                "id": _string_schema("提示词 ID（prm_...）"),
+                "title": _string_schema("新的提示词标题（1-80 字符）"),
+                "content": _string_schema("新的提示词内容（1-32000 字符）"),
+                "enabled": {"type": "boolean", "description": "启用状态"},
+            },
+            ["id"],
+        ),
+    ),
+    _tool(
+        "delete_prompt",
+        _write_note("删除指定常用提示词（删除后不可恢复）"),
+        _object_schema({"id": _string_schema("提示词 ID（prm_...）")}, ["id"]),
+    ),
 ]
 
 TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
@@ -370,6 +417,9 @@ CONFIRM_REQUIRED_TOOLS = frozenset(
         "revoke_client",
         "delete_client",
         "create_backup",
+        "create_prompt",
+        "update_prompt",
+        "delete_prompt",
     }
 )
 READ_ONLY_TOOLS = frozenset(TOOL_SCHEMAS) - CONFIRM_REQUIRED_TOOLS
@@ -603,6 +653,13 @@ def validate_tool_arguments(tool_name: str, arguments: Any) -> dict[str, Any]:
     if not isinstance(arguments, dict):
         raise bad_request("工具参数必须是 JSON 对象", field="arguments")
     _validate_schema_value(arguments, schema, tool_name)
+    if tool_name == "update_prompt" and not any(
+        key in arguments for key in ("title", "content", "enabled")
+    ):
+        raise bad_request(
+            "update_prompt 至少需要提供 title、content 或 enabled 之一",
+            field="prompt",
+        )
     return arguments
 
 
@@ -634,6 +691,12 @@ def _summarize_action(tool_name: str, args: dict[str, Any]) -> str:
         return f"删除客户端 {args.get('client_id')}"
     if tool_name == "create_backup":
         return "创建平台数据库备份"
+    if tool_name == "create_prompt":
+        return f"创建常用提示词「{args.get('title')}」"
+    if tool_name == "update_prompt":
+        return f"更新常用提示词 {args.get('id')}"
+    if tool_name == "delete_prompt":
+        return f"删除常用提示词 {args.get('id')}"
     return f"执行操作 {tool_name}"
 
 
@@ -1153,6 +1216,23 @@ def _execute_write_tool(
         if info is None:  # pragma: no cover - defensive
             raise DomainError("internal_error", "备份已创建但无法读取其元数据", status=500)
         return {"backup": info.to_dict()}
+    if tool_name == "create_prompt":
+        return {
+            "prompt": create_ai_prompt(
+                db,
+                title=args["title"],
+                content=args["content"],
+                enabled=args.get("enabled", True),
+            )
+        }
+    if tool_name == "update_prompt":
+        updates = {
+            key: args[key] for key in ("title", "content", "enabled") if key in args
+        }
+        return {"prompt": update_ai_prompt(db, args["id"], **updates)}
+    if tool_name == "delete_prompt":
+        delete_ai_prompt(db, args["id"])
+        return {"ok": True, "prompt_id": args["id"]}
     raise bad_request(f"未知写入工具: {tool_name}", field="tool")
 
 
@@ -1336,6 +1416,10 @@ def _execute_read_tool(
         return {"clients": [client.to_dict() for client in list_clients(db)]}
     if tool_name == "list_backups":
         return {"backups": [info.to_dict() for info in list_backups(config.paths.backups_dir)]}
+    if tool_name == "list_prompts":
+        return {"prompts": list_ai_prompts(db, enabled=args.get("enabled"))}
+    if tool_name == "get_prompt":
+        return {"prompt": get_ai_prompt(db, args["id"])}
     raise bad_request(f"未知读取工具: {tool_name}", field="tool")
 
 

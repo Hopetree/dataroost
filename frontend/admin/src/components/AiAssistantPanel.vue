@@ -539,6 +539,7 @@ function invalidatePlatformQueries(): Promise<unknown> {
     queryClient.invalidateQueries({ queryKey: ['clients'] }),
     queryClient.invalidateQueries({ queryKey: ['backups'] }),
     queryClient.invalidateQueries({ queryKey: ['hostedApps'] }),
+    queryClient.invalidateQueries({ queryKey: ['aiPrompts'] }),
   ])
 }
 

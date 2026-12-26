@@ -583,6 +583,55 @@ def test_ai_crud_actions_for_resources(env):
     assert (env.config.paths.backups_dir / backup["filename"]).is_file()
     assert len(ai._execute_read_tool(env.db, env.config, "list_backups", {})["backups"]) == 1
 
+    # Reusable prompts: list, get, create, update (including enabled toggle) and delete.
+    assert ai._execute_read_tool(env.db, env.config, "list_prompts", {})["prompts"] == []
+    create_prompt_action = ai.propose_action(
+        env.db,
+        conv_id,
+        "create_prompt",
+        {"title": "数据汇总", "content": "请汇总平台当前数据", "enabled": True},
+    )
+    assert create_prompt_action["summary"] == "创建常用提示词「数据汇总」"
+    prompt_response = _confirm(env, create_prompt_action["id"])
+    assert prompt_response.status_code == 200, prompt_response.text
+    prompt = prompt_response.json()["result"]["prompt"]
+    prompt_id = prompt["id"]
+    assert prompt_id.startswith("prm_")
+    listed_prompts = ai._execute_read_tool(
+        env.db, env.config, "list_prompts", {"enabled": True}
+    )["prompts"]
+    assert [item["id"] for item in listed_prompts] == [prompt_id]
+    assert (
+        ai._execute_read_tool(env.db, env.config, "get_prompt", {"id": prompt_id})["prompt"][
+            "content"
+        ]
+        == "请汇总平台当前数据"
+    )
+    update_prompt_action = ai.propose_action(
+        env.db,
+        conv_id,
+        "update_prompt",
+        {"id": prompt_id, "title": "汇总", "enabled": False},
+    )
+    updated_prompt = _confirm(env, update_prompt_action["id"])
+    assert updated_prompt.status_code == 200
+    assert updated_prompt.json()["result"]["prompt"]["title"] == "汇总"
+    assert updated_prompt.json()["result"]["prompt"]["enabled"] is False
+    assert ai._execute_read_tool(env.db, env.config, "list_prompts", {"enabled": True})["prompts"] == []
+    assert [
+        item["id"]
+        for item in ai._execute_read_tool(env.db, env.config, "list_prompts", {"enabled": False})[
+            "prompts"
+        ]
+    ] == [prompt_id]
+    delete_prompt_action = ai.propose_action(
+        env.db, conv_id, "delete_prompt", {"id": prompt_id}
+    )
+    deleted_prompt = _confirm(env, delete_prompt_action["id"])
+    assert deleted_prompt.status_code == 200
+    assert deleted_prompt.json()["result"] == {"ok": True, "prompt_id": prompt_id}
+    assert ai._execute_read_tool(env.db, env.config, "list_prompts", {})["prompts"] == []
+
     # Overview and read-only settings.
     overview = ai._execute_read_tool(env.db, env.config, "get_overview", {})
     assert overview["collections_count"] == 2
@@ -969,5 +1018,12 @@ def test_tool_argument_validation_helpers():
         ai.validate_tool_arguments("unknown_tool", {})
     assert ai.validate_tool_arguments("put_record", {"collection": "c", "id": "r", "base_rev": 0, "payload": None})
     assert ai.validate_tool_arguments("create_client", {"name": "x", "kind": "app", "collections": None})
+    assert ai.validate_tool_arguments("create_prompt", {"title": "标题", "content": "内容"})
+    with pytest.raises(DomainError):
+        ai.validate_tool_arguments("create_prompt", {"title": "标题"})
+    with pytest.raises(DomainError):
+        ai.validate_tool_arguments("update_prompt", {"id": "prm_x"})
+    with pytest.raises(DomainError):
+        ai.validate_tool_arguments("list_prompts", {"enabled": "yes"})
     assert ai._new_mutation_id().startswith("ai-")
     assert ai.now_iso().endswith("Z")

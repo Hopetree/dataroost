@@ -31,6 +31,7 @@
 | 托管应用 | `list_hosted_apps`、`get_hosted_app` | `update_hosted_app_metadata` | 读取 `apps/` 下的应用展示信息；写入仅更新 `apps/<name>/app.json` 元数据（`title`/`description`/`category`/`tags`/`icon`/`accent`/`badge`/`featured`/`order`），应先读取并提交完整字段，保留已有未知字段；不提供 HTML 上传、HTML 编辑、应用删除能力 |
 | 客户端 | `list_clients` | `create_client`（新增）、`update_client_expiry`（改有效期）、`rotate_client`（轮换 Token）、`revoke_client`（吊销）、`delete_client`（删除） | 只返回列表元数据，不返回 Token 明文/哈希；`create_client`/`rotate_client` 的明文 Token 仅在确认响应中一次性返回；`delete_client` 只能删除已吊销客户端（未吊销返回 `client_not_revoked`）；过期/已吊销客户端不能轮换 |
 | 备份 | `list_backups` | `create_backup` | 读取备份文件名/类型/大小/时间；创建使用 SQLite 在线备份 API 并更新保留策略；备份下载通过管理台备份页/API，恢复必须停服后通过 CLI 执行，AI 不提供恢复能力 |
+| 常用提示词 | `list_prompts`（可按启用状态过滤）、`get_prompt` | `create_prompt`（新增）、`update_prompt`（标题/内容/启用状态）、`delete_prompt`（删除） | 标题必填（≤80 字符、单行）、内容必填（≤32000 字符）、启用状态默认 true；写入类工具和其他资源一样先生成待确认操作，确认后执行；标题/内容校验与 AI 管理页的「常用提示词」一致 |
 | AI 模型配置 | —（无 AI 工具） | —（仅管理台「模型配置」） | 单渠道、多模型、默认模型；API Key 仅返回脱敏值 |
 | 对话记录 | 管理台自动加载当前对话历史 | 管理台新建/删除对话（`POST /api/admin/ai/chat` 自动创建、`DELETE /api/admin/ai/conversations/{id}` 级联删除） | 对话历史仅保存用户/助手消息文本与待确认操作；工具原始返回不持久化进对话消息；删除对话会级联删除消息与待确认操作 |
 
