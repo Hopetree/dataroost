@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 const PASSWORD = 'e2e-password-123'
@@ -135,81 +134,6 @@ test('托管应用菜单：概览入口、列表、搜索与新标签打开', as
   await newPage.waitForLoadState('domcontentloaded')
   expect(newPage.url()).toContain('/apps/todo/')
   await newPage.close()
-})
-
-test('托管应用元数据生成器：表单、预览与下载 app.json', async ({ page }) => {
-  await loginViaApi(page.request)
-  await page.goto('/admin/apps')
-  await expect(
-    page.getByRole('main').getByRole('heading', { name: '托管应用', exact: true }),
-  ).toBeVisible()
-
-  await page.getByRole('button', { name: '生成元数据' }).click()
-  const dialog = page.getByRole('dialog', { name: '生成应用元数据 app.json' })
-  await expect(dialog).toBeVisible()
-
-  await dialog.getByPlaceholder('例如 江南百景图 · 江南人物志').fill('测试应用')
-  await dialog.getByPlaceholder('应用描述，建议 1–2 句话').fill('用于验证元数据生成器')
-  await dialog.getByPlaceholder('例如 游戏 / 工具 / 数据').fill('工具')
-  await dialog.getByPlaceholder('例如 NEW / 示例').fill('NEW')
-  await dialog.getByPlaceholder('用逗号分隔，例如：待办, 离线同步, 工具').fill('待办, 离线同步, 待办')
-  await dialog.getByPlaceholder('例如 🏯 或单个字符').fill('🧪')
-  await dialog.locator('.el-color-picker__trigger').click()
-  const colorPanel = page.locator('.el-color-picker__panel')
-  const swatches = colorPanel.locator('.el-color-predefine__color-selector')
-  await expect(swatches).toHaveCount(20)
-  await expect
-    .poll(() =>
-      swatches.evaluateAll((elements) =>
-        elements.map((el) => Math.round(el.getBoundingClientRect().height)),
-      ),
-    )
-    .toEqual(Array(20).fill(20))
-  const swatchPositions = await swatches.evaluateAll((elements) =>
-    elements.map((el) => {
-      const rect = el.getBoundingClientRect()
-      return { x: Math.round(rect.x), y: Math.round(rect.y) }
-    }),
-  )
-  expect(new Set(swatchPositions.slice(0, 10).map((item) => item.y)).size).toBe(1)
-  expect(new Set(swatchPositions.slice(0, 10).map((item) => item.x)).size).toBe(10)
-  expect(new Set(swatchPositions.slice(10).map((item) => item.y)).size).toBe(1)
-  expect(new Set(swatchPositions.slice(10).map((item) => item.x)).size).toBe(10)
-  expect(swatchPositions[10]?.y).toBeGreaterThan(swatchPositions[0]?.y ?? 0)
-  await colorPanel.getByRole('button', { name: '选择 #7c3aed 作为颜色' }).click()
-  await colorPanel.getByRole('button', { name: '确定' }).click()
-  await expect(dialog.locator('.accent-value')).toHaveText('#7c3aed')
-  await dialog.locator('.el-input-number input').fill('5')
-  await dialog.locator('.el-input-number input').blur()
-  await dialog.locator('.el-switch').click()
-
-  await expect(dialog.locator('.tag-preview-chip')).toHaveCount(2)
-  await expect(dialog.locator('.tag-preview')).toContainText('#待办')
-  await expect(dialog.locator('.tag-preview')).toContainText('#离线同步')
-  await expect(dialog.locator('.preview-code')).toContainText('"title": "测试应用"')
-  await expect(dialog.locator('.preview-code')).toContainText('"accent": "#7c3aed"')
-
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    dialog.getByRole('button', { name: '下载 app.json' }).click(),
-  ])
-  expect(download.suggestedFilename()).toBe('app.json')
-  const downloadedPath = await download.path()
-  expect(downloadedPath).toBeTruthy()
-  const metadata = JSON.parse(readFileSync(downloadedPath ?? '', 'utf8'))
-  expect(metadata).toEqual({
-    title: '测试应用',
-    description: '用于验证元数据生成器',
-    category: '工具',
-    tags: ['待办', '离线同步'],
-    icon: '🧪',
-    accent: '#7c3aed',
-    badge: 'NEW',
-    featured: true,
-    order: 5,
-  })
-  await dialog.getByRole('button', { name: '取消' }).click()
-  await expect(dialog).toBeHidden()
 })
 
 test('托管应用元数据编辑：预填、保存并持久化', async ({ page }) => {

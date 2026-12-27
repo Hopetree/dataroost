@@ -110,7 +110,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 | 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |
 | CLI 与门禁 | `tests/test_cli.py`、`tests/test_gates.py` | init/check/backup/restore/create-token（含 `--expires-in-days`）/serve 锁定参数；AST 扫描、发布扫描、build_release + runtime_gate |
 | 管理台单元测试 | `frontend/admin/src/__tests__/*.spec.ts` | Vitest + jsdom：`apiFetch`/错误归一化/CSRF/401 处理、格式化与 JSON 工具、各资源 API 模块（含应用元数据/品牌/Token 有效期与删除）、Pinia 会话、平台标识与 UI 偏好 |
-| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、概览、托管应用菜单/搜索/概览入口、元数据生成器（20 色 2×10 预设色板与下载）、元数据编辑预填/保存持久化、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份创建与下载、只读设置、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
+| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、概览、托管应用菜单/搜索/概览入口、元数据编辑预填/保存持久化、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份创建与下载、只读设置、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
 | SDK | `frontend/sync-sdk/tests/` | 适配器（IndexedDB/localStorage/chromeStorage/memory）、状态工具与 SHA-256、扩展触发封装、真实后端集成（冲突/合并/幂等/离线/重同步/持久化） |
 
 ## 5. 新增 SQL 迁移
