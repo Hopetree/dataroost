@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
 
 - 日志与可观测性增强：请求日志新增 `remote`（来源 IP）与 `error_code` 字段，5xx 统一以 `ERROR` 级别记录并输出错误码/消息/截断详情；未处理异常保留完整 traceback，500 响应补齐 `X-Request-ID` 与安全响应头；新增 AI 对话完成摘要、工具调用失败、流式接口失败、AI 待确认操作执行/取消日志；同步批量写入数据库异常、维护自动备份失败、托管应用/知识文档/备份清理异常、启动迁移与关闭、管理台登录限流/成功/登出均记录可排查上下文（日志仍不包含 Token、密码、Cookie、API Key、请求体、对话内容与工具参数/结果原文）。
@@ -111,7 +113,8 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.2.0
 [0.1.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.0
