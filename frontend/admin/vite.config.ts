@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   define: {
-    __APP_VERSION__: JSON.stringify('0.3.0'),
+    __APP_VERSION__: JSON.stringify('0.3.1'),
   },
   server: {
     port: 5173,

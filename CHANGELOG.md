@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
 ### Changed
 
 - 文档：`docs/integration-extension.md` 与 `docs/integration-html.md` 新增「同步状态信息展示参考」章节，统一服务地址/站点权限或访问方式、集合、同步状态与初始化、最近同步、定时同步、本地队列、最近同步结果、本地记录/墓碑及更新时间等字段的概念、意义、数据来源与展示原则。
@@ -117,7 +119,8 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.2.0
 [0.1.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.1.1
