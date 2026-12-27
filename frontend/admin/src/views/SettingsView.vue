@@ -203,6 +203,12 @@ const limitRows = computed<SettingRow[]>(() => {
       hint: `同时校验 Content-Length 与实际读取字节（约 ${formatBytes(limits.max_request_bytes)}）`,
     },
     {
+      label: '应用上传包上限',
+      key: 'limits.max_app_upload_bytes',
+      value: `${formatNumber(limits.max_app_upload_bytes)} B`,
+      hint: `托管应用 HTML/ZIP 上传请求体上限（约 ${formatBytes(limits.max_app_upload_bytes)}）`,
+    },
+    {
       label: '单批 mutation 上限',
       key: 'limits.max_batch_items',
       value: formatNumber(limits.max_batch_items),

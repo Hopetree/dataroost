@@ -412,8 +412,8 @@
             <code>__MACOSX</code>、<code>.DS_Store</code> 与 <code>Thumbs.db</code>；
           </li>
           <li>
-            最多 500 个文件，单个文件 ≤ 16 MiB，解压后总大小 ≤ 32 MiB；上传体积同时受
-            <code>limits.max_request_bytes</code> 限制（默认 4 MiB）；
+            最多 1000 个文件，单个文件 ≤ 64 MiB，解压后总大小 ≤ 128 MiB；上传体积同时受
+            <code>limits.max_app_upload_bytes</code> 限制（默认 50 MiB）；
           </li>
           <li>如包含 <code>app.json</code>，其内容必须符合应用元数据格式。</li>
         </ul>

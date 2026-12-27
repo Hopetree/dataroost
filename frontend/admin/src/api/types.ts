@@ -172,6 +172,7 @@ export interface SettingsData {
   limits: {
     max_payload_bytes: number
     max_request_bytes: number
+    max_app_upload_bytes: number
     max_batch_items: number
     pull_page_size: number
     pull_page_size_max: number

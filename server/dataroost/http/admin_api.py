@@ -253,7 +253,7 @@ async def admin_create_hosted_app(request: Request) -> JSONResponse:
         raise bad_request("缺少 name 查询参数", field="name")
     if filename is None:
         raise bad_request("缺少 filename 查询参数", field="filename")
-    data = await read_raw_body(request, max_bytes=ctx.config.limits.max_request_bytes)
+    data = await read_raw_body(request, max_bytes=ctx.config.limits.max_app_upload_bytes)
     app = await run_in_threadpool(
         create_hosted_app,
         ctx.config.paths.apps_dir,

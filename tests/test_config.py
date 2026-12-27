@@ -122,6 +122,7 @@ def test_with_overrides_and_public_config(tmp_path):
     public = public_config(overridden)
     assert public["limits"]["max_payload_bytes"] == 524288
     assert public["limits"]["max_request_bytes"] == 4194304
+    assert public["limits"]["max_app_upload_bytes"] == 52428800
     assert public["retention"]["versions_per_record"] == 100
     assert public["retention"]["version_retention_days"] == 180
     assert public["retention"]["tombstone_retention_days"] == 90

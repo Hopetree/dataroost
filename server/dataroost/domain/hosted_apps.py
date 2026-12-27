@@ -23,10 +23,10 @@ from .jsonutil import JsonValidationError, strict_loads, validate_tree
 from .timeutil import format_iso
 
 APP_NAME_RE = re.compile(COLLECTION_NAME_RE.pattern)
-_MAX_APP_ZIP_ENTRIES = 1000
-_MAX_APP_FILES = 500
-_MAX_APP_FILE_BYTES = 16 * 1024 * 1024
-_MAX_APP_TOTAL_BYTES = 32 * 1024 * 1024
+_MAX_APP_ZIP_ENTRIES = 2000
+_MAX_APP_FILES = 1000
+_MAX_APP_FILE_BYTES = 64 * 1024 * 1024
+_MAX_APP_TOTAL_BYTES = 128 * 1024 * 1024
 _ALLOWED_APP_EXTENSIONS = frozenset(
     {
         ".html",

@@ -155,6 +155,7 @@ def test_overview_and_settings(env):
     settings_data = settings.json()["settings"]
     assert settings_data["limits"]["max_payload_bytes"] == 524288
     assert settings_data["limits"]["max_request_bytes"] == 4194304
+    assert settings_data["limits"]["max_app_upload_bytes"] == 52428800
     assert settings_data["retention"]["backup_keep"] == 14
     assert settings_data["server"]["host"] == "127.0.0.1"
     assert "password" not in str(settings_data).lower()
@@ -797,12 +798,23 @@ def test_cleanup_stale_upload_temp_dirs(tmp_path):
 
 
 def test_create_hosted_app_enforces_request_body_limit(make_env):
-    env = make_env(limits={"max_request_bytes": 4096, "max_payload_bytes": 4000})
+    env = make_env(
+        limits={"max_request_bytes": 4096, "max_app_upload_bytes": 4096, "max_payload_bytes": 4000}
+    )
     headers = env.admin_client()
     response = _upload_app(env, "bigpage", "big.html", b"<html>" + (b"x" * 5000), headers=headers)
     assert response.status_code == 413
     assert response.json()["error"]["code"] == "payload_too_large"
     assert not (env.config.paths.apps_dir / "bigpage").exists()
+
+
+def test_app_upload_uses_separate_limit_above_max_request_bytes(env):
+    payload = b"<!doctype html><title>large app</title>" + (b"x" * (5 * 1024 * 1024))
+    assert env.config.limits.max_request_bytes == 4 * 1024 * 1024
+    response = _upload_app(env, "large.app", "large.html", payload)
+    assert response.status_code == 201, response.text
+    target = env.config.paths.apps_dir / "large.app" / "index.html"
+    assert target.stat().st_size == len(payload)
 
 
 def test_admin_record_put_strict_optimistic_locking_and_replay(env):

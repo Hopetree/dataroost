@@ -139,7 +139,15 @@ class BodyLimitMiddleware:
             ctx = scope["app"].state.ctx
             raw = Headers(scope=scope).get("content-length")
             if raw is not None and raw.strip().isdigit():
-                limit = ctx.config.limits.max_request_bytes
+                is_app_upload = (
+                    scope.get("method") == "POST" and scope.get("path") == "/api/admin/apps"
+                )
+                limit_name = "max_app_upload_bytes" if is_app_upload else "max_request_bytes"
+                limit = (
+                    ctx.config.limits.max_app_upload_bytes
+                    if is_app_upload
+                    else ctx.config.limits.max_request_bytes
+                )
                 length = int(raw.strip())
                 if length > limit:
                     response = json_response(
@@ -148,7 +156,7 @@ class BodyLimitMiddleware:
                                 "code": "payload_too_large",
                                 "message": f"请求体超过上限 {limit} 字节",
                                 "details": {
-                                    "max_request_bytes": limit,
+                                    limit_name: limit,
                                     "content_length": length,
                                 },
                             }
