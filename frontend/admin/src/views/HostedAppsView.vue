@@ -475,7 +475,7 @@ function toggleTag(tag: string): void {
   activeTag.value = activeTag.value === tag ? null : tag
 }
 
-const MAX_VISIBLE_TAGS = 3
+const MAX_VISIBLE_TAGS = 5
 
 function visibleTags(app: HostedAppInfo): string[] {
   return app.tags.slice(0, MAX_VISIBLE_TAGS)
@@ -940,9 +940,10 @@ async function saveMetadata(): Promise<void> {
 .app-taxonomy {
   display: flex;
   align-items: center;
+  align-content: flex-start;
   gap: 6px;
-  height: 24px;
-  flex-wrap: nowrap;
+  height: 54px;
+  flex-wrap: wrap;
   overflow: hidden;
 }
 
