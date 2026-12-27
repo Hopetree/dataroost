@@ -8,6 +8,7 @@
 
 ### Added
 
+- 日志与可观测性增强：请求日志新增 `remote`（来源 IP）与 `error_code` 字段，5xx 统一以 `ERROR` 级别记录并输出错误码/消息/截断详情；未处理异常保留完整 traceback，500 响应补齐 `X-Request-ID` 与安全响应头；新增 AI 对话完成摘要、工具调用失败、流式接口失败、AI 待确认操作执行/取消日志；同步批量写入数据库异常、维护自动备份失败、托管应用/知识文档/备份清理异常、启动迁移与关闭、管理台登录限流/成功/登出均记录可排查上下文（日志仍不包含 Token、密码、Cookie、API Key、请求体、对话内容与工具参数/结果原文）。
 - AI 助手新增执行过程实时展示与流式对话：新增 `POST /api/admin/ai/chat/stream`（管理员会话 + CSRF，`application/x-ndjson` 流，支持 `started`、`model_start`/`model_end`、`tool_start`/`tool_end`、`heartbeat`、`done`、`error` 事件，开流前完成参数/配置/模型/对话校验）；管理台通过新增 `AiProcessTrace.vue` 实时展示模型分析轮次与每次工具调用（运行中/成功/失败/待确认、单步与总耗时、截断参数与结果/错误详情），长耗时显示实时用时与服务端约 10 秒心跳；助手消息完成后将 `tool_steps` 与 `duration_ms` 写入现有 `ai_messages.meta_json`，刷新/回看历史仍可展开查看；不新增数据库表或迁移，完整工具原始结果与一次性 Token 不落库，原 `POST /api/admin/ai/chat` 非流式接口保持兼容。
 - AI 助手新增平台知识问答能力：新增只读工具 `search_platform_docs`，对随程序发布的平台文档进行章节切分与纯标准库内存 BM25 检索（中文二元组 + ASCII 分词，标题加权），回答平台概念、配置、机制、部署、排障、接入与安全规则问题并引用来源；与现有实时工具（`get_settings` / `get_overview` 等）协同；不新增数据库表/迁移、不引入第三方依赖或外部 Embedding；发布包同步附带 `ARCHITECTURE.md` 与 `DEVELOPMENT.md`，Docker 镜像同步复制文档目录。
 - 管理台新增修改管理员密码功能：顶部管理员菜单提供「修改密码」弹窗（当前密码 + 新密码 + 确认，8-1024 字符、不得与当前密码相同）；新增 `POST /api/admin/password`（管理员会话 + CSRF），修改成功后保留当前会话并使其全部其他管理会话失效；登录页新增「忘记密码？」CLI 重置命令提示与复制按钮。

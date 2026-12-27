@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import math
 import os
 import re
@@ -21,6 +22,8 @@ from .collections import COLLECTION_NAME_RE
 from .errors import DomainError, bad_request, not_found
 from .jsonutil import JsonValidationError, strict_loads, validate_tree
 from .timeutil import format_iso
+
+logger = logging.getLogger("dataroost.hosted_apps")
 
 APP_NAME_RE = re.compile(COLLECTION_NAME_RE.pattern)
 _MAX_APP_ZIP_ENTRIES = 2000
@@ -351,7 +354,8 @@ def list_hosted_apps(apps_dir: Path) -> list[dict[str, Any]]:
     apps: list[dict[str, Any]] = []
     try:
         entries = sorted(apps_dir.iterdir(), key=lambda entry: entry.name)
-    except OSError:
+    except OSError as exc:
+        logger.warning("扫描托管应用目录失败 apps_dir=%s error=%s", apps_dir, exc)
         return apps
 
     for entry in entries:
@@ -362,7 +366,8 @@ def list_hosted_apps(apps_dir: Path) -> list[dict[str, Any]]:
         _root, app_root, index_path = resolved
         try:
             apps.append(_describe_app(name, app_root, index_path))
-        except OSError:
+        except OSError as exc:
+            logger.warning("读取托管应用失败 app=%s error=%s", name, exc)
             continue
     apps.sort(key=_sort_key)
     return apps
@@ -382,7 +387,12 @@ def _read_existing_unknown_fields(app_root: Path) -> dict[str, Any]:
             return {}
         data = strict_loads(raw_bytes.decode("utf-8"))
         validate_tree(data, 8)
-    except (OSError, UnicodeDecodeError, JsonValidationError):
+    except (OSError, UnicodeDecodeError, JsonValidationError) as exc:
+        logger.warning(
+            "读取已有 app.json 扩展字段失败 app=%s error=%s",
+            app_root.name,
+            exc,
+        )
         return {}
     if not isinstance(data, dict):
         return {}
@@ -616,7 +626,8 @@ def cleanup_stale_upload_dirs(apps_dir: Path) -> int:
     removed = 0
     try:
         entries = list(root.iterdir())
-    except OSError:
+    except OSError as exc:
+        logger.warning("扫描遗留上传临时目录失败 apps_dir=%s error=%s", root, exc)
         return 0
     for entry in entries:
         if not entry.name.startswith(_UPLOAD_TEMP_PREFIX):
@@ -626,7 +637,8 @@ def cleanup_stale_upload_dirs(apps_dir: Path) -> int:
                 continue
             shutil.rmtree(entry)
             removed += 1
-        except OSError:
+        except OSError as exc:
+            logger.warning("清理遗留上传临时目录失败 path=%s error=%s", entry, exc)
             continue
     return removed
 
@@ -684,7 +696,10 @@ def create_hosted_app(
         temp_dir = None
     finally:
         if temp_dir is not None:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            try:
+                shutil.rmtree(temp_dir)
+            except OSError as exc:
+                logger.warning("清理上传临时目录失败 path=%s error=%s", temp_dir, exc)
 
     resolved = _resolve_app_entry(apps_root, app_name)
     if resolved is None:  # pragma: no cover - defensive
@@ -733,7 +748,7 @@ def save_hosted_app_metadata(apps_dir: Path, name: str, payload: Any) -> dict[st
         if temp_name is not None:
             try:
                 os.unlink(temp_name)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("清理 app.json 临时文件失败 path=%s error=%s", temp_name, exc)
 
     return _describe_app(name, app_root, index_path)

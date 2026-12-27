@@ -12,6 +12,7 @@ Only names matching this whitelist can be listed, downloaded or pruned.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -24,6 +25,8 @@ from pathlib import Path
 
 from ..domain.timeutil import format_iso
 from .db import chmod_private_file, secure_mkdir
+
+logger = logging.getLogger("dataroost.backups")
 
 BACKUP_PREFIXES = ("dataroost", "pre-migrate", "pre-restore")
 BACKUP_NAME_RE = re.compile(
@@ -135,8 +138,10 @@ def create_backup(
         try:
             if dest_path.exists():
                 dest_path.unlink()
-        except OSError:
-            pass
+        except OSError as cleanup_exc:
+            logger.warning(
+                "清理失败的备份临时文件失败 path=%s error=%s", dest_path, cleanup_exc
+            )
         raise BackupError(f"创建备份失败: {exc}") from exc
     finally:
         if dest is not None:
@@ -163,7 +168,8 @@ def list_backups(backups_dir: Path) -> list[BackupInfo]:
                 if parsed is None:
                     continue
                 stat = entry.stat(follow_symlinks=False)
-            except OSError:
+            except OSError as exc:
+                logger.warning("跳过无法读取的备份条目 path=%s error=%s", entry.path, exc)
                 continue
             created = datetime.fromtimestamp(stat.st_mtime, UTC)
             items.append(
@@ -198,7 +204,8 @@ def prune_backups(backups_dir: Path, keep: int) -> list[str]:
         try:
             (backups_dir / filename).unlink()
             removed.append(filename)
-        except OSError:
+        except OSError as exc:
+            logger.warning("清理旧备份失败 path=%s error=%s", backups_dir / filename, exc)
             continue
     return removed
 
@@ -304,8 +311,8 @@ def restore_database(
         if tmp_name is not None:
             try:
                 os.unlink(tmp_name)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("清理恢复临时文件失败 path=%s error=%s", tmp_name, exc)
 
     return {
         "restored_from": str(Path(backup_path).expanduser()),

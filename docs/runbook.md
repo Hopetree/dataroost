@@ -226,7 +226,15 @@ python3.12 -B -m dataroost serve
   - 清理旧版本、过期墓碑（推进 `tombstone_watermark`）、`change_log`、过期幂等结果、过期管理会话；
   - 检查并执行自动备份、清理超出保留份数的常规备份。
 - 失败只记日志，不终止服务，下个周期或下次启动重试。服务未运行期间不会执行维护任务，可手动 `backup` 或在长时间停机后启动让服务补做清理。
-- 日志输出到控制台与 `数据目录/logs/dataroost.log`（轮转：单文件 5 MiB × 5 份），记录请求方法/路径/状态码/耗时/request_id/client_id，**不记录** Token 明文、密码、Cookie 值。
+- 日志输出到控制台与 `数据目录/logs/dataroost.log`（UTC 毫秒时间戳，轮转：单文件 5 MiB × 5 份，文件权限 `0600`）。排查问题时请提供响应头 `X-Request-ID` 或日志中的 `request_id` 与对应时间段的日志。
+- **请求日志**：每条 HTTP 请求记录 `方法 路径 status duration_ms request_id client remote`，错误请求额外带 `error_code`（如 `not_found`、`ai_upstream_error`、`internal_error`）；5xx 请求以 `ERROR` 级别记录。流式 AI 接口即使 HTTP 状态为 200，只要流内返回 `error` 事件也会在请求日志带 `error_code`。
+- **错误日志**：
+  - 5xx `DomainError` / HTTP 异常记录 `request domain error` / `request http error`，包含 `request_id`、状态码、错误码、消息与截断后的详情；
+  - 未处理异常记录 `unhandled error` 与完整 traceback（含 `request_id`、方法、路径、客户端与来源 IP）；500 响应也返回 `X-Request-ID` 与安全响应头；
+  - 管理台登录失败/限流、登录成功、登出、修改密码以及 AI 待确认操作执行/取消记录 `WARNING` / `INFO`。
+- **AI 日志**：`dataroost.ai` 记录对话完成摘要（`conversation_id`、模型、轮次、工具数、工具失败数、待确认数、耗时）、工具调用失败（工具名/错误码/消息）与达到最大工具轮次；流式接口的后台失败记录 `AI chat stream failed`（含 `request_id`、`conversation_id`、模型、错误码与详情）；不记录用户对话内容、工具参数或结果原文。
+- **同步与后台日志**：同步批量写入中单条 mutation 遇到数据库 `OperationalError` 时，HTTP 仍返回 200 与逐条 `internal_error`，但会记录 `sync batch database error`（含 `request_id`、`client_id`、`mutation_id`、集合/记录 ID 与 traceback）；维护清理/自动备份、托管应用扫描与临时目录清理、知识文档读取失败、启动迁移与关闭也会记录摘要或警告（自动备份失败带 traceback）。
+- **脱敏约定**：**不记录** Token 明文、密码、Cookie、API Key、请求体/上传内容、对话消息以及工具参数/结果原文；只记录必要的元数据、错误码与截断后的错误详情。
 - 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.2.0"}`。
 - `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
 

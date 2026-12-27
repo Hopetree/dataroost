@@ -112,6 +112,12 @@ async def login(request: Request) -> JSONResponse:
     retry_after = ctx.throttle.retry_after(client_key)
     if retry_after > 0:
         wait = math.ceil(retry_after)
+        ctx.logger.warning(
+            "admin login rate limited request_id=%s client=%s retry_after_seconds=%d",
+            request.state.request_id,
+            client_key,
+            wait,
+        )
         raise DomainError(
             "rate_limited",
             f"登录失败次数过多，请在 {wait} 秒后重试",
@@ -134,9 +140,18 @@ async def login(request: Request) -> JSONResponse:
     ok = await run_in_threadpool(verify_admin_password, ctx.db, password)
     if not ok:
         ctx.throttle.record_failure(client_key)
-        ctx.logger.warning("admin login failed request_id=%s", request.state.request_id)
+        ctx.logger.warning(
+            "admin login failed request_id=%s client=%s",
+            request.state.request_id,
+            client_key,
+        )
         raise DomainError("unauthorized", "密码错误", status=401, details={})
     ctx.throttle.record_success(client_key)
+    ctx.logger.info(
+        "admin login succeeded request_id=%s client=%s",
+        request.state.request_id,
+        client_key,
+    )
 
     session = await run_in_threadpool(
         create_session, ctx.db, config.auth.admin_session_ttl_hours
@@ -195,6 +210,7 @@ async def logout(request: Request) -> JSONResponse:
     await require_admin(request, csrf=True)
     token = get_admin_cookie(request)
     await run_in_threadpool(delete_session, ctx.db, token)
+    ctx.logger.info("admin logout request_id=%s", request.state.request_id)
     response = json_response({"ok": True})
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,

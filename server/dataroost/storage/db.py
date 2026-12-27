@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import secrets
@@ -11,6 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ..domain.timeutil import now_iso
+
+logger = logging.getLogger("dataroost.storage")
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 MIGRATION_FILE_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
@@ -57,15 +60,15 @@ def secure_mkdir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         os.chmod(path, 0o700)
-    except OSError:
-        pass
+    except OSError as exc:
+        logger.warning("无法设置目录权限 path=%s error=%s", path, exc)
 
 
 def chmod_private_file(path: Path) -> None:
     try:
         os.chmod(path, 0o600)
-    except OSError:
-        pass
+    except OSError as exc:
+        logger.warning("无法设置文件权限 path=%s error=%s", path, exc)
 
 
 def ensure_data_dirs(data_dir: Path, backups_dir: Path, apps_dir: Path, logs_dir: Path) -> None:
@@ -146,7 +149,10 @@ def init_database(db_path: Path, backups_dir: Path) -> dict[str, int]:
                 # Imported lazily to avoid a module import cycle.
                 from .backups import create_backup
 
-                create_backup(db_path, backups_dir, prefix="pre-migrate")
+                pre_migrate_backup = create_backup(
+                    db_path, backups_dir, prefix="pre-migrate"
+                )
+                logger.info("迁移前已创建备份: %s", pre_migrate_backup.name)
             for version, path in migrations:
                 if version <= current:
                     continue
@@ -165,6 +171,7 @@ def init_database(db_path: Path, backups_dir: Path) -> dict[str, int]:
                     if conn.in_transaction:
                         conn.execute("ROLLBACK")
                     raise MigrationError(f"应用迁移 {path.name} 失败: {exc}") from exc
+                logger.info("已应用数据库迁移: version=%04d file=%s", version, path.name)
                 current = version
                 applied += 1
 

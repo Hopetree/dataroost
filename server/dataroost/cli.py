@@ -185,12 +185,26 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             EXIT_NOT_READY,
         )
     ensure_data_dirs(paths.data_dir, paths.backups_dir, paths.apps_dir, paths.logs_dir)
+    logger = configure_logging(config)
     try:
-        init_database(paths.database_path, paths.backups_dir)
+        init_result = init_database(paths.database_path, paths.backups_dir)
     except SchemaError as exc:
+        logger.error("启动检查失败: %s", exc)
         return _fatal(str(exc), EXIT_NOT_READY)
+    except DatabaseError as exc:
+        logger.exception("数据库初始化或迁移失败")
+        return _fatal(str(exc))
+    except Exception:
+        logger.exception("数据库初始化或迁移出现未预期错误")
+        return _fatal("数据库初始化或迁移失败，详细错误已写入日志")
     db = Database(paths.database_path)
-    if not is_admin_initialized(db):
+    try:
+        admin_initialized = is_admin_initialized(db)
+    except Exception:
+        logger.exception("检查管理员初始化状态失败")
+        return _fatal("检查管理员初始化状态失败，详细错误已写入日志")
+    if not admin_initialized:
+        logger.warning("启动检查失败: 管理员尚未初始化")
         return _fatal(
             "管理员尚未初始化，请先运行: python3.12 -B -m dataroost init",
             EXIT_NOT_READY,
@@ -201,18 +215,33 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             ("tls_keyfile", config.server.tls_keyfile),
         ):
             if not value or not Path(value).expanduser().is_file():
-                return _fatal(f"server.{label} 指向的证书/密钥文件不存在: {value}")
+                message = f"server.{label} 指向的证书/密钥文件不存在: {value}"
+                logger.error("启动检查失败: %s", message)
+                return _fatal(message)
 
-    logger = configure_logging(config)
+    if init_result["applied"]:
+        logger.info(
+            "数据库迁移完成: previous_version=%d schema_version=%d applied=%d",
+            init_result["previous_version"],
+            init_result["schema_version"],
+            init_result["applied"],
+        )
     app = create_app(config, logger=logger, run_maintenance=True)
     scheme = "https" if config.server.tls_enabled else "http"
     logger.info(
-        "DataRoost %s 启动中: %s://%s:%s (data_dir=%s)",
+        "DataRoost %s 启动中: %s://%s:%s (data_dir=%s, database=%s, schema_version=%d, "
+        "migrations_applied=%d, tls=%s, allowed_hosts=%s, log_file=%s)",
         __version__,
         scheme,
         config.server.host,
         config.server.port,
         paths.data_dir,
+        paths.database_path,
+        init_result["schema_version"],
+        init_result["applied"],
+        config.server.tls_enabled,
+        ",".join(config.server.allowed_hosts),
+        paths.logs_dir / "dataroost.log",
     )
     run_kwargs: dict[str, object] = {}
     if config.server.tls_enabled:
@@ -234,7 +263,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             **run_kwargs,
         )
     except OSError as exc:
+        logger.error("服务启动失败: %s", exc)
         return _fatal(f"服务启动失败: {exc}")
+    except Exception:
+        logger.exception("服务运行失败")
+        return _fatal("服务运行失败，详细错误已写入日志")
+    logger.info("DataRoost 服务已停止")
     return EXIT_OK
 
 

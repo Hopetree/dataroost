@@ -152,14 +152,21 @@ def create_backup_and_record(
     return backup_path
 
 
-def backup_due(config: AppConfig, *, now: datetime | None = None) -> bool:
+def backup_due(
+    config: AppConfig,
+    *,
+    now: datetime | None = None,
+    logger: logging.Logger | None = None,
+) -> bool:
     if not config.paths.database_path.is_file():
         return False
     db = Database(config.paths.database_path)
     try:
         with db.read() as conn:
             last_raw = get_meta(conn, "last_backup_at")
-    except Exception:
+    except Exception as exc:
+        if logger is not None:
+            logger.warning("读取上次备份时间失败，将尝试创建备份: %s", exc)
         return True
     if not last_raw:
         return True
@@ -179,7 +186,7 @@ def auto_backup_if_due(
     """Create a backup if none succeeded within the last 24 hours."""
     if not config.paths.database_path.is_file():
         return None
-    if not backup_due(config, now=now):
+    if not backup_due(config, now=now, logger=logger):
         return None
     try:
         path = create_backup_and_record(config, prefix="dataroost", now=now)
@@ -188,7 +195,7 @@ def auto_backup_if_due(
         return path
     except (BackupError, OSError) as exc:
         if logger is not None:
-            logger.error("自动备份失败: %s", exc)
+            logger.exception("自动备份失败: %s", exc)
         return None
 
 
@@ -243,6 +250,10 @@ def start_maintenance_thread(
     config: AppConfig, logger: logging.Logger
 ) -> tuple[threading.Thread, threading.Event]:
     stop_event = threading.Event()
+    logger.info(
+        "启动维护任务线程: interval_hours=%s",
+        config.retention.maintenance_interval_hours,
+    )
     thread = threading.Thread(
         target=maintenance_loop,
         args=(config, logger, stop_event),

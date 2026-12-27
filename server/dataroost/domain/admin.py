@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import threading
 import time
@@ -21,6 +22,7 @@ MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 1024
 SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 SCRYPT_MAXMEM = 128 * 1024 * 1024
+logger = logging.getLogger("dataroost.admin")
 
 
 def validate_new_password(password: Any) -> str:
@@ -145,7 +147,8 @@ def verify_admin_password(db: Database, password: Any) -> bool:
         expected = bytes.fromhex(row["password_hash"])
         params = json.loads(row["params_json"])
         digest = _scrypt(password, salt, params)
-    except (ValueError, KeyError, json.JSONDecodeError):
+    except (ValueError, KeyError, json.JSONDecodeError) as exc:
+        logger.exception("管理员密码校验数据损坏: %s", exc)
         return False
     return hmac.compare_digest(digest, expected)
 

@@ -23,6 +23,7 @@ from .http.admin_api import admin_routes
 from .http.ai_api import ai_routes
 from .http.common import domain_error_response, json_response
 from .http.security import (
+    SECURITY_HEADERS,
     AdminGuardMiddleware,
     BodyLimitMiddleware,
     RequestContextMiddleware,
@@ -30,7 +31,7 @@ from .http.security import (
 )
 from .http.static import static_routes
 from .http.sync_api import sync_routes
-from .logging_setup import get_logger
+from .logging_setup import format_log_value, get_logger
 from .maintenance import start_maintenance_thread
 from .storage.db import Database
 
@@ -56,12 +57,24 @@ _HTTP_ERROR_MESSAGES: dict[int, tuple[str, str]] = {
 }
 
 
-async def _domain_error_handler(_: Request, exc: Exception) -> JSONResponse:
+async def _domain_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, DomainError)
+    request.state.error_code = exc.code
+    if exc.status >= 500:
+        get_logger("dataroost.http").error(
+            "request domain error method=%s path=%s status=%d code=%s message=%s details=%s request_id=%s",
+            request.method,
+            request.url.path,
+            exc.status,
+            exc.code,
+            exc.message,
+            format_log_value(exc.details),
+            getattr(request.state, "request_id", "-"),
+        )
     return domain_error_response(exc)
 
 
-async def _http_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+async def _http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     code, default_message = _HTTP_ERROR_MESSAGES.get(
         exc.status_code, ("http_error", "请求失败")
@@ -71,6 +84,17 @@ async def _http_exception_handler(_: Request, exc: Exception) -> JSONResponse:
         message = default_message
     else:
         message = detail
+    request.state.error_code = code
+    if exc.status_code >= 500:
+        get_logger("dataroost.http").error(
+            "request http error method=%s path=%s status=%d code=%s message=%s request_id=%s",
+            request.method,
+            request.url.path,
+            exc.status_code,
+            code,
+            message,
+            getattr(request.state, "request_id", "-"),
+        )
     headers = dict(getattr(exc, "headers", None) or {})
     return json_response(
         {"error": {"code": code, "message": message, "details": {}}},
@@ -79,11 +103,17 @@ async def _http_exception_handler(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
-async def _unhandled_exception_handler(_: Request, __: Exception) -> JSONResponse:
+async def _unhandled_exception_handler(request: Request, __: Exception) -> JSONResponse:
     # The request-context middleware logs the traceback with the request id.
+    request.state.error_code = "internal_error"
+    headers = {name: value for name, value in SECURITY_HEADERS}
+    request_id = getattr(request.state, "request_id", None)
+    if request_id:
+        headers["X-Request-ID"] = request_id
     return json_response(
         {"error": {"code": "internal_error", "message": "服务器内部错误", "details": {}}},
         status_code=500,
+        headers=headers,
     )
 
 

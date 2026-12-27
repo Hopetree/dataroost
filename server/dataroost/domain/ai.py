@@ -10,6 +10,7 @@ admin explicitly confirms them through the admin API.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 import ssl
@@ -71,6 +72,7 @@ MAX_PROMPT_TITLE_LENGTH = 80
 MAX_PROMPT_CONTENT_LENGTH = 32000
 
 _ACTION_LOCK = threading.Lock()
+logger = logging.getLogger("dataroost.ai")
 
 SYSTEM_PROMPT = (
     "你是 DataRoost 平台的 AI 助手。你可以通过提供的工具读取和管理 DataRoost 平台的资源："
@@ -1273,8 +1275,10 @@ def resolve_action(
     action_id: str,
     *,
     confirm: bool,
+    request_id: str | None = None,
 ) -> dict[str, Any]:
     """Confirm or cancel a pending action.  Confirmed actions execute atomically once."""
+    log_request_id = request_id or "-"
     with _ACTION_LOCK:
         action = get_action(db, action_id)
         if action["status"] != "pending":
@@ -1299,6 +1303,12 @@ def resolve_action(
                         status=409,
                         details={"action_id": action_id},
                     )
+            logger.info(
+                "AI action cancelled request_id=%s action_id=%s tool=%s",
+                log_request_id,
+                action_id,
+                action["tool_name"],
+            )
             return {"action": get_action(db, action_id)}
 
         tool_name = action["tool_name"]
@@ -1309,6 +1319,14 @@ def resolve_action(
                 raise bad_request("该工具不是写入工具", field="tool")
             outcome = _execute_write_tool(db, config, tool_name, arguments)
         except DomainError as exc:
+            logger.warning(
+                "AI action failed request_id=%s action_id=%s tool=%s code=%s message=%s",
+                log_request_id,
+                action_id,
+                tool_name,
+                exc.code,
+                exc.message,
+            )
             error = {"code": exc.code, "message": exc.message, "details": exc.details}
             with db.write() as conn:
                 conn.execute(
@@ -1317,7 +1335,14 @@ def resolve_action(
                     (json.dumps(error, ensure_ascii=False, separators=(",", ":")), now, action_id),
                 )
             raise
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "AI action execution failed request_id=%s action_id=%s tool=%s error=%r",
+                log_request_id,
+                action_id,
+                tool_name,
+                exc,
+            )
             error = {"code": "internal_error", "message": "操作执行失败"}
             with db.write() as conn:
                 conn.execute(
@@ -1350,6 +1375,12 @@ def resolve_action(
                     status=409,
                     details={"action_id": action_id},
                 )
+        logger.info(
+            "AI action executed request_id=%s action_id=%s tool=%s",
+            log_request_id,
+            action_id,
+            tool_name,
+        )
         response: dict[str, Any] = {
             "action": get_action(db, action_id),
             "result": stored_outcome,
@@ -1832,7 +1863,9 @@ def run_chat_turn(
     conversation_id: Any = None,
     model: Any = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
+    request_id: str | None = None,
 ) -> dict[str, Any]:
+    log_request_id = request_id or "-"
     validated = validate_chat_request(
         db,
         message=message,
@@ -1908,8 +1941,10 @@ def run_chat_turn(
     trace_steps: list[dict[str, Any]] = []
     assistant_content = ""
     turn_started = time.monotonic()
+    rounds_used = 0
     for round_index in range(MAX_TOOL_ROUNDS):
         round_no = round_index + 1
+        rounds_used = round_no
         emit(
             {
                 "type": "model_start",
@@ -1988,6 +2023,15 @@ def run_chat_turn(
                     "message": "工具执行失败",
                 }
                 result_preview = None
+                logger.warning(
+                    "AI tool call failed request_id=%s conversation_id=%s round=%d tool=%s code=%s message=%s",
+                    log_request_id,
+                    conversation_id,
+                    round_no,
+                    tool_name,
+                    error.get("code", "error"),
+                    error.get("message", "工具执行失败"),
+                )
             elif tool_result.get("status") == "pending_confirmation":
                 status = "pending_confirmation"
                 error = None
@@ -2020,14 +2064,22 @@ def run_chat_turn(
             )
     else:
         assistant_content = "已达到工具调用上限，请缩小问题范围或分步操作后重试。"
+        logger.warning(
+            "AI chat reached max tool rounds request_id=%s conversation_id=%s model=%s max_rounds=%d",
+            log_request_id,
+            conversation_id,
+            selected_model,
+            MAX_TOOL_ROUNDS,
+        )
 
     assistant_message_id = "msg_" + secrets.token_hex(8)
+    total_duration_ms = max(int((time.monotonic() - turn_started) * 1000), 0)
     meta: dict[str, Any] = {}
     if pending_created:
         meta["pending_action_ids"] = [item["id"] for item in pending_created]
     if trace_steps:
         meta["tool_steps"] = trace_steps
-        meta["duration_ms"] = max(int((time.monotonic() - turn_started) * 1000), 0)
+        meta["duration_ms"] = total_duration_ms
     meta_json = json.dumps(meta, ensure_ascii=False, separators=(",", ":")) if meta else None
     with db.write() as conn:
         conn.execute(
@@ -2061,6 +2113,18 @@ def run_chat_turn(
     }
     if meta:
         assistant_message["meta"] = meta
+    logger.info(
+        "AI chat completed request_id=%s conversation_id=%s model=%s rounds=%d tools=%d "
+        "tool_errors=%d pending_actions=%d duration_ms=%d",
+        log_request_id,
+        conversation_id,
+        selected_model,
+        rounds_used,
+        len(trace_steps),
+        sum(1 for step in trace_steps if step["status"] == "error"),
+        len(pending_created),
+        total_duration_ms,
+    )
     return {
         "conversation": _conversation_from_row(conv_row),
         "model": selected_model,

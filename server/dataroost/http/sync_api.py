@@ -144,6 +144,7 @@ async def post_batch(request: Request) -> JSONResponse:
         client_id=client.id,
         allowed_collections=client.collections,
         mutations=mutations,
+        request_id=request.state.request_id,
     )
     return json_response({"results": results})
 

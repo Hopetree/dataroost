@@ -7,6 +7,7 @@ This module contains the protocol core.  See ``docs/protocol.md`` section
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import unicodedata
@@ -38,6 +39,7 @@ from .timeutil import now_iso
 MUTATION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{8,64}$")
 MAX_RECORD_ID_BYTES = 200
 ADMIN_ACTOR = "admin"
+logger = logging.getLogger("dataroost.records")
 ADMIN_CLIENT_ID = "admin"
 
 
@@ -463,6 +465,7 @@ def process_batch(
     client_id: str,
     allowed_collections: list[str] | None,
     mutations: list[Any],
+    request_id: str | None = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for mutation in mutations:
@@ -478,6 +481,15 @@ def process_batch(
             raw_mid = mutation.get("mutation_id") if isinstance(mutation, dict) else None
             raw_coll = mutation.get("collection") if isinstance(mutation, dict) else None
             raw_id = mutation.get("id") if isinstance(mutation, dict) else None
+            logger.exception(
+                "sync batch database error request_id=%s client_id=%s mutation_id=%s "
+                "collection=%s record_id=%s",
+                request_id or "-",
+                client_id,
+                raw_mid if isinstance(raw_mid, str) else "-",
+                raw_coll if isinstance(raw_coll, str) else "-",
+                raw_id if isinstance(raw_id, str) else "-",
+            )
             result = _make_error_result(
                 raw_mid if isinstance(raw_mid, str) else None,
                 raw_coll if isinstance(raw_coll, str) else None,

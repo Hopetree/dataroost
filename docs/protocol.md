@@ -480,7 +480,7 @@ meta = { editSeq }
 - **CORS**：默认关闭；仅当配置 `server.cors_allowed_origins`（不允许 `*`）时，对 `/api/v1/*` 生效（简单请求与 OPTIONS 预检）；**管理 API 永不返回 CORS 头**；不使用 Cookie 跨域。
 - **安全头**：所有响应带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`X-Request-ID`。
 - **管理台 CSP**：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。
-- **请求日志**：记录方法、路径、状态码、耗时、request_id、client_id；不记录 Token 明文、密码、Cookie 值或请求体。
+- **请求日志**：记录方法、路径、状态码、耗时、request_id、client_id、remote（来源 IP）与错误请求的 error_code；5xx 以 ERROR 级别记录错误码/消息/截断详情，未处理异常记录完整 traceback，500 响应保留 `X-Request-ID` 与安全响应头；不记录 Token 明文、密码、Cookie 值、API Key、请求体、对话内容或工具参数/结果原文。
 
 ## 9. 保留期与维护任务
 

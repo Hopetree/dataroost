@@ -8,6 +8,7 @@ database schema, external service, or third-party package is required.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import unicodedata
@@ -17,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from .errors import bad_request
+
+logger = logging.getLogger("dataroost.knowledge")
 
 MAX_QUERY_CHARS = 500
 DEFAULT_LIMIT = 5
@@ -239,7 +242,13 @@ def _build_index(documents: list[_DocumentFile]) -> _KnowledgeIndex:
     for document in documents:
         try:
             text = document.path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError) as exc:
+            logger.warning(
+                "跳过无法读取的平台文档 source=%s path=%s error=%s",
+                document.source,
+                document.path,
+                exc,
+            )
             continue
         if document.markdown:
             sections = _extract_markdown_sections(text, document.title)
@@ -272,6 +281,8 @@ def _build_index(documents: list[_DocumentFile]) -> _KnowledgeIndex:
         for term, frequency in chunk.tokens.items():
             postings.setdefault(term, []).append((index, frequency))
             doc_freq[term] = doc_freq.get(term, 0) + 1
+    if not chunks:
+        logger.warning("平台知识文档索引为空：未发现或无法读取随包文档")
     avg_length = (sum(chunk.length for chunk in chunks) / len(chunks)) if chunks else 0.0
     return _KnowledgeIndex(
         chunks=tuple(chunks),

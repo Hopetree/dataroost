@@ -30,6 +30,7 @@ from ..domain.ai import (
 )
 from ..domain.errors import DomainError, bad_request
 from ..domain.timeutil import now_iso
+from ..logging_setup import format_log_value
 from .common import json_response, parse_int_query, read_json_body, require_admin
 
 STREAM_HEARTBEAT_SECONDS = 10.0
@@ -235,6 +236,7 @@ async def ai_chat(request: Request) -> JSONResponse:
         message=message,
         conversation_id=conversation_id,
         model=model,
+        request_id=request.state.request_id,
     )
     return json_response(result)
 
@@ -242,22 +244,27 @@ async def ai_chat(request: Request) -> JSONResponse:
 async def ai_chat_stream(request: Request) -> StreamingResponse:
     ctx = _ctx(request)
     await require_admin(request, csrf=True)
+    request_id = request.state.request_id
     message, conversation_id, model = await _read_chat_body(request, ctx)
     # Validate before opening the stream so configuration/model/conversation
     # errors keep their regular HTTP 4xx JSON responses.
-    await run_in_threadpool(
+    validated = await run_in_threadpool(
         validate_chat_request,
         ctx.db,
         message=message,
         conversation_id=conversation_id,
         model=model,
     )
+    resolved_model = validated["model"]
 
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
     stream_closed = threading.Event()
+    stream_context: dict[str, Any] = {"conversation_id": conversation_id}
 
     def enqueue(event: dict[str, Any] | None) -> None:
+        if event is not None and event.get("type") == "started":
+            stream_context["conversation_id"] = event.get("conversation_id")
         if stream_closed.is_set():
             return
         try:
@@ -276,8 +283,23 @@ async def ai_chat_stream(request: Request) -> StreamingResponse:
                 conversation_id=conversation_id,
                 model=model,
                 on_event=enqueue,
+                request_id=request_id,
             )
         except DomainError as exc:
+            request.state.error_code = exc.code
+            conversation_for_log = stream_context.get("conversation_id") or "-"
+            log = ctx.logger.error if exc.status >= 500 else ctx.logger.warning
+            log(
+                "AI chat stream failed request_id=%s conversation_id=%s model=%s status=%d "
+                "code=%s message=%s details=%s",
+                request_id,
+                conversation_for_log,
+                resolved_model,
+                exc.status,
+                exc.code,
+                exc.message,
+                format_log_value(exc.details),
+            )
             enqueue(
                 {
                     "type": "error",
@@ -290,7 +312,13 @@ async def ai_chat_stream(request: Request) -> StreamingResponse:
                 }
             )
         except Exception:
-            ctx.logger.exception("AI chat stream failed")
+            request.state.error_code = "internal_error"
+            ctx.logger.exception(
+                "AI chat stream failed request_id=%s conversation_id=%s model=%s",
+                request_id,
+                stream_context.get("conversation_id") or "-",
+                resolved_model,
+            )
             enqueue(
                 {
                     "type": "error",
@@ -356,6 +384,7 @@ async def ai_confirm_action(request: Request) -> JSONResponse:
         ctx.config,
         request.path_params["action_id"],
         confirm=True,
+        request_id=request.state.request_id,
     )
     return json_response(result)
 
@@ -369,6 +398,7 @@ async def ai_cancel_action(request: Request) -> JSONResponse:
         ctx.config,
         request.path_params["action_id"],
         confirm=False,
+        request_id=request.state.request_id,
     )
     return json_response(result)
 

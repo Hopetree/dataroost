@@ -29,6 +29,13 @@ SECURITY_HEADERS = (
 )
 
 
+def _remote_addr(scope: Scope) -> str:
+    client = scope.get("client")
+    if isinstance(client, (tuple, list)) and client and client[0]:
+        return str(client[0])
+    return "-"
+
+
 class RequestContextMiddleware:
     """Attach a request id, add security headers, and log every request."""
 
@@ -45,6 +52,7 @@ class RequestContextMiddleware:
         state["request_id"] = request_id
         start = time.perf_counter()
         status_code = 500
+        remote = _remote_addr(scope)
 
         async def send_wrapper(message: Message) -> None:
             nonlocal status_code
@@ -59,25 +67,52 @@ class RequestContextMiddleware:
         try:
             await self.app(scope, receive, send_wrapper)
         except Exception:
+            if isinstance(state, dict):
+                state["error_code"] = "internal_error"
             self.logger.exception(
-                "unhandled error method=%s path=%s request_id=%s",
+                "unhandled error method=%s path=%s request_id=%s client=%s remote=%s",
                 scope.get("method"),
                 scope.get("path"),
                 request_id,
+                state.get("client_id") if isinstance(state, dict) else "-",
+                remote,
             )
             raise
         finally:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
             client_id = state.get("client_id") if isinstance(state, dict) else None
-            self.logger.info(
-                "%s %s status=%s duration_ms=%.1f request_id=%s client=%s",
-                scope.get("method"),
-                scope.get("path"),
-                status_code,
-                elapsed_ms,
-                request_id,
-                client_id or "-",
-            )
+            error_code = state.get("error_code") if isinstance(state, dict) else None
+            if status_code >= 500 or error_code == "internal_error":
+                level = logging.ERROR
+            elif status_code < 400 and error_code:
+                level = logging.WARNING
+            else:
+                level = logging.INFO
+            if error_code:
+                self.logger.log(
+                    level,
+                    "%s %s status=%s duration_ms=%.1f request_id=%s client=%s remote=%s error_code=%s",
+                    scope.get("method"),
+                    scope.get("path"),
+                    status_code,
+                    elapsed_ms,
+                    request_id,
+                    client_id or "-",
+                    remote,
+                    error_code,
+                )
+            else:
+                self.logger.log(
+                    level,
+                    "%s %s status=%s duration_ms=%.1f request_id=%s client=%s remote=%s",
+                    scope.get("method"),
+                    scope.get("path"),
+                    status_code,
+                    elapsed_ms,
+                    request_id,
+                    client_id or "-",
+                    remote,
+                )
 
 
 class SyncCorsMiddleware:
@@ -150,6 +185,9 @@ class BodyLimitMiddleware:
                 )
                 length = int(raw.strip())
                 if length > limit:
+                    state = scope.setdefault("state", {})
+                    if isinstance(state, dict):
+                        state["error_code"] = "payload_too_large"
                     response = json_response(
                         {
                             "error": {
@@ -169,10 +207,9 @@ class BodyLimitMiddleware:
 
 
 def _admin_exists(db: Database) -> bool:
-    try:
-        return is_admin_initialized(db)
-    except Exception:
-        return False
+    # Database/schema failures should surface as an internal error with traceback,
+    # not be misreported as "admin not initialized".
+    return is_admin_initialized(db)
 
 
 class AdminGuardMiddleware:
@@ -187,6 +224,9 @@ class AdminGuardMiddleware:
             ctx = scope["app"].state.ctx
             initialized = await run_in_threadpool(_admin_exists, ctx.db)
             if not initialized:
+                state = scope.setdefault("state", {})
+                if isinstance(state, dict):
+                    state["error_code"] = "not_initialized"
                 response = json_response(
                     {
                         "error": {

@@ -385,7 +385,13 @@ def test_serve_validates_initialization_and_locks_uvicorn(tmp_path, monkeypatch,
     assert captured["log_config"] is None
     assert captured["access_log"] is False
     assert "ssl_certfile" not in captured
-    assert (data_dir / "logs" / "dataroost.log").is_file()
+    log_path = data_dir / "logs" / "dataroost.log"
+    assert log_path.is_file()
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "启动中:" in log_text
+    assert "schema_version=" in log_text
+    assert "log_file=" in log_text
+    assert "服务已停止" in log_text
 
     # TLS files missing -> clear error before starting uvicorn.
     tls_config = tmp_path / "tls.toml"
@@ -397,6 +403,23 @@ def test_serve_validates_initialization_and_locks_uvicorn(tmp_path, monkeypatch,
     assert main(["--config", str(tls_config), "--data-dir", str(data_dir), "serve"]) == 1
     assert "不存在" in capsys.readouterr().err
     assert not captured
+
+
+def test_serve_unexpected_failure_is_logged(tmp_path, monkeypatch, capsys):
+    data_dir = tmp_path / "data"
+    assert _run_init(data_dir, monkeypatch) == 0
+    capsys.readouterr()
+
+    def failing_run(_app, **_kwargs):
+        raise RuntimeError("boom-startup")
+
+    monkeypatch.setattr("uvicorn.run", failing_run)
+    assert main(["--data-dir", str(data_dir), "serve"]) == 1
+    captured = capsys.readouterr()
+    assert "服务运行失败" in captured.err
+    log_text = (data_dir / "logs" / "dataroost.log").read_text(encoding="utf-8")
+    assert "服务运行失败" in log_text
+    assert "RuntimeError: boom-startup" in log_text
 
 
 def test_serve_passes_tls_files_when_present(tmp_path, monkeypatch, capsys):

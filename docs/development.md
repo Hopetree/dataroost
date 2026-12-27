@@ -105,6 +105,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 | 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、概览、集合、记录 CRUD/409、版本/恢复、客户端 Token 创建/有效期/修改/轮换/吊销/删除、`/api/branding` 与 `/api/admin/settings` 平台标识、备份 |
 | 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、排序/筛选数据、`POST /api/admin/apps` 单页 HTML/合规 ZIP 上传（含路径穿越/符号链接/隐藏项/扩展名/大小/元数据校验与原子落盘）、`PUT …/metadata` 原子写入与未知字段保留、路径/符号链接边界、管理台鉴权与 CSRF |
 | AI 助手 | `tests/test_ai.py`、`tests/test_knowledge.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、平台文档检索与来源引用（BM25/CJK 分词、无迁移）、流式过程事件（NDJSON：`started`/`model_*`/`tool_*`/`done`/`error`）、工具步骤与耗时写入 `meta_json`（无迁移）、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 不校验证书、错误处理 |
+| 日志与可观测性 | `tests/test_logging.py` | 日志轮转/权限/UTC 毫秒格式、请求字段（`request_id`/`client`/`remote`/`error_code`）、5xx DomainError 与未处理异常 traceback、同步批量数据库异常、AI 摘要/工具失败/流式上游错误、维护备份失败与知识文档读取警告、损坏密码记录、敏感信息不落日志 |
 | 存储与备份 | `tests/test_storage.py` | WAL、连续 SQL 迁移（当前 schema v4：`0001`~`0004`）与 `pre-migrate` 备份、备份白名单/清理/校验/恢复 |
 | 维护任务 | `tests/test_maintenance.py` | 版本/墓碑/审计/幂等/会话清理、水位线、自动备份 |
 | 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |
@@ -133,6 +134,6 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 ## 7. 调试技巧
 
 - 管理 API 调试可先 `POST /api/admin/login` 保存 Cookie 与 `csrf_token`，写请求带 `X-CSRF-Token`。CLI `dataroost create-token` 可快速生成同步 API Token（`--expires-in-days N` 可设置有效期）。
-- 请求日志带 `X-Request-ID` 响应头与日志中的 `request_id`，便于对照 `logs/dataroost.log`。
+- 每个响应（含 500 错误）带 `X-Request-ID` 响应头，日志中按 `request_id` 关联请求行、5xx 错误详情、AI 流式/工具失败与同步批量数据库异常；调试时可用 `grep 'request_id=...' logs/dataroost.log` 查看完整链路。
 - SDK 集成测试失败时打印的测试服务日志由 `startTestServer` 收集；可临时在测试中调用 `server.logs()`。
 - 管理台构建产物异常时运行 `python3.12 -B tools/scan_release.py --root server/dataroost`（先确保没有 `__pycache__`，或直接用 `build_release.py` 检查完整发布目录）。
