@@ -942,7 +942,8 @@ async function saveMetadata(): Promise<void> {
   align-items: center;
   align-content: flex-start;
   gap: 6px;
-  height: 54px;
+  min-height: 24px;
+  max-height: 54px;
   flex-wrap: wrap;
   overflow: hidden;
 }
