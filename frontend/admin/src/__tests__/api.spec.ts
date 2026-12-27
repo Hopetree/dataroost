@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getBranding } from '@/api/admin'
+import { changePassword, getBranding } from '@/api/admin'
 import { createHostedApp, listHostedApps, saveHostedAppMetadata } from '@/api/apps'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
 import {
@@ -175,6 +175,18 @@ describe('resource API modules', () => {
     const branding = await getBranding()
     expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0]).toBe('/api/branding')
     expect(branding).toEqual({ name: 'Acme Data', description: '团队数据中枢' })
+
+    setCsrfProvider(() => 'csrf-pass')
+    fetchMock.mockResolvedValueOnce(ok({ ok: true }))
+    await changePassword({ current_password: 'old-password', new_password: 'new-password' })
+    const passwordCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1]
+    expect(passwordCall?.[0]).toBe('/api/admin/password')
+    expect(passwordCall?.[1].method).toBe('POST')
+    expect(JSON.parse(passwordCall?.[1].body)).toEqual({
+      current_password: 'old-password',
+      new_password: 'new-password',
+    })
+    expect(passwordCall?.[1].headers['X-CSRF-Token']).toBe('csrf-pass')
 
     fetchMock.mockResolvedValueOnce(ok({ app: { name: 'todo', title: 'Todo' } }))
     await saveHostedAppMetadata('todo', { title: 'Todo', tags: ['待办'] })

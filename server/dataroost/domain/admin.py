@@ -13,7 +13,7 @@ from datetime import timedelta
 from typing import Any
 
 from ..storage.db import Database
-from .errors import DomainError, unauthorized
+from .errors import DomainError, bad_request, unauthorized
 from .timeutil import format_iso, iso_after, now_iso, utc_now
 
 SESSION_COOKIE_NAME = "dataroost_session"
@@ -47,11 +47,16 @@ def _scrypt(password: str, salt: bytes, params: dict[str, int]) -> bytes:
     )
 
 
-def set_admin_password(db: Database, password: str) -> None:
-    password = validate_new_password(password)
+def _password_material(password: str) -> tuple[str, str, str]:
     salt = secrets.token_bytes(16)
     digest = _scrypt(password, salt, SCRYPT_PARAMS)
     params_json = json.dumps(SCRYPT_PARAMS, sort_keys=True, separators=(",", ":"))
+    return digest.hex(), salt.hex(), params_json
+
+
+def set_admin_password(db: Database, password: str) -> None:
+    password = validate_new_password(password)
+    password_hash, salt_hex, params_json = _password_material(password)
     with db.write() as conn:
         # Resetting the password invalidates every existing admin session.
         conn.execute("DELETE FROM admin_sessions")
@@ -65,7 +70,54 @@ def set_admin_password(db: Database, password: str) -> None:
                 params_json = excluded.params_json,
                 updated_at = excluded.updated_at
             """,
-            (digest.hex(), salt.hex(), params_json, now_iso()),
+            (password_hash, salt_hex, params_json, now_iso()),
+        )
+
+
+def change_admin_password(
+    db: Database,
+    current_password: Any,
+    new_password: Any,
+    *,
+    keep_session_hash: str | None = None,
+) -> None:
+    """Verify the current password and set a new one.
+
+    When ``keep_session_hash`` is provided, only that admin session remains
+    valid and all other sessions are invalidated.
+    """
+    if not isinstance(current_password, str) or not current_password:
+        raise bad_request("请输入当前密码", field="current_password")
+    if len(current_password) > MAX_PASSWORD_LENGTH:
+        raise bad_request("当前密码长度超出上限", field="current_password")
+    try:
+        clean_new = validate_new_password(new_password)
+    except ValueError as exc:
+        raise bad_request(str(exc), field="new_password") from exc
+    if hmac.compare_digest(current_password, clean_new):
+        raise bad_request("新密码不能与当前密码相同", field="new_password")
+    if not verify_admin_password(db, current_password):
+        raise bad_request("当前密码不正确", field="current_password")
+    password_hash, salt_hex, params_json = _password_material(clean_new)
+    with db.write() as conn:
+        if keep_session_hash:
+            conn.execute(
+                "DELETE FROM admin_sessions WHERE session_hash != ?",
+                (keep_session_hash,),
+            )
+        else:
+            conn.execute("DELETE FROM admin_sessions")
+        conn.execute(
+            """
+            INSERT INTO admin(id, password_hash, salt, params_json, updated_at)
+            VALUES (1, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                password_hash = excluded.password_hash,
+                salt = excluded.salt,
+                params_json = excluded.params_json,
+                updated_at = excluded.updated_at
+            """,
+            (password_hash, salt_hex, params_json, now_iso()),
         )
 
 

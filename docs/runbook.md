@@ -55,7 +55,8 @@ python3.12 -B -m dataroost serve
   - 配置文件：`$XDG_CONFIG_HOME/dataroost/config.toml` 或 `~/.config/dataroost/config.toml`（默认不存在时使用内置默认值）。
   - 数据库与备份文件权限 `0600`。
 - 打开 `http://127.0.0.1:8654/admin/`，使用 `init` 设置的管理员密码登录。
-- 忘记密码：`python3.12 -B -m dataroost init --reset-password`（会使全部管理会话失效）。
+- 修改密码：登录管理台后点击右上角管理员菜单 →「修改密码」，输入当前密码与新密码（至少 8 个字符，两次确认）；修改成功后当前会话保持登录，其他管理会话立即失效。
+- 忘记密码：登录页点击「忘记密码？」查看提示，或在服务所在机器执行 `python3.12 -B -m dataroost init --reset-password`（会使全部管理会话失效）。
 
 ### 自动化/脚本场景
 

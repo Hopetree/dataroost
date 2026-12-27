@@ -78,6 +78,20 @@
         >
           登录管理台
         </el-button>
+        <div class="forgot-password">
+          <el-button text size="small" @click="showResetHelp = !showResetHelp">
+            {{ showResetHelp ? '收起忘记密码说明' : '忘记密码？' }}
+          </el-button>
+          <div v-if="showResetHelp" class="reset-help">
+            <p>请在运行服务的机器上执行以下命令重置管理员密码（会使全部管理会话失效）：</p>
+            <div class="command-box">
+              <code>python3.12 -B -m dataroost init --reset-password</code>
+              <el-button size="small" text @click="copyResetCommand">
+                {{ resetCopied ? '已复制' : '复制' }}
+              </el-button>
+            </div>
+          </div>
+        </div>
       </el-form>
 
       <footer class="login-foot">
@@ -106,6 +120,8 @@ const loading = ref(false)
 const checking = ref(false)
 const errorText = ref('')
 const copied = ref(false)
+const showResetHelp = ref(false)
+const resetCopied = ref(false)
 const appVersion = __APP_VERSION__
 
 async function handleSubmit(): Promise<void> {
@@ -154,6 +170,17 @@ async function copyInitCommand(): Promise<void> {
   if (ok) {
     ElMessage.success('已复制初始化命令')
     window.setTimeout(() => (copied.value = false), 1600)
+  } else {
+    ElMessage.warning('复制失败，请手动选择命令文本')
+  }
+}
+
+async function copyResetCommand(): Promise<void> {
+  const ok = await copyText('python3.12 -B -m dataroost init --reset-password')
+  resetCopied.value = ok
+  if (ok) {
+    ElMessage.success('已复制重置密码命令')
+    window.setTimeout(() => (resetCopied.value = false), 1600)
   } else {
     ElMessage.warning('复制失败，请手动选择命令文本')
   }
@@ -257,6 +284,27 @@ async function copyInitCommand(): Promise<void> {
 
 .login-alert {
   margin-bottom: 18px;
+}
+
+.forgot-password {
+  margin-top: 6px;
+  text-align: center;
+}
+
+.reset-help {
+  margin-top: 4px;
+  text-align: left;
+  color: var(--dr-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.reset-help p {
+  margin: 0 0 6px;
+}
+
+.reset-help .command-box {
+  margin-bottom: 0;
 }
 
 .alert-text {

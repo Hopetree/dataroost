@@ -20,6 +20,16 @@ export function logout(): Promise<{ ok: boolean }> {
   return apiFetch<{ ok: boolean }>('/api/admin/logout', { method: 'POST' })
 }
 
+export function changePassword(input: {
+  current_password: string
+  new_password: string
+}): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>('/api/admin/password', {
+    method: 'POST',
+    body: input,
+  })
+}
+
 export function getOverview(signal?: AbortSignal): Promise<OverviewData> {
   return apiFetch<OverviewData>('/api/admin/overview', { signal })
 }

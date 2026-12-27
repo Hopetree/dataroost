@@ -99,10 +99,25 @@
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <span class="admin-chip">
-            <span class="admin-avatar" aria-hidden="true">A</span>
-            <span class="admin-chip-label">管理员</span>
-          </span>
+          <el-dropdown trigger="click" placement="bottom-end" @command="handleAdminCommand">
+            <button
+              type="button"
+              class="admin-chip admin-menu-trigger"
+              aria-label="管理员菜单"
+              title="管理员菜单"
+            >
+              <span class="admin-avatar" aria-hidden="true">A</span>
+              <span class="admin-chip-label">管理员</span>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="change-password">
+                  <el-icon><Key /></el-icon>
+                  <span>修改密码</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <el-button text :loading="loggingOut" @click="handleLogout">
             <el-icon><SwitchButton /></el-icon>
             <span>退出</span>
@@ -119,6 +134,56 @@
       </main>
     </div>
     <AiAssistantDrawer v-model="aiDrawerOpen" />
+
+    <el-dialog
+      v-model="passwordVisible"
+      title="修改密码"
+      width="440px"
+      :close-on-click-modal="false"
+      destroy-on-close
+      @closed="resetPasswordForm"
+    >
+      <el-form label-position="top" @submit.prevent="submitPasswordChange">
+        <el-form-item label="当前密码" required>
+          <el-input
+            v-model="passwordForm.current"
+            type="password"
+            show-password
+            autocomplete="current-password"
+            placeholder="请输入当前密码"
+          />
+        </el-form-item>
+        <el-form-item label="新密码" required>
+          <el-input
+            v-model="passwordForm.next"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            maxlength="1024"
+            placeholder="请输入新密码（至少 8 个字符）"
+          />
+        </el-form-item>
+        <el-form-item label="确认新密码" required>
+          <el-input
+            v-model="passwordForm.confirm"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            maxlength="1024"
+            placeholder="请再次输入新密码"
+          />
+        </el-form-item>
+        <p class="password-hint muted">
+          修改成功后，其他设备上的管理会话会立即失效，当前会话保持登录。
+        </p>
+      </el-form>
+      <template #footer>
+        <el-button @click="passwordVisible = false">取消</el-button>
+        <el-button type="primary" :loading="changingPassword" @click="submitPasswordChange">
+          确认修改
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -140,8 +205,10 @@ import {
   SwitchButton,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { computed, ref, type Component } from 'vue'
+import { computed, reactive, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { changePassword } from '@/api/admin'
+import { errorMessage } from '@/api/http'
 import AiAssistantDrawer from '@/components/AiAssistantDrawer.vue'
 import BrandMark from '@/components/BrandMark.vue'
 import { useBrandingStore } from '@/stores/branding'
@@ -233,6 +300,64 @@ const pageTitle = computed(() => {
   }
   return map[String(route.name ?? '')] ?? `${branding.name} 管理台`
 })
+
+const passwordVisible = ref(false)
+const changingPassword = ref(false)
+const passwordForm = reactive({ current: '', next: '', confirm: '' })
+
+function resetPasswordForm(): void {
+  passwordForm.current = ''
+  passwordForm.next = ''
+  passwordForm.confirm = ''
+}
+
+function handleAdminCommand(command: string | number | object): void {
+  if (command === 'change-password') {
+    resetPasswordForm()
+    passwordVisible.value = true
+  }
+}
+
+async function submitPasswordChange(): Promise<void> {
+  if (changingPassword.value) return
+  const current = passwordForm.current
+  const next = passwordForm.next
+  if (!current) {
+    ElMessage.warning('请输入当前密码')
+    return
+  }
+  if (next.length < 8) {
+    ElMessage.warning('新密码至少需要 8 个字符')
+    return
+  }
+  if (next.length > 1024) {
+    ElMessage.warning('新密码不能超过 1024 个字符')
+    return
+  }
+  if (!next.trim()) {
+    ElMessage.warning('新密码不能只包含空白字符')
+    return
+  }
+  if (next !== passwordForm.confirm) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  if (next === current) {
+    ElMessage.warning('新密码不能与当前密码相同')
+    return
+  }
+  changingPassword.value = true
+  try {
+    await changePassword({ current_password: current, new_password: next })
+    ElMessage.success('密码已修改，其他管理会话已失效')
+    passwordVisible.value = false
+    resetPasswordForm()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    changingPassword.value = false
+  }
+}
 
 async function handleLogout(): Promise<void> {
   loggingOut.value = true
@@ -509,6 +634,26 @@ async function handleLogout(): Promise<void> {
   font-size: 12.5px;
   color: var(--dr-text-secondary);
   background: var(--dr-surface);
+}
+
+.admin-menu-trigger {
+  cursor: pointer;
+  font-family: inherit;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.admin-menu-trigger:hover {
+  border-color: var(--dr-primary);
+  color: var(--dr-primary);
+}
+
+.password-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .admin-avatar {

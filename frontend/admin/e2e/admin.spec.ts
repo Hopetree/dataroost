@@ -21,6 +21,8 @@ test('登录、未授权跳转与概览', async ({ page }) => {
   await page.goto('/admin/')
   await expect(page).toHaveURL(/\/admin\/login/)
   await expect(page.getByRole('heading', { name: 'DataRoost' })).toBeVisible()
+  await page.getByRole('button', { name: '忘记密码？' }).click()
+  await expect(page.getByText('python3.12 -B -m dataroost init --reset-password')).toBeVisible()
 
   // Wrong password shows an inline error.
   await page.getByPlaceholder('请输入管理员密码').fill('wrong-password')
@@ -589,4 +591,47 @@ test('创建应用：上传单页面 HTML', async ({ page, context }) => {
   expect(newPage.url()).toContain('/apps/e2e.uploaded/')
   await expect(newPage.getByRole('heading', { name: 'Uploaded OK' })).toBeVisible()
   await newPage.close()
+})
+
+test('修改管理员密码：保留当前会话并可使新密码登录', async ({ page, request }) => {
+  await loginViaApi(page.request)
+  await page.goto('/admin/')
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: '概览', exact: true }),
+  ).toBeVisible()
+
+  await page.getByRole('button', { name: '管理员菜单' }).click()
+  await page.getByText('修改密码', { exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '修改密码' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByPlaceholder('请输入当前密码').fill('e2e-password-123')
+  await dialog.getByPlaceholder('请输入新密码（至少 8 个字符）').fill('new-password-456')
+  await dialog.getByPlaceholder('请再次输入新密码').fill('different-password')
+  await dialog.getByRole('button', { name: '确认修改' }).click()
+  await expect(page.getByText('两次输入的新密码不一致')).toBeVisible()
+  await dialog.getByPlaceholder('请再次输入新密码').fill('new-password-456')
+  await dialog.getByRole('button', { name: '确认修改' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('密码已修改，其他管理会话已失效')).toBeVisible()
+
+  await page.reload()
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: '概览', exact: true }),
+  ).toBeVisible()
+  expect(
+    (await request.post('/api/admin/login', { data: { password: 'e2e-password-123' } })).status(),
+  ).toBe(401)
+  expect(
+    (await request.post('/api/admin/login', { data: { password: 'new-password-456' } })).status(),
+  ).toBe(200)
+
+  // Restore the original password so shared test state stays consistent.
+  await page.getByRole('button', { name: '管理员菜单' }).click()
+  await page.getByText('修改密码', { exact: true }).click()
+  const restoreDialog = page.getByRole('dialog', { name: '修改密码' })
+  await restoreDialog.getByPlaceholder('请输入当前密码').fill('new-password-456')
+  await restoreDialog.getByPlaceholder('请输入新密码（至少 8 个字符）').fill('e2e-password-123')
+  await restoreDialog.getByPlaceholder('请再次输入新密码').fill('e2e-password-123')
+  await restoreDialog.getByRole('button', { name: '确认修改' }).click()
+  await expect(restoreDialog).toBeHidden()
 })

@@ -8,7 +8,9 @@ import stat
 import time
 import zipfile
 
-from conftest import ADMIN_PASSWORD, mutation
+from starlette.testclient import TestClient
+
+from conftest import ADMIN_PASSWORD, BASE_URL, mutation
 
 
 def test_admin_api_returns_not_initialized_before_init(make_env):
@@ -16,6 +18,7 @@ def test_admin_api_returns_not_initialized_before_init(make_env):
     for method, path, body in [
         ("GET", "/api/admin/session", None),
         ("POST", "/api/admin/login", {"password": "whatever"}),
+        ("POST", "/api/admin/password", {"current_password": "a", "new_password": "b"}),
         ("GET", "/api/admin/overview", None),
         ("GET", "/api/admin/collections", None),
         ("GET", "/api/admin/settings", None),
@@ -110,6 +113,66 @@ def test_password_reset_invalidates_sessions(env):
     assert env.client.get("/api/admin/session").status_code == 401
     assert env.client.post("/api/admin/login", json={"password": ADMIN_PASSWORD}).status_code == 401
     assert env.client.post("/api/admin/login", json={"password": "a-brand-new-password"}).status_code == 200
+
+
+def test_change_password_keeps_current_session_and_invalidates_others(env):
+    headers = env.admin_client()
+    assert env.client.post("/api/admin/password", json={}).status_code == 403
+    with TestClient(env.app, base_url=BASE_URL) as other:
+        login = other.post("/api/admin/login", json={"password": ADMIN_PASSWORD})
+        assert login.status_code == 200
+        assert other.get("/api/admin/session").status_code == 200
+
+        wrong = env.client.post(
+            "/api/admin/password",
+            json={"current_password": "wrong-password", "new_password": "new-password-456"},
+            headers=headers,
+        )
+        assert wrong.status_code == 400
+        assert wrong.json()["error"]["message"] == "当前密码不正确"
+        assert env.client.get("/api/admin/session").status_code == 200
+        assert other.get("/api/admin/session").status_code == 200
+
+        too_short = env.client.post(
+            "/api/admin/password",
+            json={"current_password": ADMIN_PASSWORD, "new_password": "short"},
+            headers=headers,
+        )
+        assert too_short.status_code == 400
+        assert "至少" in too_short.json()["error"]["message"]
+        unchanged = env.client.post(
+            "/api/admin/password",
+            json={"current_password": ADMIN_PASSWORD, "new_password": ADMIN_PASSWORD},
+            headers=headers,
+        )
+        assert unchanged.status_code == 400
+        assert "不能与当前密码相同" in unchanged.json()["error"]["message"]
+        missing = env.client.post(
+            "/api/admin/password",
+            json={"current_password": ADMIN_PASSWORD},
+            headers=headers,
+        )
+        assert missing.status_code == 400
+
+        changed = env.client.post(
+            "/api/admin/password",
+            json={"current_password": ADMIN_PASSWORD, "new_password": "new-password-456"},
+            headers=headers,
+        )
+        assert changed.status_code == 200, changed.text
+        assert changed.json() == {"ok": True}
+        # The calling session stays valid; other sessions do not.
+        assert env.client.get("/api/admin/session").status_code == 200
+        assert other.get("/api/admin/session").status_code == 401
+
+    fresh = TestClient(env.app, base_url=BASE_URL)
+    try:
+        old_login = fresh.post("/api/admin/login", json={"password": ADMIN_PASSWORD})
+        assert old_login.status_code == 401
+        new_login = fresh.post("/api/admin/login", json={"password": "new-password-456"})
+        assert new_login.status_code == 200
+    finally:
+        fresh.close()
 
 
 def test_login_throttle_backoff_and_reset(env):

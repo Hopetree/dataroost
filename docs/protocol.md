@@ -389,6 +389,7 @@ meta = { editSeq }
 - `POST /api/admin/logout`：需会话 + CSRF，删除会话并清除 Cookie。
 - 所有非 `GET` 管理请求（包括 logout）必须携带 `X-CSRF-Token` 头且匹配会话的 `csrf_token`，否则 403 `forbidden`。
 - 重置管理员密码（`init --reset-password`）会删除全部管理会话。
+- 修改管理员密码（`POST /api/admin/password`，需会话 + CSRF）：`{current_password, new_password}`；校验当前密码，新密码需 8-1024 个字符、非纯空白且不得与当前密码相同；成功后保留当前管理会话并删除其他全部管理会话，返回 `{ok:true}`；当前密码错误/新密码不合法返回 400。
 - 管理端写操作与同步使用同一领域写入流程：生成正常 `rev/seq/change_log/record_versions`，actor/updated_by 为 `admin`，幂等命名空间 `admin`（`mutation_id` 重试返回已保存结果并标记 `replayed:true`）。集合删除仅通过管理端 `DELETE /api/admin/collections/{name}` 提供，同步 API 不提供删除集合。
 - 所有管理端写响应都是完整 mutation 结果：`{mutation_id, status, replayed, collection, id, rev, seq, record}`；乐观锁失败返回 409，响应顶层 `current` 为当前记录或 `null`，事务回滚（不保存幂等结果）。
 
@@ -396,6 +397,7 @@ meta = { editSeq }
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| `POST` | `/api/admin/password` | 修改管理员密码（需 CSRF）：`{current_password, new_password}`；校验当前密码，新密码 8-1024 字符且不得与当前密码相同；成功返回 `{ok:true}`，当前会话保留、其他管理会话失效 |
 | `GET` | `/api/admin/overview` | 服务/数据库/集合/记录/墓碑/客户端/head/水位线/备份/uptime |
 | `GET` | `/api/admin/settings` | 只读生效配置（`branding`/`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
 | `GET` | `/api/admin/apps` | 托管应用列表 `{apps:[{name,title,description,category,tags,icon,accent,badge,featured,order,url,updated_at,metadata_error}]}`：扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接）；可选 `app.json` 覆盖/补充展示元数据，缺省回退页面 `<title>`/`<meta name="description">` 与目录名；按 `featured` 优先、`order` 升序、`name` 升序排列；`metadata_error` 在 `app.json` 非法时给出提示并回退 |

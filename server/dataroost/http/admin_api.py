@@ -18,6 +18,7 @@ from ..config import AppConfig, public_config
 from ..domain.admin import (
     MAX_PASSWORD_LENGTH,
     SESSION_COOKIE_NAME,
+    change_admin_password,
     create_session,
     delete_session,
     verify_admin_password,
@@ -149,6 +150,33 @@ async def login(request: Request) -> JSONResponse:
     )
     _apply_session_cookie(response, session["session_token"], config, request)
     return response
+
+
+async def change_password(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    session = await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    current_password = body.get("current_password")
+    new_password = body.get("new_password")
+    if not isinstance(current_password, str) or not current_password:
+        raise bad_request("请输入当前密码", field="current_password")
+    if not isinstance(new_password, str) or not new_password:
+        raise bad_request("请输入新密码", field="new_password")
+    await run_in_threadpool(
+        change_admin_password,
+        ctx.db,
+        current_password,
+        new_password,
+        keep_session_hash=session["session_hash"],
+    )
+    ctx.logger.info("admin password changed request_id=%s", request.state.request_id)
+    return json_response({"ok": True})
 
 
 async def session_info(request: Request) -> JSONResponse:
@@ -642,6 +670,7 @@ async def admin_download_backup(request: Request) -> JSONResponse | FileResponse
 def admin_routes() -> list[Route]:
     return [
         Route("/api/admin/login", login, methods=["POST"]),
+        Route("/api/admin/password", change_password, methods=["POST"]),
         Route("/api/admin/session", session_info, methods=["GET"]),
         Route("/api/admin/logout", logout, methods=["POST"]),
         Route("/api/admin/overview", overview, methods=["GET"]),
