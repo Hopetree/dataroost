@@ -772,6 +772,30 @@ def test_create_hosted_app_rejects_noncompliant_uploads(env, monkeypatch):
     assert not (env.config.paths.apps_dir / "toolarge").exists()
 
 
+def test_cleanup_stale_upload_temp_dirs(tmp_path):
+    import dataroost.domain.hosted_apps as hosted_apps
+
+    apps_dir = tmp_path / "apps"
+    apps_dir.mkdir()
+    stale = apps_dir / ".upload-stale"
+    stale.mkdir()
+    (stale / "index.html").write_text("partial", encoding="utf-8")
+    real = apps_dir / "realapp"
+    real.mkdir()
+    (real / "index.html").write_text("keep", encoding="utf-8")
+    symlink = apps_dir / ".upload-link"
+    symlink.symlink_to(real, target_is_directory=True)
+    file_entry = apps_dir / ".upload-file"
+    file_entry.write_text("keep file", encoding="utf-8")
+
+    assert hosted_apps.cleanup_stale_upload_dirs(apps_dir) == 1
+    assert not stale.exists()
+    assert real.exists()
+    assert symlink.is_symlink()
+    assert file_entry.exists()
+    assert hosted_apps.cleanup_stale_upload_dirs(tmp_path / "missing") == 0
+
+
 def test_create_hosted_app_enforces_request_body_limit(make_env):
     env = make_env(limits={"max_request_bytes": 4096, "max_payload_bytes": 4000})
     headers = env.admin_client()

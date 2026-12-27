@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from .config import AppConfig
 from .domain.admin import LoginThrottle
 from .domain.errors import DomainError
+from .domain.hosted_apps import cleanup_stale_upload_dirs
 from .domain.timeutil import now_iso
 from .http.admin_api import admin_routes
 from .http.ai_api import ai_routes
@@ -100,6 +101,12 @@ def create_app(
     async def lifespan(app: Starlette):
         app.state.started_mono = time.monotonic()
         app.state.started_at_iso = now_iso()
+        try:
+            removed = cleanup_stale_upload_dirs(config.paths.apps_dir)
+            if removed:
+                app_logger.info("已清理遗留上传临时目录 %s 个", removed)
+        except Exception:  # pragma: no cover - cleanup must never block startup
+            app_logger.exception("清理上传临时目录失败")
         stop_event = None
         thread = None
         if run_maintenance:

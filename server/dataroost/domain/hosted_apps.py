@@ -55,6 +55,7 @@ _ALLOWED_APP_EXTENSIONS = frozenset(
     }
 )
 _IGNORED_ZIP_BASENAMES = frozenset({".DS_Store", "Thumbs.db"})
+_UPLOAD_TEMP_PREFIX = ".upload-"
 _METADATA_FILE = "app.json"
 _KNOWN_METADATA_FIELDS = frozenset(
     {"title", "description", "category", "tags", "icon", "accent", "badge", "featured", "order"}
@@ -607,6 +608,29 @@ def _extract_zip_package(root: Path, data: bytes) -> None:
             raise bad_request(f"ZIP 解压失败: {exc}", field="file") from exc
 
 
+def cleanup_stale_upload_dirs(apps_dir: Path) -> int:
+    """Remove leftover ``.upload-*`` temp directories after an unclean shutdown."""
+    root = Path(apps_dir)
+    if not root.is_dir():
+        return 0
+    removed = 0
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.name.startswith(_UPLOAD_TEMP_PREFIX):
+            continue
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            shutil.rmtree(entry)
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def create_hosted_app(
     apps_dir: Path,
     name: Any,
@@ -627,7 +651,12 @@ def create_hosted_app(
             "app_exists", f"应用 {app_name} 已存在", status=409, details={"name": app_name}
         )
 
-    temp_dir: Path | None = Path(tempfile.mkdtemp(prefix=".upload-", dir=str(apps_root)))
+    try:
+        temp_dir: Path | None = Path(
+            tempfile.mkdtemp(prefix=_UPLOAD_TEMP_PREFIX, dir=str(apps_root))
+        )
+    except OSError as exc:
+        raise DomainError("internal_error", f"无法创建上传临时目录: {exc}", status=500) from exc
     try:
         if upload_name.lower().endswith((".html", ".htm")):
             _write_single_html(temp_dir, payload)
