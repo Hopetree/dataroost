@@ -15,7 +15,7 @@
   - 拒绝 `NaN`、`Infinity`、`-Infinity`；
   - 拒绝非法 Unicode 代理项；
   - 嵌套深度上限 `limits.json_max_depth`（默认 64，容器从第 1 层开始计数）；
-  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存。JSON 端点要求 `Content-Type: application/json`（否则 415）。
+  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存；托管应用上传 `POST /api/admin/apps` 使用独立上限 `limits.max_app_upload_bytes`（默认 50 MiB）。JSON 端点要求 `Content-Type: application/json`（否则 415）。
 - 除 `/api/v1/health` 与 `/api/admin/login` 外均需对应认证。错误统一格式：
 
 ```json
@@ -459,7 +459,8 @@ meta = { editSeq }
 
 - 模型请求发往 `<base_url>/chat/completions`（也兼容直接填完整 `/chat/completions` 地址），请求体包含 `model`、`messages`、`tools`、`tool_choice:"auto"`、`stream:false`；HTTPS 不校验上游证书。
 - 只读工具直接执行并返回给模型；写入类工具只创建 `pending` 待确认操作，管理员确认后才通过领域写入函数执行，记录 `updated_by`/`change_log.actor` 为 `ai`。
-- 对话和待确认操作存储在 schema v3 的 `ai_settings`、`ai_conversations`、`ai_messages`、`ai_pending_actions` 表中；删除对话会级联清理。
+- 平台知识问答：只读工具 `search_platform_docs` 在内存中检索随程序发布的平台文档（中文二元组 + ASCII 分词的 BM25），返回匹配章节片段、来源与章节路径；不读写数据库、不访问任意文件路径、不需要数据库迁移或额外依赖。
+- 对话和待确认操作存储在 schema v3 的 `ai_settings`、`ai_conversations`、`ai_messages`、`ai_pending_actions` 表中；常用提示词存储在 schema v4 的 `ai_prompts` 表中；删除对话会级联清理。
 
 ## 8. 静态托管与安全
 

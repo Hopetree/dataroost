@@ -653,6 +653,42 @@ def test_ai_crud_actions_for_resources(env):
     assert ai._execute_read_tool(env.db, env.config, "get_settings", {})["server"]["host"] == "127.0.0.1"
 
 
+def test_chat_platform_knowledge_search_tool(env, monkeypatch):
+    _save_settings(env)
+    fake = _patch_model(
+        monkeypatch,
+        _assistant_tool_calls(
+            [("search_platform_docs", {"query": "数据库文件很大 空闲页 VACUUM 压缩", "limit": 2})]
+        ),
+        _assistant_text("数据库文件偏大通常是因为删除后留下空闲页，可以停服执行 vacuum。参考：RUNBOOK · 6.3"),
+    )
+    response = _chat(env, message="为什么数据库文件这么大？")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["pending_actions"] == []
+    assert "参考" in data["assistant_message"]["content"]
+
+    tool_names = {tool["function"]["name"] for tool in fake.calls[0]["tools"]}
+    assert "search_platform_docs" in tool_names
+    assert "search_platform_docs" not in ai.CONFIRM_REQUIRED_TOOLS
+    assert "search_platform_docs" in ai.READ_ONLY_TOOLS
+
+    tool_message = next(item for item in fake.calls[1]["messages"] if item["role"] == "tool")
+    payload = json.loads(tool_message["content"])
+    assert payload["ok"] is True
+    results = payload["result"]["results"]
+    assert results and results[0]["source"] == "RUNBOOK"
+    assert "6.3" in results[0]["section"]
+    assert "VACUUM" in results[0]["content"]
+    assert len(results) <= 2
+
+    # Invalid tool arguments are returned to the model instead of executing a read.
+    with pytest.raises(DomainError):
+        ai.validate_tool_arguments("search_platform_docs", {"query": "x", "limit": 99})
+    with pytest.raises(DomainError):
+        ai._execute_read_tool(env.db, env.config, "search_platform_docs", {"query": "  "})
+
+
 def test_chat_max_tool_rounds_fallback(env, monkeypatch):
     _save_settings(env)
     responses = [_assistant_tool_calls([("list_collections", {})]) for _ in range(ai.MAX_TOOL_ROUNDS)]

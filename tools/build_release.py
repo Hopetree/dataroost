@@ -146,6 +146,8 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
         (REPO_ROOT / "docs" / "deployment.md", release_dir / "DEPLOYMENT.md"),
         (REPO_ROOT / "docs" / "ai-capabilities.md", release_dir / "AI_CAPABILITIES.md"),
         (REPO_ROOT / "docs" / "protocol.md", release_dir / "PROTOCOL.md"),
+        (REPO_ROOT / "docs" / "architecture.md", release_dir / "ARCHITECTURE.md"),
+        (REPO_ROOT / "docs" / "development.md", release_dir / "DEVELOPMENT.md"),
         (REPO_ROOT / "docs" / "integration-extension.md", release_dir / "INTEGRATION_EXTENSION.md"),
         (REPO_ROOT / "docs" / "integration-html.md", release_dir / "INTEGRATION_HTML.md"),
         (REPO_ROOT / "LICENSE", release_dir / "LICENSE.txt"),
@@ -174,6 +176,8 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
         "README.md",
         "LICENSE.txt",
         "PROTOCOL.md",
+        "ARCHITECTURE.md",
+        "DEVELOPMENT.md",
         "INTEGRATION_EXTENSION.md",
         "INTEGRATION_HTML.md",
     ]

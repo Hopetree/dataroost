@@ -46,6 +46,8 @@ def test_docker_templates_and_compose_defaults():
         '"starlette==1.10.0" "uvicorn==0.58.0"',
         "COPY --chown=0:0 server/dataroost /opt/dataroost/dataroost",
         "COPY --chown=0:0 config.example.toml /opt/dataroost/config.example.toml",
+        "COPY --chown=0:0 README.md /opt/dataroost/README.md",
+        "COPY --chown=0:0 docs /opt/dataroost/docs",
         "COPY --chown=0:0 LICENSE /opt/dataroost/LICENSE",
         "USER dataroost",
         "HEALTHCHECK",
@@ -70,6 +72,7 @@ def test_docker_templates_and_compose_defaults():
     dockerignore = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     for pattern in ("deploy", ".git", ".venv", "tests", "**/__pycache__", "**/.env", "**/._*"):
         assert pattern in dockerignore, pattern
+    assert "docs" not in dockerignore
 
     config = load_config(REPO_ROOT / "deploy" / "docker" / "config" / "config.toml.example")
     assert config.server.host == "0.0.0.0"

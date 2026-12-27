@@ -25,6 +25,8 @@ RUN python3 -m pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" \
 WORKDIR /opt/dataroost
 COPY --chown=0:0 server/dataroost /opt/dataroost/dataroost
 COPY --chown=0:0 config.example.toml /opt/dataroost/config.example.toml
+COPY --chown=0:0 README.md /opt/dataroost/README.md
+COPY --chown=0:0 docs /opt/dataroost/docs
 COPY --chown=0:0 LICENSE /opt/dataroost/LICENSE
 RUN chmod -R a+rX /opt/dataroost
 

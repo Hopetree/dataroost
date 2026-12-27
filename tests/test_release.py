@@ -59,6 +59,8 @@ def test_build_release_archive_and_scan(tmp_path):
         "DEPLOYMENT.md",
         "AI_CAPABILITIES.md",
         "PROTOCOL.md",
+        "ARCHITECTURE.md",
+        "DEVELOPMENT.md",
         "INTEGRATION_EXTENSION.md",
         "INTEGRATION_HTML.md",
         "CHANGELOG.md",

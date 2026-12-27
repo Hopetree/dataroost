@@ -11,7 +11,7 @@
 - **零安装运行**：仅使用 Python 3.12 标准库 + `starlette` + `uvicorn`，无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
 - **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
 - **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码（顶部管理员菜单）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用创建（上传单页面 HTML / 合规 ZIP）与 `app.json` 元数据在线编辑。
-- **AI 助手**：管理台可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；AI 通过工具调用读取和操作集合、记录、托管应用元数据、客户端 Token、备份等平台资源；写入类操作先生成待确认项，管理员确认后才执行（记录写入遵循 `base_rev` 乐观锁）；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
+- **AI 助手**：管理台可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；AI 通过工具调用读取和操作集合、记录、托管应用元数据、客户端 Token、备份等平台资源，并可通过平台文档检索回答配置、机制、部署、排障、接入与安全规则等平台使用问题（带文档来源引用，不依赖外部向量库或数据库迁移）；写入类操作先生成待确认项，管理员确认后才执行（记录写入遵循 `base_rev` 乐观锁）；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
 - **单机部署模板**：提供 systemd 系统服务单元（专用系统用户、`StateDirectory`、`ProtectSystem` 加固）与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
@@ -365,7 +365,7 @@ dataroost/
 ├── server/dataroost/            # 纯 Python 后端包（仅 stdlib + starlette + uvicorn）
 │   ├── __main__.py cli.py config.py app.py logging_setup.py maintenance.py gatecheck.py
 │   ├── domain/                  # 领域逻辑：集合、记录/冲突矩阵、令牌、管理员会话、AI 助手、JSON 校验
-│   ├── storage/                 # SQLite 连接/迁移（0001_init.sql、0002_client_expiry.sql、0003_ai.sql）、备份
+│   ├── storage/                 # SQLite 连接/迁移（0001_init.sql ~ 0004_ai_prompts.sql）、备份
 │   ├── http/                    # 同步 API、管理 API、安全中间件、静态托管
 │   └── web/                     # 构建产物：admin/（Vue SPA）与 sdk/（ESM + IIFE）
 ├── frontend/
@@ -425,7 +425,7 @@ SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并
 - [docs/development.md](docs/development.md) — 开发环境、测试、构建、发布流程
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 - [SECURITY.md](SECURITY.md) — 安全模型与漏洞报告方式
-- 发布包内附带：`README.md`、`RUNBOOK.md`、`DEPLOYMENT.md`、`AI_CAPABILITIES.md`、`PROTOCOL.md`、`INTEGRATION_EXTENSION.md`、`INTEGRATION_HTML.md`、`CHANGELOG.md`、`LICENSE.txt`、`config.example.toml`、`deploy/systemd/`
+- 发布包内附带：`README.md`、`RUNBOOK.md`、`DEPLOYMENT.md`、`AI_CAPABILITIES.md`、`PROTOCOL.md`、`ARCHITECTURE.md`、`DEVELOPMENT.md`、`INTEGRATION_EXTENSION.md`、`INTEGRATION_HTML.md`、`CHANGELOG.md`、`LICENSE.txt`、`config.example.toml`、`deploy/systemd/`
 
 ## 非目标
 

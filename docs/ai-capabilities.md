@@ -1,6 +1,6 @@
 # DataRoost AI 助手能力清单
 
-管理台「AI 助手」页面（`/admin/ai`）通过 OpenAI 兼容模型接口读取和操作 DataRoost 平台资源。本文按资源列出 AI 工具能力、确认规则与边界。
+管理台「AI 助手」页面（`/admin/ai`）通过 OpenAI 兼容模型接口读取和操作 DataRoost 平台资源，并支持基于随包发布文档的平台知识问答。本文按资源列出 AI 工具能力、确认规则与边界。
 
 ## 1. 模型配置
 
@@ -13,7 +13,8 @@
 
 ## 2. 执行与确认机制
 
-- **只读工具**在对话请求中直接执行，结果返回给模型用于生成回复。
+- **只读工具**在对话请求中直接执行，结果返回给模型用于生成回复；平台概念、配置、机制、部署、排障、接入与安全规则等问题通过只读工具 `search_platform_docs` 检索平台文档后回答，并在回复中引用文档来源与章节。
+- 平台知识问答使用纯标准库内存 BM25 索引（中文二元组 + ASCII 分词），文档来自随程序发布的 `README`、`RUNBOOK`、`PROTOCOL`、`ARCHITECTURE`、`DEPLOYMENT`、`INTEGRATION_*`、`AI_CAPABILITIES`、`DEVELOPMENT` 与 `config.example.toml`；不新增数据库表或迁移，不调用外部 Embedding 服务，不访问任意用户文件。
 - **写入类工具**不会立即修改平台数据：模型调用时只创建一个「待确认操作」（`ai_pending_actions`，状态 `pending`），并在回复中告知用户操作摘要；用户必须在聊天界面点击「确认执行」才会真正调用对应领域逻辑。
 - 写入工具使用平台现有领域写入流程与乐观锁：记录修改/删除/恢复必须提供 `base_rev`；`base_rev` 不匹配返回 `409 rev_mismatch` 且不修改数据，待确认操作标记为 `failed`。
 - 通过 AI 助手执行的写入记录 `updated_by` / `change_log.actor` 记为 `ai`，正常生成新 `rev` / `seq` / 版本历史，可像其他变更一样追溯与恢复。
@@ -26,6 +27,7 @@
 | --- | --- | --- | --- |
 | 平台概览 | `get_overview` | — | 版本、数据库/WAL 大小、集合/记录/墓碑/客户端数量、`head`、墓碑水位线、备份数量、最近备份、实例信息 |
 | 平台设置 | `get_settings` | — | 只读生效配置（网络/目录/限制/保留期/平台标识）；配置修改需编辑 `config.toml` 并重启 |
+| 平台知识文档 | `search_platform_docs`（`query` 最长 500 字符，`limit` 默认 5、范围 1-8） | — | 只读检索随程序发布的文档章节，返回 `{source, section, content, score}`；用于平台概念/配置/机制/部署/排障/接入/安全规则问答并引用来源；当前实时状态与生效配置需配合 `get_overview` / `get_settings` 等工具；检索不到时说明文档未覆盖 |
 | 集合 | `list_collections`（含记录数、墓碑数与数据大小）、`get_collection` | `create_collection`（增）、`update_collection`（改 `schema_version`）、`delete_collection`（删除集合及其全部记录/历史/审计/关联幂等结果） | 集合名须匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`；模式 `kv`/`doc` 创建后不可修改；创建已存在集合同样返回冲突；删除集合不可恢复且需管理员确认 |
 | 记录 | `list_records`、`get_record`、`list_record_versions`、`get_record_version` | `put_record`（新增/修改/复活墓碑）、`delete_record`（生成墓碑）、`restore_record_version`（恢复历史版本） | 列表按最近更新倒序返回，只支持记录 ID 前缀 `q` 与墓碑筛选，**不支持按 payload 全文搜索**；`put/delete/restore` 必须携带正确 `base_rev`；payload 遵循平台 `limits.max_payload_bytes` 等 JSON 校验；删除为墓碑而非物理删除；恢复历史版本生成新 `rev` 且不能选择删除态版本 |
 | 托管应用 | `list_hosted_apps`、`get_hosted_app` | `update_hosted_app_metadata` | 读取 `apps/` 下的应用展示信息；写入仅更新 `apps/<name>/app.json` 元数据（`title`/`description`/`category`/`tags`/`icon`/`accent`/`badge`/`featured`/`order`），应先读取并提交完整字段，保留已有未知字段；AI 工具不提供 HTML/ZIP 上传、HTML 编辑或应用删除能力（上传通过管理台「创建应用」/管理 API） |
@@ -42,7 +44,8 @@
 - 对话历史仅带最近 `20` 条消息、最多约 `24,000` 字符；单条用户消息上限 `32,000` 字符。
 - 上游模型接口超时 `120` 秒；超时/连接失败/非 2xx/非法响应返回 `502 ai_upstream_error`。
 - 模型配置限制：最多 `100` 个模型，模型名 1–200 字符；`default_model` 必须在模型列表中。
-- 待确认操作与对话数据保存在 SQLite（schema v3 的 `ai_*` 表），备份会包含这些表；运行期不提供字段级加密，请依赖主机账户与备份访问控制。
+- 待确认操作与对话数据保存在 SQLite（schema v3 的 `ai_conversations` / `ai_messages` / `ai_pending_actions` / `ai_settings` 表），常用提示词保存在 schema v4 的 `ai_prompts` 表，备份会包含这些表；运行期不提供字段级加密，请依赖主机账户与备份访问控制。
+- 平台知识问答的检索索引只存在内存中（进程启动或首次检索时构建），不修改数据库 schema，也不持久化用户提问或文档索引。
 
 ## 5. 前端展示与入口
 

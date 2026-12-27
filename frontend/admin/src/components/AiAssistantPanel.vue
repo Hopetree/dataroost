@@ -83,9 +83,9 @@
           </div>
           <div v-if="messages.length === 0 && !detailLoading" class="ai-empty">
             <el-icon :size="36"><ChatDotRound /></el-icon>
-            <h2>我可以帮你操作 DataRoost 平台数据</h2>
+            <h2>我可以帮你使用和操作 DataRoost 平台</h2>
             <p>
-              支持查询概览与只读设置，管理集合、记录、版本历史、托管应用元数据、客户端 Token 和备份；写入类操作会先生成待确认项，确认后才会执行。
+              支持平台知识问答（功能、配置、部署、接入、排障与安全规则），也可查询概览与只读设置，管理集合、记录、版本历史、托管应用元数据、客户端 Token 和备份；写入类操作会先生成待确认项，确认后才会执行。
             </p>
             <div class="prompt-chips">
               <button
@@ -275,6 +275,8 @@ const props = withDefaults(defineProps<{ mode?: 'page' | 'drawer' }>(), {
 const queryClient = useQueryClient()
 
 const quickPrompts = [
+  '平台有哪些主要功能？如何接入单页应用？',
+  '如何配置局域网访问与 TLS？',
   '概览平台当前数据',
   '查看平台只读设置',
   '列出所有集合及记录数量',

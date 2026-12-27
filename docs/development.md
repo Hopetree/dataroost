@@ -104,8 +104,8 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 | 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越、过期 Token 401 |
 | 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、概览、集合、记录 CRUD/409、版本/恢复、客户端 Token 创建/有效期/修改/轮换/吊销/删除、`/api/branding` 与 `/api/admin/settings` 平台标识、备份 |
 | 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、排序/筛选数据、`POST /api/admin/apps` 单页 HTML/合规 ZIP 上传（含路径穿越/符号链接/隐藏项/扩展名/大小/元数据校验与原子落盘）、`PUT …/metadata` 原子写入与未知字段保留、路径/符号链接边界、管理台鉴权与 CSRF |
-| AI 助手 | `tests/test_ai.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 不校验证书、错误处理 |
-| 存储与备份 | `tests/test_storage.py` | WAL、`0001_init.sql` + `0002_client_expiry.sql` 迁移与 `pre-migrate` 备份、备份白名单/清理/校验/恢复 |
+| AI 助手 | `tests/test_ai.py`、`tests/test_knowledge.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、平台文档检索与来源引用（BM25/CJK 分词、无迁移）、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 不校验证书、错误处理 |
+| 存储与备份 | `tests/test_storage.py` | WAL、连续 SQL 迁移（当前 schema v4：`0001`~`0004`）与 `pre-migrate` 备份、备份白名单/清理/校验/恢复 |
 | 维护任务 | `tests/test_maintenance.py` | 版本/墓碑/审计/幂等/会话清理、水位线、自动备份 |
 | 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |
 | CLI 与门禁 | `tests/test_cli.py`、`tests/test_gates.py` | init/check/backup/restore/create-token（含 `--expires-in-days`）/serve 锁定参数；AST 扫描、发布扫描、build_release + runtime_gate |
@@ -115,9 +115,9 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 ## 5. 新增 SQL 迁移
 
-当前迁移为 `0001_init.sql`（基础 schema）与 `0002_client_expiry.sql`（`clients.expires_at`）；后续新增迁移：
+当前迁移为 `0001_init.sql`、`0002_client_expiry.sql`、`0003_ai.sql` 与 `0004_ai_prompts.sql`（schema v4）；后续新增迁移：
 
-1. 在 `server/dataroost/storage/migrations/` 新建下一个连续编号文件，例如 `0003_<name>.sql`（编号必须与现有最新版本连续，通过 `list_migrations()` 校验）。
+1. 在 `server/dataroost/storage/migrations/` 新建下一个连续编号文件，例如 `0005_<name>.sql`（编号必须与现有最新版本连续，通过 `list_migrations()` 校验）。
 2. 不要在迁移里使用 `executescript` 语义之外的不可回滚语句；迁移执行器会在单个 `BEGIN IMMEDIATE` 事务中逐条执行语句并更新 `PRAGMA user_version`。
 3. 已有非空数据库迁移前会自动生成 `pre-migrate-*` 备份；在 `tests/test_storage.py` 中补充升级路径测试（参考现有测试中 monkeypatch `MIGRATIONS_DIR` 的方式）。
 4. 更新 `docs/protocol.md` / `docs/architecture.md` / `docs/runbook.md` 与 `CHANGELOG.md`。
@@ -126,7 +126,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.2.0`）；更新 `CHANGELOG.md`。
 2. 运行 `./scripts/test_all.sh` 与 `./scripts/build_frontend.sh`。
-3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 仅在推送 `v*` tag 时运行（需全部测试通过）：重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release-<tag>` artifact 上传，同时创建/更新同名 GitHub Release 并上传 `dataroost-<version>.tar.gz`。
+3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md`、`ARCHITECTURE.md`、`DEVELOPMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 仅在推送 `v*` tag 时运行（需全部测试通过）：重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release-<tag>` artifact 上传，同时创建/更新同名 GitHub Release 并上传 `dataroost-<version>.tar.gz`。
 4. 在目标零安装 Python 3.12 环境中按 `docs/runbook.md` §3 执行验收并留存 `runtime-gate-report.txt`。
 5. 推送 `v<version>` tag 触发 CI 构建 artifact 并发布 GitHub Release（Releases 页面可直接下载 `dataroost-<version>.tar.gz`）。
 
