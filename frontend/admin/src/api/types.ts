@@ -268,6 +268,42 @@ export interface AiConversationListResponse {
   models: string[]
 }
 
+export interface AiErrorPayload {
+  code?: string
+  message?: string
+  details?: Record<string, unknown>
+}
+
+export type AiToolStepStatus = 'success' | 'error' | 'pending_confirmation'
+
+export interface AiToolStep {
+  id: string
+  round?: number
+  tool_name: string
+  summary: string
+  arguments_preview?: string | null
+  status: AiToolStepStatus
+  duration_ms?: number
+  result_preview?: string | null
+  error?: AiErrorPayload | null
+}
+
+export type AiProcessStepStatus = AiToolStepStatus | 'running'
+
+export interface AiProcessStep {
+  id: string
+  kind: 'model' | 'tool'
+  round?: number
+  tool_name?: string
+  summary: string
+  arguments_preview?: string | null
+  status: AiProcessStepStatus
+  duration_ms?: number | null
+  result_preview?: string | null
+  error?: AiErrorPayload | null
+  started_at_ms?: number
+}
+
 export interface AiMessage {
   id: string
   conversation_id: string
@@ -277,6 +313,8 @@ export interface AiMessage {
   created_at: string
   meta?: {
     pending_action_ids?: string[]
+    tool_steps?: AiToolStep[]
+    duration_ms?: number
   } & Record<string, unknown>
 }
 
@@ -290,11 +328,7 @@ export interface AiPendingAction {
   summary: string
   status: AiActionStatus
   result: unknown
-  error: {
-    code?: string
-    message?: string
-    details?: Record<string, unknown>
-  } | null
+  error: AiErrorPayload | null
   created_at: string
   resolved_at: string | null
 }
@@ -312,6 +346,75 @@ export interface AiChatResponse {
   assistant_message: AiMessage
   pending_actions: AiPendingAction[]
 }
+
+export interface AiChatStreamStartedEvent {
+  type: 'started'
+  conversation_id: string
+  model: string
+  user_message: AiMessage
+}
+
+export interface AiChatStreamModelStartEvent {
+  type: 'model_start'
+  round: number
+  model?: string
+  ts?: string
+}
+
+export interface AiChatStreamModelEndEvent {
+  type: 'model_end'
+  round: number
+  model?: string
+  duration_ms: number
+  tool_call_count?: number
+  ts?: string
+}
+
+export interface AiChatStreamToolStartEvent {
+  type: 'tool_start'
+  round: number
+  id: string
+  tool_name: string
+  summary: string
+  arguments_preview?: string | null
+  ts?: string
+}
+
+export interface AiChatStreamToolEndEvent extends AiToolStep {
+  type: 'tool_end'
+  ts?: string
+}
+
+export interface AiChatStreamDoneEvent {
+  type: 'done'
+  result: AiChatResponse
+}
+
+export interface AiChatStreamErrorEvent {
+  type: 'error'
+  error: {
+    code: string
+    message: string
+    details?: Record<string, unknown>
+    status?: number
+  }
+}
+
+export interface AiChatStreamHeartbeatEvent {
+  type: 'heartbeat'
+  ts?: string
+  elapsed_ms?: number
+}
+
+export type AiChatStreamEvent =
+  | AiChatStreamStartedEvent
+  | AiChatStreamModelStartEvent
+  | AiChatStreamModelEndEvent
+  | AiChatStreamToolStartEvent
+  | AiChatStreamToolEndEvent
+  | AiChatStreamDoneEvent
+  | AiChatStreamErrorEvent
+  | AiChatStreamHeartbeatEvent
 
 export interface AiActionResponse {
   action: AiPendingAction

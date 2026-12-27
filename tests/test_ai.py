@@ -115,6 +115,7 @@ def test_ai_endpoints_require_init_and_auth(make_env):
         ("GET", "/api/admin/ai/conversations"),
         ("GET", "/api/admin/ai/prompts"),
         ("POST", "/api/admin/ai/chat"),
+        ("POST", "/api/admin/ai/chat/stream"),
     ]:
         response = env.client.request(method, path, json={} if method == "POST" else None)
         assert response.status_code == 401, (path, response.text)
@@ -198,6 +199,23 @@ def test_chat_requires_configuration_and_valid_model(env):
 
     response = env.client.post("/api/admin/ai/chat", json={"message": "  "}, headers=env.admin_client())
     assert response.status_code == 400
+
+    # Streaming chat validates before opening the stream and requires CSRF.
+    no_csrf_body = env.client.post("/api/admin/ai/chat/stream", json={"message": "hi"})
+    assert no_csrf_body.status_code == 403
+    invalid_model = env.client.post(
+        "/api/admin/ai/chat/stream",
+        json={"message": "hi", "model": "not-configured"},
+        headers=env.admin_client(),
+    )
+    assert invalid_model.status_code == 400
+    assert invalid_model.json()["error"]["details"]["field"] == "model"
+    missing_conversation = env.client.post(
+        "/api/admin/ai/chat/stream",
+        json={"message": "hi", "conversation_id": "conv_missing"},
+        headers=env.admin_client(),
+    )
+    assert missing_conversation.status_code == 404
 
 
 def test_chat_with_read_tools_context_history_and_conversation_lifecycle(env, monkeypatch):
@@ -651,6 +669,185 @@ def test_ai_crud_actions_for_resources(env):
     overview = ai._execute_read_tool(env.db, env.config, "get_overview", {})
     assert overview["collections_count"] == 2
     assert ai._execute_read_tool(env.db, env.config, "get_settings", {})["server"]["host"] == "127.0.0.1"
+
+
+def _stream_events(
+    env,
+    *,
+    message="你好",
+    conversation_id=None,
+    model=None,
+):
+    body = {"message": message}
+    if conversation_id is not None:
+        body["conversation_id"] = conversation_id
+    if model is not None:
+        body["model"] = model
+    events = []
+    with env.client.stream(
+        "POST",
+        "/api/admin/ai/chat/stream",
+        json=body,
+        headers=env.admin_client(),
+    ) as response:
+        status = response.status_code
+        content_type = response.headers.get("content-type", "")
+        if status == 200:
+            for line in response.iter_lines():
+                if line.strip():
+                    events.append(json.loads(line))
+        else:
+            raw = response.read().decode("utf-8")
+            if raw:
+                events.append(json.loads(raw))
+    return status, content_type, events
+
+
+def test_chat_stream_emits_progress_and_persists_tool_steps(env, monkeypatch):
+    _save_settings(env)
+    fake = _patch_model(
+        monkeypatch,
+        _assistant_tool_calls(
+            [
+                ("search_platform_docs", {"query": "数据库文件很大 VACUUM 压缩", "limit": 1}),
+                ("list_collections", {}),
+            ]
+        ),
+        _assistant_text("数据库文件偏大时可以停服执行 vacuum。参考：RUNBOOK · 6.3"),
+    )
+    status, content_type, events = _stream_events(env, message="为什么数据库文件这么大？")
+    assert status == 200
+    assert content_type.startswith("application/x-ndjson")
+    assert len(fake.calls) == 2
+    assert events[0]["type"] == "started"
+    assert events[0]["conversation_id"].startswith("conv_")
+    assert events[0]["user_message"]["content"] == "为什么数据库文件这么大？"
+    assert events[-1]["type"] == "done"
+    types = [event["type"] for event in events]
+    assert types.count("model_start") == 2
+    assert types.count("model_end") == 2
+    assert types.count("tool_start") == 2
+    assert types.count("tool_end") == 2
+
+    model_ends = [event for event in events if event["type"] == "model_end"]
+    assert [event["round"] for event in model_ends] == [1, 2]
+    assert model_ends[0]["tool_call_count"] == 2
+    assert model_ends[1]["tool_call_count"] == 0
+    assert all(event["duration_ms"] >= 0 for event in model_ends)
+
+    starts = [event for event in events if event["type"] == "tool_start"]
+    ends = [event for event in events if event["type"] == "tool_end"]
+    assert len({event["id"] for event in starts}) == 2
+    assert [event["id"] for event in starts] == [event["id"] for event in ends]
+    assert starts[0]["summary"].startswith("检索平台文档：")
+    assert starts[1]["summary"] == "列出全部集合"
+    assert "VACUUM" in starts[0]["arguments_preview"]
+    assert ends[0]["status"] == "success"
+    assert "RUNBOOK" in ends[0]["result_preview"]
+    assert ends[0]["duration_ms"] >= 0
+    assert ends[1]["summary"] == "列出全部集合"
+    assert ends[1]["status"] == "success"
+
+    done = events[-1]["result"]
+    conversation_id = done["conversation"]["id"]
+    assert conversation_id == events[0]["conversation_id"]
+    assert "参考：RUNBOOK" in done["assistant_message"]["content"]
+    assert done["pending_actions"] == []
+    meta = done["assistant_message"]["meta"]
+    assert meta["duration_ms"] >= 0
+    assert len(meta["tool_steps"]) == 2
+    assert [step["status"] for step in meta["tool_steps"]] == ["success", "success"]
+    assert meta["tool_steps"][0]["tool_name"] == "search_platform_docs"
+    assert meta["tool_steps"][1]["tool_name"] == "list_collections"
+
+    detail = env.client.get(
+        f"/api/admin/ai/conversations/{conversation_id}", headers=env.admin_client()
+    )
+    assert detail.status_code == 200
+    messages = detail.json()["messages"]
+    assert [item["role"] for item in messages] == ["user", "assistant"]
+    persisted_meta = messages[1]["meta"]
+    assert len(persisted_meta["tool_steps"]) == 2
+    assert persisted_meta["tool_steps"][0]["summary"].startswith("检索平台文档：")
+    assert persisted_meta["duration_ms"] >= 0
+
+    # Progress metadata must not require any database migration.
+    with env.db.read() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+
+
+def test_chat_stream_reports_tool_errors_and_pending_actions(env, monkeypatch):
+    _save_settings(env)
+    env.create_collection("todo.tasks", "doc")
+    _patch_model(
+        monkeypatch,
+        _assistant_tool_calls(
+            [
+                ("unknown_tool", {}),
+                ("get_record", {"collection": "todo.tasks", "id": "missing"}),
+                (
+                    "put_record",
+                    {
+                        "collection": "todo.tasks",
+                        "id": "task-9",
+                        "base_rev": 0,
+                        "payload": {"title": "via stream"},
+                    },
+                ),
+            ]
+        ),
+        _assistant_text("已生成创建记录 task-9 的待确认操作，请确认。"),
+    )
+    status, _content_type, events = _stream_events(env, message="测试工具失败与待确认")
+    assert status == 200
+    ends = [event for event in events if event["type"] == "tool_end"]
+    assert [event["status"] for event in ends] == ["error", "error", "pending_confirmation"]
+    assert ends[0]["error"]["code"] == "unknown_tool"
+    assert ends[0]["result_preview"] is None
+    assert ends[1]["error"]["code"] == "not_found"
+    assert ends[2]["error"] is None
+    assert "已创建待确认操作" in ends[2]["result_preview"]
+    assert "via stream" in ends[2]["arguments_preview"]
+
+    done = events[-1]["result"]
+    assert len(done["pending_actions"]) == 1
+    assert done["pending_actions"][0]["status"] == "pending"
+    assert env.record("todo.tasks", "task-9") is None
+    meta = done["assistant_message"]["meta"]
+    assert meta["pending_action_ids"] == [done["pending_actions"][0]["id"]]
+    assert [step["status"] for step in meta["tool_steps"]] == [
+        "error",
+        "error",
+        "pending_confirmation",
+    ]
+    assert meta["tool_steps"][1]["error"]["message"]
+
+
+def test_chat_stream_upstream_error_emits_error_event(env, monkeypatch):
+    _save_settings(env)
+    _patch_model(
+        monkeypatch,
+        DomainError(
+            "ai_upstream_error",
+            "模型接口请求失败",
+            status=502,
+            details={"reason": "timeout"},
+        ),
+    )
+    status, _content_type, events = _stream_events(env, message="会失败的请求")
+    assert status == 200
+    assert [event["type"] for event in events] == ["started", "model_start", "error"]
+    error = events[-1]["error"]
+    assert error["code"] == "ai_upstream_error"
+    assert error["message"] == "模型接口请求失败"
+    assert error["status"] == 502
+    assert error["details"] == {"reason": "timeout"}
+    conversation_id = events[0]["conversation_id"]
+    detail = env.client.get(
+        f"/api/admin/ai/conversations/{conversation_id}", headers=env.admin_client()
+    )
+    assert detail.status_code == 200
+    assert [item["role"] for item in detail.json()["messages"]] == ["user"]
 
 
 def test_chat_platform_knowledge_search_tool(env, monkeypatch):

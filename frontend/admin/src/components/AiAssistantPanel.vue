@@ -23,7 +23,7 @@
       <aside class="panel ai-sidebar">
         <div class="ai-sidebar-head">
           <span class="sidebar-title">历史对话</span>
-          <el-button type="primary" size="small" @click="startNewConversation">
+          <el-button type="primary" size="small" :disabled="sending" @click="startNewConversation">
             <el-icon><Plus /></el-icon>
             <span>新建对话</span>
           </el-button>
@@ -39,6 +39,7 @@
             type="button"
             class="conversation-item"
             :class="{ active: conversation.id === selectedConversationId }"
+            :disabled="sending"
             @click="selectConversation(conversation.id)"
           >
             <span class="conversation-title">{{ conversation.title }}</span>
@@ -85,7 +86,7 @@
             <el-icon :size="36"><ChatDotRound /></el-icon>
             <h2>我可以帮你使用和操作 DataRoost 平台</h2>
             <p>
-              支持平台知识问答（功能、配置、部署、接入、排障与安全规则），也可查询概览与只读设置，管理集合、记录、版本历史、托管应用元数据、客户端 Token 和备份；写入类操作会先生成待确认项，确认后才会执行。
+              支持平台知识问答（功能、配置、部署、接入、排障与安全规则），也可查询概览与只读设置，管理集合、记录、版本历史、托管应用元数据、客户端 Token 和备份；执行时会实时展示模型分析与工具调用过程，写入类操作会先生成待确认项，确认后才会执行。
             </p>
             <div class="prompt-chips">
               <button
@@ -122,6 +123,11 @@
                 <span v-if="message.role === 'assistant' && message.model" class="muted">{{ message.model }}</span>
                 <span class="muted">{{ formatDateTime(message.created_at) }}</span>
               </div>
+              <AiProcessTrace
+                v-if="message.role === 'assistant' && storedSteps(message).length > 0"
+                :steps="storedSteps(message)"
+                :duration-ms="message.meta?.duration_ms ?? null"
+              />
               <AiMarkdown
                 v-if="message.role === 'assistant'"
                 class="message-bubble markdown"
@@ -142,6 +148,32 @@
                     <CopyDocument v-else />
                   </el-icon>
                 </button>
+              </div>
+            </div>
+          </template>
+
+          <template v-if="liveTurn">
+            <div class="message-row user live">
+              <div class="message-meta">
+                <span class="message-role">你</span>
+                <span class="muted">{{ formatDateTime(liveTurn.userMessage.created_at) }}</span>
+              </div>
+              <div class="message-bubble plain">{{ liveTurn.userMessage.content }}</div>
+            </div>
+            <div class="message-row assistant live">
+              <div class="message-meta">
+                <span class="message-role">AI 助手</span>
+                <span v-if="liveTurn.model" class="muted">{{ liveTurn.model }}</span>
+                <span class="muted">处理中</span>
+              </div>
+              <AiProcessTrace
+                :steps="liveTurn.steps"
+                :started-at-ms="liveTurn.startedAtMs"
+                live
+                default-open
+              />
+              <div class="live-hint">
+                AI 正在处理请求，模型分析与工具调用会实时更新；单次模型请求最长 120 秒，请耐心等待。
               </div>
             </div>
           </template>
@@ -253,17 +285,20 @@ import {
   getAiSettings,
   listAiConversations,
   listAiPrompts,
-  sendAiChat,
+  sendAiChatStream,
 } from '@/api/ai'
 import { errorMessage } from '@/api/http'
 import type {
   AiActionStatus,
+  AiChatStreamEvent,
   AiConversation,
   AiMessage,
   AiPendingAction,
+  AiProcessStep,
   AiSettings,
 } from '@/api/types'
 import AiMarkdown from '@/components/AiMarkdown.vue'
+import AiProcessTrace from '@/components/AiProcessTrace.vue'
 import OneTimeTokenDialog from '@/components/OneTimeTokenDialog.vue'
 import { copyText } from '@/utils/clipboard'
 import { formatDateTime } from '@/utils/format'
@@ -372,6 +407,12 @@ const currentConversation = computed<AiConversation | null>(
     null,
 )
 
+function storedSteps(message: AiMessage): AiProcessStep[] {
+  const steps = message.meta?.tool_steps
+  if (!Array.isArray(steps)) return []
+  return steps.map((step) => ({ ...step, kind: 'tool' as const }))
+}
+
 const selectedModel = ref('')
 watch(
   settings,
@@ -398,11 +439,13 @@ function usePrompt(prompt: string): void {
 }
 
 function selectConversation(id: string): void {
+  if (sending.value) return
   selectedConversationId.value = id
   chatError.value = ''
 }
 
 function startNewConversation(): void {
+  if (sending.value) return
   selectedConversationId.value = null
   selectionInitialized.value = true
   chatError.value = ''
@@ -410,10 +453,95 @@ function startNewConversation(): void {
   void scrollToBottom()
 }
 
+interface LiveTurn {
+  conversationId: string | null
+  model: string
+  userMessage: AiMessage
+  steps: AiProcessStep[]
+  startedAtMs: number
+}
+
 const draft = ref('')
 const sending = ref(false)
 const chatError = ref('')
 const copiedMessageId = ref<string | null>(null)
+const liveTurn = ref<LiveTurn | null>(null)
+watch(
+  liveTurn,
+  () => {
+    void scrollToBottom()
+  },
+  { deep: true },
+)
+
+function applyLiveEvent(event: AiChatStreamEvent): void {
+  const live = liveTurn.value
+  if (!live) return
+  if (event.type === 'started') {
+    live.conversationId = event.conversation_id
+    live.model = event.model
+    live.userMessage = event.user_message
+    return
+  }
+  if (event.type === 'model_start') {
+    const id = `model-${event.round}`
+    const existing = live.steps.find((step) => step.id === id)
+    if (existing) {
+      existing.status = 'running'
+      existing.duration_ms = null
+      existing.started_at_ms = Date.now()
+    } else {
+      live.steps.push({
+        id,
+        kind: 'model',
+        round: event.round,
+        summary: `模型分析（第 ${event.round} 轮）`,
+        status: 'running',
+        started_at_ms: Date.now(),
+      })
+    }
+    return
+  }
+  if (event.type === 'model_end') {
+    const step = live.steps.find((item) => item.id === `model-${event.round}`)
+    if (step) {
+      step.status = 'success'
+      step.duration_ms = event.duration_ms
+    }
+    return
+  }
+  if (event.type === 'tool_start') {
+    live.steps.push({
+      id: event.id,
+      kind: 'tool',
+      round: event.round,
+      tool_name: event.tool_name,
+      summary: event.summary,
+      arguments_preview: event.arguments_preview ?? null,
+      status: 'running',
+      started_at_ms: Date.now(),
+    })
+    return
+  }
+  if (event.type === 'tool_end') {
+    const index = live.steps.findIndex((item) => item.id === event.id)
+    const step: AiProcessStep = {
+      id: event.id,
+      kind: 'tool',
+      round: event.round,
+      tool_name: event.tool_name,
+      summary: event.summary,
+      arguments_preview: event.arguments_preview ?? null,
+      status: event.status,
+      duration_ms: event.duration_ms,
+      result_preview: event.result_preview ?? null,
+      error: event.error ?? null,
+      started_at_ms: index >= 0 ? live.steps[index].started_at_ms : undefined,
+    }
+    if (index >= 0) live.steps.splice(index, 1, step)
+    else live.steps.push(step)
+  }
+}
 
 async function handleCopyMessage(message: AiMessage): Promise<void> {
   const ok = await copyText(message.content)
@@ -446,12 +574,30 @@ async function handleSend(): Promise<void> {
   chatError.value = ''
   const previousDraft = draft.value
   draft.value = ''
+  liveTurn.value = {
+    conversationId: selectedConversationId.value,
+    model: selectedModel.value,
+    userMessage: {
+      id: `local_${Date.now()}`,
+      conversation_id: selectedConversationId.value ?? '',
+      role: 'user',
+      content: text,
+      model: selectedModel.value || null,
+      created_at: new Date().toISOString(),
+    },
+    steps: [],
+    startedAtMs: Date.now(),
+  }
   try {
-    const result = await sendAiChat({
-      conversation_id: selectedConversationId.value,
-      message: text,
-      model: selectedModel.value || undefined,
-    })
+    const result = await sendAiChatStream(
+      {
+        conversation_id: selectedConversationId.value,
+        message: text,
+        model: selectedModel.value || undefined,
+      },
+      { onEvent: applyLiveEvent },
+    )
+    liveTurn.value = null
     selectedConversationId.value = result.conversation.id
     selectionInitialized.value = true
     selectedModel.value = result.model
@@ -463,20 +609,29 @@ async function handleSend(): Promise<void> {
     ])
     await scrollToBottom()
   } catch (error) {
+    const failedConversationId =
+      liveTurn.value?.conversationId ?? selectedConversationId.value
+    liveTurn.value = null
     chatError.value = errorMessage(error)
     draft.value = previousDraft
-    if (selectedConversationId.value) {
+    if (failedConversationId) {
+      if (selectedConversationId.value !== failedConversationId) {
+        selectedConversationId.value = failedConversationId
+        selectionInitialized.value = true
+      }
       await queryClient.invalidateQueries({
-        queryKey: ['aiConversation', selectedConversationId.value],
+        queryKey: ['aiConversation', failedConversationId],
       })
     }
     await queryClient.invalidateQueries({ queryKey: ['aiConversations'] })
+    await scrollToBottom()
   } finally {
     sending.value = false
   }
 }
 
 async function handleDeleteConversation(conversation: AiConversation): Promise<void> {
+  if (sending.value) return
   try {
     await ElMessageBox.confirm(
       `删除对话「${conversation.title}」？对话消息与待确认操作会一并删除。`,
@@ -709,6 +864,11 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
   background: var(--dr-surface-2);
 }
 
+.conversation-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
 .conversation-item.active {
   border-color: var(--dr-primary);
   background: var(--dr-primary-soft);
@@ -939,6 +1099,17 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
   align-items: center;
   gap: 4px;
   margin-top: 1px;
+}
+
+.message-row.assistant.live {
+  max-width: 100%;
+  width: 100%;
+}
+
+.live-hint {
+  color: var(--dr-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 .copy-button {

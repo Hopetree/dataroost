@@ -11,7 +11,7 @@
 - **零安装运行**：仅使用 Python 3.12 标准库 + `starlette` + `uvicorn`，无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
 - **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
 - **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码（顶部管理员菜单）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用创建（上传单页面 HTML / 合规 ZIP）与 `app.json` 元数据在线编辑。
-- **AI 助手**：管理台可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；AI 通过工具调用读取和操作集合、记录、托管应用元数据、客户端 Token、备份等平台资源，并可通过平台文档检索回答配置、机制、部署、排障、接入与安全规则等平台使用问题（带文档来源引用，不依赖外部向量库或数据库迁移）；写入类操作先生成待确认项，管理员确认后才执行（记录写入遵循 `base_rev` 乐观锁）；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
+- **AI 助手**：管理台可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；AI 通过工具调用读取和操作集合、记录、托管应用元数据、客户端 Token、备份等平台资源，并可通过平台文档检索回答配置、机制、部署、排障、接入与安全规则等平台使用问题（带文档来源引用，不依赖外部向量库或数据库迁移）；对话过程实时展示模型分析与工具调用（成功/失败/待确认、耗时、截断参数与结果预览），完成后随消息保存可回看；写入类操作先生成待确认项，管理员确认后才执行（记录写入遵循 `base_rev` 乐观锁）；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
 - **单机部署模板**：提供 systemd 系统服务单元（专用系统用户、`StateDirectory`、`ProtectSystem` 加固）与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
@@ -229,7 +229,7 @@ description = "本地数据中枢"         # 管理台显示的平台描述（�
 - **记录详情**：CodeMirror 6 JSON 编辑与本地校验；稳定 `mutation_id` 防重复提交；409 时显示「已变更」并提供加载最新、并排 diff、基于最新版本重新保存；删除二次确认；墓碑可显式恢复为存活记录。
 - **版本历史与对比**：分页加载历史版本、勾选两个版本并排 diff、查看单版本 JSON、从历史版本恢复（生成新 rev，不改写历史）。
 - **客户端**：创建（一次性显示明文 Token + 复制）、按集合白名单授权、设置有效期（永不过期 / 1·7·30·90 天 / 自定义时间，可在列表中修改）、到期自动失效、轮换（旧 Token 立即失效）、吊销、删除已吊销客户端。
-- **AI 管理 / AI 助手**：左侧「AI 管理」页面用于模型配置（单渠道、多模型、默认模型、API Key 脱敏）、会话管理（标题/模型/日期范围/快捷日期/待确认过滤、分页、批量删除）与常用提示词管理（标题/内容/启用状态，启用后显示在对话页提示词区域）；任意页面可通过顶栏「AI 助手」打开右侧对话抽屉，支持安全 Markdown 渲染、一键复制、工具调用（含常用提示词增删改查，写入类操作待确认）、记录写入乐观锁与一次性 Token 展示；能力边界见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
+- **AI 管理 / AI 助手**：左侧「AI 管理」页面用于模型配置（单渠道、多模型、默认模型、API Key 脱敏）、会话管理（标题/模型/日期范围/快捷日期/待确认过滤、分页、批量删除）与常用提示词管理（标题/内容/启用状态，启用后显示在对话页提示词区域）；任意页面可通过顶栏「AI 助手」打开右侧对话抽屉，支持安全 Markdown 渲染、一键复制、流式执行过程展示（模型分析轮次、工具调用状态/耗时/参数与结果详情，随消息保存可回看）、工具调用（含常用提示词增删改查，写入类操作待确认）、记录写入乐观锁与一次性 Token 展示；能力边界见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **备份**：列表、立即备份、下载；恢复需停服后通过 CLI 执行。
 - **设置（只读）**：生效的平台标识（名称/描述）、网络/目录/限制/保留期/会话配置。
 
@@ -421,7 +421,7 @@ SDK 集成测试会启动真实后端（`python3.12 -B -m dataroost serve`）并
 - [docs/integration-html.md](docs/integration-html.md) — 单 HTML 应用对接指南（`/apps/` 托管、CORS、SDK、本地优先同步、初始化策略）
 - [docs/runbook.md](docs/runbook.md) — 安装、启动、环境验收、备份恢复、局域网/TLS、排障
 - [docs/deployment.md](docs/deployment.md) — systemd 系统服务与 Docker Compose 部署、初始化、升级与运维
-- [docs/ai-capabilities.md](docs/ai-capabilities.md) — AI 助手模型配置、工具调用与按资源划分的读写能力清单
+- [docs/ai-capabilities.md](docs/ai-capabilities.md) — AI 助手模型配置、工具调用、过程展示与按资源划分的读写能力清单
 - [docs/development.md](docs/development.md) — 开发环境、测试、构建、发布流程
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 - [SECURITY.md](SECURITY.md) — 安全模型与漏洞报告方式

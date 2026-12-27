@@ -14,9 +14,11 @@ import re
 import secrets
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -1731,9 +1733,65 @@ def _normalize_assistant_tool_calls(
     return normalized, parsed
 
 
-def run_chat_turn(
+def _truncate_preview(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}…（已截断）"
+
+
+def _preview_json(value: Any, limit: int = 900) -> str:
+    try:
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    except (TypeError, ValueError):
+        text = str(value)
+    return _truncate_preview(text, limit)
+
+
+def _describe_tool_call(tool_name: str, args: dict[str, Any]) -> str:
+    if tool_name in CONFIRM_REQUIRED_TOOLS:
+        return _summarize_action(tool_name, args)
+    if tool_name == "get_overview":
+        return "读取平台概览"
+    if tool_name == "get_settings":
+        return "读取平台当前生效配置"
+    if tool_name == "search_platform_docs":
+        query = args.get("query")
+        text = str(query).strip() if isinstance(query, str) else ""
+        if len(text) > 60:
+            text = f"{text[:60]}…"
+        return f"检索平台文档：{text}" if text else "检索平台文档"
+    if tool_name == "list_collections":
+        return "列出全部集合"
+    if tool_name == "get_collection":
+        return f"读取集合 {args.get('name', '')} 的详情"
+    if tool_name == "list_records":
+        return f"列出集合 {args.get('collection', '')} 的记录"
+    if tool_name == "get_record":
+        return f"读取记录 {args.get('collection', '')}/{args.get('id', '')}"
+    if tool_name == "list_record_versions":
+        return f"读取记录 {args.get('collection', '')}/{args.get('id', '')} 的版本历史"
+    if tool_name == "get_record_version":
+        return (
+            f"读取记录 {args.get('collection', '')}/{args.get('id', '')} "
+            f"的版本 rev {args.get('rev', '')}"
+        )
+    if tool_name == "list_hosted_apps":
+        return "列出托管应用"
+    if tool_name == "get_hosted_app":
+        return f"读取托管应用 {args.get('name', '')}"
+    if tool_name == "list_clients":
+        return "列出客户端"
+    if tool_name == "list_backups":
+        return "列出备份"
+    if tool_name == "list_prompts":
+        return "列出常用提示词"
+    if tool_name == "get_prompt":
+        return f"读取常用提示词 {args.get('id', '')}"
+    return f"调用工具 {tool_name}"
+
+
+def validate_chat_request(
     db: Database,
-    config: AppConfig,
     *,
     message: Any,
     conversation_id: Any = None,
@@ -1750,9 +1808,6 @@ def run_chat_turn(
     selected_model = model.strip() if isinstance(model, str) and model.strip() else settings["default_model"]
     if selected_model not in settings["models"]:
         raise bad_request("model 未在已配置的模型列表中", field="model")
-
-    now = now_iso()
-    user_message_id = "msg_" + secrets.token_hex(8)
     if conversation_id is not None:
         if not isinstance(conversation_id, str) or not conversation_id:
             raise bad_request("conversation_id 必须是字符串或 null", field="conversation_id")
@@ -1762,6 +1817,35 @@ def run_chat_turn(
             ).fetchone()
         if existing is None:
             raise not_found("对话不存在", details={"conversation_id": conversation_id})
+    return {
+        "settings": settings,
+        "message": message_text,
+        "model": selected_model,
+    }
+
+
+def run_chat_turn(
+    db: Database,
+    config: AppConfig,
+    *,
+    message: Any,
+    conversation_id: Any = None,
+    model: Any = None,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    validated = validate_chat_request(
+        db,
+        message=message,
+        conversation_id=conversation_id,
+        model=model,
+    )
+    settings = validated["settings"]
+    message_text = validated["message"]
+    selected_model = validated["model"]
+
+    now = now_iso()
+    user_message_id = "msg_" + secrets.token_hex(8)
+    if conversation_id is not None:
         history = _load_history(db, conversation_id)
         with db.write() as conn:
             conn.execute(
@@ -1789,18 +1873,67 @@ def run_chat_turn(
                 (user_message_id, conversation_id, message_text, selected_model, now),
             )
 
+    def emit(event: dict[str, Any]) -> None:
+        if on_event is None:
+            return
+        try:
+            on_event(event)
+        except Exception:
+            # Progress delivery must never break the chat turn itself.
+            pass
+
+    user_message = {
+        "id": user_message_id,
+        "conversation_id": conversation_id,
+        "role": "user",
+        "content": message_text,
+        "model": selected_model,
+        "created_at": now,
+    }
+    emit(
+        {
+            "type": "started",
+            "conversation_id": conversation_id,
+            "model": selected_model,
+            "user_message": user_message,
+        }
+    )
+
     model_messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         *[{"role": item["role"], "content": item["content"]} for item in history],
         {"role": "user", "content": message_text},
     ]
     pending_created: list[dict[str, Any]] = []
+    trace_steps: list[dict[str, Any]] = []
     assistant_content = ""
-    for _round in range(MAX_TOOL_ROUNDS):
+    turn_started = time.monotonic()
+    for round_index in range(MAX_TOOL_ROUNDS):
+        round_no = round_index + 1
+        emit(
+            {
+                "type": "model_start",
+                "round": round_no,
+                "model": selected_model,
+                "ts": now_iso(),
+            }
+        )
+        model_started = time.monotonic()
         response_message = _request_chat_completion(settings, selected_model, model_messages, TOOLS)
+        model_duration_ms = max(int((time.monotonic() - model_started) * 1000), 0)
         content = _message_content_to_text(response_message.get("content"))
         raw_tool_calls = response_message.get("tool_calls")
         normalized_calls, parsed_calls = _normalize_assistant_tool_calls(raw_tool_calls)
+        emit(
+            {
+                "type": "model_end",
+                "round": round_no,
+                "model": selected_model,
+                "duration_ms": model_duration_ms,
+                "tool_call_count": len(parsed_calls),
+                "ts": now_iso(),
+            }
+        )
         if not parsed_calls:
             assistant_content = content.strip() or "（模型未返回内容）"
             break
@@ -1811,15 +1944,73 @@ def run_chat_turn(
                 "tool_calls": normalized_calls,
             }
         )
-        for call in parsed_calls:
+        for call_index, call in enumerate(parsed_calls):
+            tool_name = call["name"]
+            raw_arguments = call["arguments"]
+            trace_id = f"r{round_no}-{call_index}-{call['id']}"
+            parsed_args, parse_error = _parse_tool_arguments(raw_arguments)
+            display_args = parsed_args if parse_error is None and isinstance(parsed_args, dict) else {}
+            summary = (
+                _describe_tool_call(tool_name, display_args)
+                if parse_error is None
+                else f"调用工具 {tool_name}（参数解析失败）"
+            )
+            arguments_preview = _preview_json(
+                parsed_args if parse_error is None and parsed_args is not None else raw_arguments,
+                1200,
+            )
+            emit(
+                {
+                    "type": "tool_start",
+                    "round": round_no,
+                    "id": trace_id,
+                    "tool_name": tool_name,
+                    "summary": summary,
+                    "arguments_preview": arguments_preview,
+                    "ts": now_iso(),
+                }
+            )
+            tool_started = time.monotonic()
             tool_result = _handle_tool_call(
                 db,
                 config,
                 conversation_id,
-                call["name"],
-                call["arguments"],
+                tool_name,
+                raw_arguments,
                 pending_created,
             )
+            duration_ms = max(int((time.monotonic() - tool_started) * 1000), 0)
+            if tool_result.get("ok") is False:
+                status = "error"
+                raw_error = tool_result.get("error")
+                error = raw_error if isinstance(raw_error, dict) else {
+                    "code": "error",
+                    "message": "工具执行失败",
+                }
+                result_preview = None
+            elif tool_result.get("status") == "pending_confirmation":
+                status = "pending_confirmation"
+                error = None
+                result_preview = _truncate_preview(
+                    f"已创建待确认操作：{tool_result.get('summary', '')}", 900
+                )
+            else:
+                status = "success"
+                error = None
+                result_preview = _preview_json(tool_result.get("result"), 900)
+            step = {
+                "id": trace_id,
+                "round": round_no,
+                "tool_name": tool_name,
+                "summary": summary,
+                "arguments_preview": arguments_preview,
+                "status": status,
+                "duration_ms": duration_ms,
+                "result_preview": result_preview,
+                "error": error,
+            }
+            trace_steps.append(step)
+            emit({"type": "tool_end", "ts": now_iso(), **step})
             model_messages.append(
                 {
                     "role": "tool",
@@ -1831,7 +2022,13 @@ def run_chat_turn(
         assistant_content = "已达到工具调用上限，请缩小问题范围或分步操作后重试。"
 
     assistant_message_id = "msg_" + secrets.token_hex(8)
-    meta = {"pending_action_ids": [item["id"] for item in pending_created]} if pending_created else None
+    meta: dict[str, Any] = {}
+    if pending_created:
+        meta["pending_action_ids"] = [item["id"] for item in pending_created]
+    if trace_steps:
+        meta["tool_steps"] = trace_steps
+        meta["duration_ms"] = max(int((time.monotonic() - turn_started) * 1000), 0)
+    meta_json = json.dumps(meta, ensure_ascii=False, separators=(",", ":")) if meta else None
     with db.write() as conn:
         conn.execute(
             "INSERT INTO ai_messages(id, conversation_id, role, content, model, meta_json, created_at) "
@@ -1841,7 +2038,7 @@ def run_chat_turn(
                 conversation_id,
                 assistant_content,
                 selected_model,
-                json.dumps(meta, ensure_ascii=False, separators=(",", ":")) if meta else None,
+                meta_json,
                 now_iso(),
             ),
         )
@@ -1854,24 +2051,20 @@ def run_chat_turn(
             (conversation_id,),
         ).fetchone()
         assert conv_row is not None
+    assistant_message = {
+        "id": assistant_message_id,
+        "conversation_id": conversation_id,
+        "role": "assistant",
+        "content": assistant_content,
+        "model": selected_model,
+        "created_at": now,
+    }
+    if meta:
+        assistant_message["meta"] = meta
     return {
         "conversation": _conversation_from_row(conv_row),
         "model": selected_model,
-        "user_message": {
-            "id": user_message_id,
-            "conversation_id": conversation_id,
-            "role": "user",
-            "content": message_text,
-            "model": selected_model,
-            "created_at": now,
-        },
-        "assistant_message": {
-            "id": assistant_message_id,
-            "conversation_id": conversation_id,
-            "role": "assistant",
-            "content": assistant_content,
-            "model": selected_model,
-            "created_at": now,
-        },
+        "user_message": user_message,
+        "assistant_message": assistant_message,
         "pending_actions": pending_created,
     }

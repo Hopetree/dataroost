@@ -291,6 +291,7 @@ python3.12 -B -m dataroost serve
 | Docker 构建拉取基础镜像或 pip 失败 | 检查宿主机到镜像仓库/PyPI 的网络；可用 `PIP_INDEX_URL=<可用 PyPI 镜像> docker compose build`，或配置 Docker registry mirror 后重试 |
 | AI 助手提示 `ai_not_configured` | 在管理台「AI 助手 → 模型配置」填写 OpenAI 兼容 `API Base URL`、模型列表和默认模型；保存后重试对话 |
 | AI 助手返回 `502 ai_upstream_error` | 检查模型服务地址/端口、模型名是否正确，以及上游是否支持 OpenAI Chat Completions 的 `tools`/`tool_calls`；HTTPS 上游不校验证书。详细错误消息会显示上游状态与返回信息 |
+| AI 助手长时间显示「处理中 / 分析中」 | 管理台会通过流式过程卡片实时显示模型分析轮次与工具调用状态、耗时，并约每 10 秒接收服务端心跳；单次上游模型请求超时为 120 秒（多轮工具调用可能依次超过该时长），超时或错误会显示失败提示并保留用户消息。请检查模型服务响应速度、网络连通性，以及日志中对应请求的错误 |
 | AI 写入操作未生效 | 写入类工具只生成待确认操作，需在对话中点击「确认执行」；若 `base_rev` 已变化会返回 `409 rev_mismatch` 并标记操作失败，重新让 AI 读取最新记录后再操作 |
 
 ## 11. 安全提示

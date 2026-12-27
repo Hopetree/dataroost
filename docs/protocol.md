@@ -446,10 +446,11 @@ meta = { editSeq }
 | `GET` | `/api/admin/ai/settings` | 返回脱敏模型配置：`{settings:{configured, base_url, api_key_configured, api_key_masked, models, default_model, updated_at}}`；不返回 API Key 明文 |
 | `PUT` | `/api/admin/ai/settings` | `{base_url, models, default_model, api_key?}`；`base_url` 仅支持 `http/https`；`models` 非空、去重、最多 100 个；`default_model` 必须在 `models` 中；`api_key` 省略保持原值，空字符串清除；返回更新后的脱敏配置 |
 | `GET` | `/api/admin/ai/conversations` | 对话列表与分页：查询参数 `page`(默认 1)、`page_size`(默认 20，1–100)、`q`(标题关键词，最长 200)、`model`(精确匹配)、`date_field=created\|updated`(默认 updated)、`date_from`/`date_to`(日期 `YYYY-MM-DD` 或 ISO-8601，含边界；`date_from` 不能晚于 `date_to`)、`pending=true\|false`（仅看/排除有待确认操作的会话）；返回 `{conversations:[{id,title,model,created_at,updated_at,message_count,pending_count}], total, page, page_size, pages, models:[...]}`，按最近更新倒序 |
-| `GET` | `/api/admin/ai/conversations/{id}` | `{conversation, messages:[{id,role,content,model,created_at,meta?}], pending_actions:[{id,tool_name,arguments,summary,status,result,error,created_at,resolved_at}]}` |
+| `GET` | `/api/admin/ai/conversations/{id}` | `{conversation, messages:[{id,role,content,model,created_at,meta?}], pending_actions:[{id,tool_name,arguments,summary,status,result,error,created_at,resolved_at}]}`；助手消息 `meta` 可包含 `pending_action_ids`、`tool_steps`（工具调用摘要/状态/耗时/截断参数与结果预览/错误）与 `duration_ms` |
 | `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话并级联删除消息与待确认操作，返回 `{ok:true, conversation_id}` |
 | `POST` | `/api/admin/ai/conversations/batch-delete` | 批量删除会话（需 CSRF）：`{ids:[...]}`（非空数组，最多 200 个，自动去重）；返回 `{ok:true, deleted}`；级联删除消息与待确认操作 |
 | `POST` | `/api/admin/ai/chat` | `{message, conversation_id?, model?}`；`message` 非空且 ≤32000 字符；`model` 省略使用默认模型，否则必须在已配置 `models` 中；返回 `{conversation, model, user_message, assistant_message, pending_actions}`；上游错误返回 `502 ai_upstream_error`（用户消息保留在对话中） |
+| `POST` | `/api/admin/ai/chat/stream` | 与 `/chat` 相同请求体与校验（需 CSRF）；返回 `application/x-ndjson; charset=utf-8` 流，每行一个 JSON 事件：`started`、`model_start`、`model_end`、`tool_start`、`tool_end`、`heartbeat`（约每 10 秒）、`done`（`result` 与 `/chat` 返回一致）、`error`；配置/模型/对话校验错误在开流前按普通 4xx JSON 返回；流内上游错误以 `error` 事件结束（事件 `error` 含 `code/message/details/status`，用户消息保留在对话中） |
 | `POST` | `/api/admin/ai/actions/{id}/confirm` | 确认并执行待确认操作，返回 `{action, result}`；`create_client`/`rotate_client` 额外返回一次性 `token`（不写入对话或操作结果）；失败时操作标记为 `failed` 并返回对应领域错误（如 `409 rev_mismatch`） |
 | `POST` | `/api/admin/ai/actions/{id}/cancel` | 取消待确认操作，返回 `{action}`；已处理的操作返回 `409 ai_action_not_pending` |
 | `GET` | `/api/admin/ai/prompts` | 常用提示词列表：可选 `enabled=true\|false` 过滤；返回 `{prompts:[{id,title,content,enabled,created_at,updated_at}]}`（按创建时间升序）；非法 `enabled` → 400 |
@@ -460,6 +461,7 @@ meta = { editSeq }
 - 模型请求发往 `<base_url>/chat/completions`（也兼容直接填完整 `/chat/completions` 地址），请求体包含 `model`、`messages`、`tools`、`tool_choice:"auto"`、`stream:false`；HTTPS 不校验上游证书。
 - 只读工具直接执行并返回给模型；写入类工具只创建 `pending` 待确认操作，管理员确认后才通过领域写入函数执行，记录 `updated_by`/`change_log.actor` 为 `ai`。
 - 平台知识问答：只读工具 `search_platform_docs` 在内存中检索随程序发布的平台文档（中文二元组 + ASCII 分词的 BM25），返回匹配章节片段、来源与章节路径；不读写数据库、不访问任意文件路径、不需要数据库迁移或额外依赖。
+- 执行过程追踪：管理台默认使用 `/api/admin/ai/chat/stream`；服务端在独立工作线程执行对话编排并通过 NDJSON 实时推送模型轮次与工具调用事件（`tool_end` 含 `success` / `error` / `pending_confirmation` 状态、耗时、截断参数/结果预览与错误）；助手消息完成后将 `tool_steps` 与 `duration_ms` 写入现有 `ai_messages.meta_json`，不新增表结构或迁移；完整工具原始结果不持久化，一次性 Token 不写入事件或过程记录。
 - 对话和待确认操作存储在 schema v3 的 `ai_settings`、`ai_conversations`、`ai_messages`、`ai_pending_actions` 表中；常用提示词存储在 schema v4 的 `ai_prompts` 表中；删除对话会级联清理。
 
 ## 8. 静态托管与安全

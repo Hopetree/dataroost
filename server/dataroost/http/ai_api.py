@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import threading
+import time
 from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
 from ..domain.ai import (
@@ -22,13 +26,22 @@ from ..domain.ai import (
     run_chat_turn,
     save_ai_settings,
     update_ai_prompt,
+    validate_chat_request,
 )
-from ..domain.errors import bad_request
+from ..domain.errors import DomainError, bad_request
+from ..domain.timeutil import now_iso
 from .common import json_response, parse_int_query, read_json_body, require_admin
+
+STREAM_HEARTBEAT_SECONDS = 10.0
 
 
 def _ctx(request: Request) -> Any:
     return request.app.state.ctx
+
+
+def _ndjson_event(payload: dict[str, Any]) -> bytes:
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return (text + "\n").encode("utf-8")
 
 
 async def ai_get_settings(request: Request) -> JSONResponse:
@@ -198,9 +211,7 @@ async def ai_delete_prompt(request: Request) -> JSONResponse:
     return json_response({"ok": True, "prompt_id": prompt_id})
 
 
-async def ai_chat(request: Request) -> JSONResponse:
-    ctx = _ctx(request)
-    await require_admin(request, csrf=True)
+async def _read_chat_body(request: Request, ctx: Any) -> tuple[Any, Any, Any]:
     body = await read_json_body(
         request,
         max_bytes=ctx.config.limits.max_request_bytes,
@@ -210,15 +221,130 @@ async def ai_chat(request: Request) -> JSONResponse:
         raise bad_request("请求体必须是 JSON 对象")
     if "message" not in body:
         raise bad_request("缺少 message 字段", field="message")
+    return body.get("message"), body.get("conversation_id"), body.get("model")
+
+
+async def ai_chat(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    message, conversation_id, model = await _read_chat_body(request, ctx)
     result = await run_in_threadpool(
         run_chat_turn,
         ctx.db,
         ctx.config,
-        message=body.get("message"),
-        conversation_id=body.get("conversation_id"),
-        model=body.get("model"),
+        message=message,
+        conversation_id=conversation_id,
+        model=model,
     )
     return json_response(result)
+
+
+async def ai_chat_stream(request: Request) -> StreamingResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    message, conversation_id, model = await _read_chat_body(request, ctx)
+    # Validate before opening the stream so configuration/model/conversation
+    # errors keep their regular HTTP 4xx JSON responses.
+    await run_in_threadpool(
+        validate_chat_request,
+        ctx.db,
+        message=message,
+        conversation_id=conversation_id,
+        model=model,
+    )
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+    stream_closed = threading.Event()
+
+    def enqueue(event: dict[str, Any] | None) -> None:
+        if stream_closed.is_set():
+            return
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, event)
+        except RuntimeError:
+            # Event loop already stopped during shutdown; the persisted turn is
+            # still completed by the worker thread.
+            pass
+
+    def worker() -> None:
+        try:
+            result = run_chat_turn(
+                ctx.db,
+                ctx.config,
+                message=message,
+                conversation_id=conversation_id,
+                model=model,
+                on_event=enqueue,
+            )
+        except DomainError as exc:
+            enqueue(
+                {
+                    "type": "error",
+                    "error": {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "details": exc.details,
+                        "status": exc.status,
+                    },
+                }
+            )
+        except Exception:
+            ctx.logger.exception("AI chat stream failed")
+            enqueue(
+                {
+                    "type": "error",
+                    "error": {
+                        "code": "internal_error",
+                        "message": "服务器内部错误",
+                        "details": {},
+                        "status": 500,
+                    },
+                }
+            )
+        else:
+            enqueue({"type": "done", "result": result})
+        finally:
+            enqueue(None)
+
+    worker_thread = threading.Thread(target=worker, name="dataroost-ai-chat", daemon=True)
+    worker_thread.start()
+
+    async def generate():
+        started = time.monotonic()
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(
+                        queue.get(), timeout=STREAM_HEARTBEAT_SECONDS
+                    )
+                except TimeoutError:
+                    yield _ndjson_event(
+                        {
+                            "type": "heartbeat",
+                            "ts": now_iso(),
+                            "elapsed_ms": max(
+                                int((time.monotonic() - started) * 1000), 0
+                            ),
+                        }
+                    )
+                    continue
+                if event is None:
+                    break
+                yield _ndjson_event(event)
+                if event.get("type") in ("done", "error"):
+                    break
+        finally:
+            stream_closed.set()
+
+    return StreamingResponse(
+        generate(),
+        media_type="application/x-ndjson; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 async def ai_confirm_action(request: Request) -> JSONResponse:
@@ -272,6 +398,7 @@ def ai_routes() -> list[Route]:
         Route("/api/admin/ai/prompts/{prompt_id}", ai_update_prompt, methods=["PATCH"]),
         Route("/api/admin/ai/prompts/{prompt_id}", ai_delete_prompt, methods=["DELETE"]),
         Route("/api/admin/ai/chat", ai_chat, methods=["POST"]),
+        Route("/api/admin/ai/chat/stream", ai_chat_stream, methods=["POST"]),
         Route(
             "/api/admin/ai/actions/{action_id}/confirm",
             ai_confirm_action,

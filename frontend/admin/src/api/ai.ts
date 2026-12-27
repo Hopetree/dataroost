@@ -1,7 +1,8 @@
-import { apiFetch } from './http'
+import { ApiError, apiFetch, apiFetchStreaming } from './http'
 import type {
   AiActionResponse,
   AiChatResponse,
+  AiChatStreamEvent,
   AiConversationDetail,
   AiConversationListParams,
   AiConversationListResponse,
@@ -117,6 +118,81 @@ export function sendAiChat(input: {
     method: 'POST',
     body: input,
   })
+}
+
+export async function sendAiChatStream(
+  input: {
+    conversation_id?: string | null
+    message: string
+    model?: string
+  },
+  options: {
+    signal?: AbortSignal
+    onEvent?: (event: AiChatStreamEvent) => void
+  } = {},
+): Promise<AiChatResponse> {
+  const response = await apiFetchStreaming('/api/admin/ai/chat/stream', {
+    method: 'POST',
+    body: input,
+    accept: 'application/x-ndjson',
+    signal: options.signal,
+  })
+  if (!response.body) {
+    throw new ApiError(0, 'stream_error', '服务未返回流式响应')
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let result: AiChatResponse | null = null
+
+  const handleLine = (line: string): void => {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    let event: AiChatStreamEvent
+    try {
+      event = JSON.parse(trimmed) as AiChatStreamEvent
+    } catch {
+      throw new ApiError(0, 'stream_error', 'AI 流式响应格式异常')
+    }
+    options.onEvent?.(event)
+    if (event.type === 'done') {
+      result = event.result
+    } else if (event.type === 'error') {
+      throw new ApiError(
+        event.error.status ?? 0,
+        event.error.code,
+        event.error.message,
+        event.error.details ?? {},
+      )
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let newlineIndex = buffer.indexOf('\n')
+      while (newlineIndex >= 0) {
+        const line = buffer.slice(0, newlineIndex)
+        buffer = buffer.slice(newlineIndex + 1)
+        handleLine(line)
+        newlineIndex = buffer.indexOf('\n')
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) handleLine(buffer)
+  } catch (error) {
+    await reader.cancel().catch(() => undefined)
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+
+  if (!result) {
+    throw new ApiError(0, 'stream_error', 'AI 流式响应未返回最终结果')
+  }
+  return result
 }
 
 export function confirmAiAction(id: string): Promise<AiActionResponse> {

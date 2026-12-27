@@ -1,11 +1,11 @@
 # DataRoost AI 助手能力清单
 
-管理台「AI 助手」页面（`/admin/ai`）通过 OpenAI 兼容模型接口读取和操作 DataRoost 平台资源，并支持基于随包发布文档的平台知识问答。本文按资源列出 AI 工具能力、确认规则与边界。
+管理台「AI 助手」页面（`/admin/ai`）通过 OpenAI 兼容模型接口读取和操作 DataRoost 平台资源，并支持基于随包发布文档的平台知识问答；对话过程会实时展示模型分析与工具调用状态。本文按资源列出 AI 工具能力、确认规则与边界。
 
 ## 1. 模型配置
 
 - 在管理台「AI 管理 → 模型配置」页面（`/admin/ai`）配置**一个渠道**：`API Base URL`、`API Key`（可留空）、**多个模型**与**默认模型**；AI 对话抽屉内不提供模型配置入口。
-- 请求地址为 `<base_url>/chat/completions`（也支持直接填写完整的 `/chat/completions` 地址）；上游需要支持 OpenAI Chat Completions 的 `tools` / `tool_calls` 工具调用格式，使用非流式 JSON 响应。
+- 请求地址为 `<base_url>/chat/completions`（也支持直接填写完整的 `/chat/completions` 地址）；上游需要支持 OpenAI Chat Completions 的 `tools` / `tool_calls` 工具调用格式，使用非流式 JSON 响应（管理台看到的过程由 DataRoost 根据模型轮次与工具编排实时推送，不要求上游支持流式输出）。
 - 对话未指定模型时使用默认模型；也可以在对话顶部切换已配置的其他模型。
 - API Key 只保存在服务端数据库 `ai_settings` 中，读取接口只返回脱敏值（如 `••••1234`）；配置文件与数据库依赖主机权限/磁盘加密保护。
 - 按内部模型对接要求，HTTPS 上游请求不校验服务端证书（`ssl.CERT_NONE`）。
@@ -19,7 +19,8 @@
 - 写入工具使用平台现有领域写入流程与乐观锁：记录修改/删除/恢复必须提供 `base_rev`；`base_rev` 不匹配返回 `409 rev_mismatch` 且不修改数据，待确认操作标记为 `failed`。
 - 通过 AI 助手执行的写入记录 `updated_by` / `change_log.actor` 记为 `ai`，正常生成新 `rev` / `seq` / 版本历史，可像其他变更一样追溯与恢复。
 - 待确认操作只能确认或取消一次；已处理的操作再次确认返回 `409 ai_action_not_pending`。
-- **一次性 Token**：`create_client` / `rotate_client` 的明文 Token 只在确认执行的 HTTP 响应中返回一次并在界面弹窗展示，不写入对话消息、不写入待确认操作结果或日志。
+- **过程展示与持久化**：管理台默认调用流式接口 `/api/admin/ai/chat/stream`（NDJSON）。服务端实时推送模型分析轮次（`model_start` / `model_end`）和每个工具调用（`tool_start` / `tool_end`），包含运行中/成功/失败/待确认状态、耗时、截断后的参数与结果预览及错误信息；长耗时请求约每 10 秒发送 `heartbeat`，前端同时显示实时用时。完成后工具过程以 `tool_steps`（以及总 `duration_ms`）保存在助手消息现有 `meta_json` 中，刷新或回看历史对话仍可展开查看；不新增表结构或迁移，完整工具原始结果不落库。客户端断开连接不会中止已开始的后端执行，完成后的助手消息仍会保存。
+- **一次性 Token**：`create_client` / `rotate_client` 的明文 Token 只在确认执行的 HTTP 响应中返回一次并在界面弹窗展示，不写入对话消息、不写入待确认操作结果/过程预览或日志。
 
 ## 3. 按资源划分的能力清单
 
@@ -35,25 +36,26 @@
 | 备份 | `list_backups` | `create_backup` | 读取备份文件名/类型/大小/时间；创建使用 SQLite 在线备份 API 并更新保留策略；备份下载通过管理台备份页/API，恢复必须停服后通过 CLI 执行，AI 不提供恢复能力 |
 | 常用提示词 | `list_prompts`（可按启用状态过滤）、`get_prompt` | `create_prompt`（新增）、`update_prompt`（标题/内容/启用状态）、`delete_prompt`（删除） | 标题必填（≤80 字符、单行）、内容必填（≤32000 字符）、启用状态默认 true；写入类工具和其他资源一样先生成待确认操作，确认后执行；标题/内容校验与 AI 管理页的「常用提示词」一致 |
 | AI 模型配置 | —（无 AI 工具） | —（仅管理台「模型配置」） | 单渠道、多模型、默认模型；API Key 仅返回脱敏值 |
-| 对话记录 | 管理台自动加载当前对话历史 | 管理台新建/删除对话（`POST /api/admin/ai/chat` 自动创建、`DELETE /api/admin/ai/conversations/{id}` 级联删除） | 对话历史仅保存用户/助手消息文本与待确认操作；工具原始返回不持久化进对话消息；删除对话会级联删除消息与待确认操作 |
+| 对话记录 | 管理台自动加载当前对话历史（含助手过程卡片） | 管理台新建/删除对话（`POST /api/admin/ai/chat` / `/api/admin/ai/chat/stream` 自动创建、`DELETE /api/admin/ai/conversations/{id}` 级联删除） | 对话历史保存用户/助手消息文本、待确认操作与助手消息 `meta` 中的工具过程摘要 `tool_steps`（名称/摘要/状态/耗时/错误及截断参数与结果预览，单项预览约 900–1200 字符）和总 `duration_ms`；完整工具原始结果不落库，一次性 Token 不写入；删除对话会级联删除消息与待确认操作 |
 
 ## 4. 对话控制与保护限制
 
 - 单轮工具调用最多 `6` 轮；单轮最多生成 `10` 个待确认操作。
-- 单条工具结果超过 `64,000` 字符时截断后返回给模型。
+- 单条工具结果超过 `64,000` 字符时截断后返回给模型；过程记录中的参数/结果预览进一步截断到约 900–1200 字符。
 - 对话历史仅带最近 `20` 条消息、最多约 `24,000` 字符；单条用户消息上限 `32,000` 字符。
-- 上游模型接口超时 `120` 秒；超时/连接失败/非 2xx/非法响应返回 `502 ai_upstream_error`。
+- 上游模型接口超时 `120` 秒；超时/连接失败/非 2xx/非法响应返回 `502 ai_upstream_error`（流式接口以 `error` 事件返回同样错误信息，并保留用户消息）。
 - 模型配置限制：最多 `100` 个模型，模型名 1–200 字符；`default_model` 必须在模型列表中。
 - 待确认操作与对话数据保存在 SQLite（schema v3 的 `ai_conversations` / `ai_messages` / `ai_pending_actions` / `ai_settings` 表），常用提示词保存在 schema v4 的 `ai_prompts` 表，备份会包含这些表；运行期不提供字段级加密，请依赖主机账户与备份访问控制。
 - 平台知识问答的检索索引只存在内存中（进程启动或首次检索时构建），不修改数据库 schema，也不持久化用户提问或文档索引。
 
 ## 5. 前端展示与入口
 
-- **全局侧边栏对话**：任意管理台页面可点击顶栏「AI 助手」按钮打开右侧抽屉进行对话，无需离开当前页面；抽屉仅保留模型选择、对话与待确认操作，不提供模型配置入口。
+- **全局侧边栏对话**：任意管理台页面可点击顶栏「AI 助手」按钮打开右侧抽屉进行对话，无需离开当前页面；抽屉仅保留模型选择、对话、过程展示与待确认操作，不提供模型配置入口。
 - **AI 管理页面**（左侧导航「AI 管理」，`/admin/ai`）：
   - **模型配置**：单渠道、API Base URL、API Key（脱敏展示/可清除）、多模型列表与默认模型配置；
   - **会话管理**：列表分页；支持按标题关键词（`q`）、模型、日期字段（创建/更新）、日期范围与「仅看有待确认操作」过滤；日期范围选择器提供今天/昨天/最近 7 天/最近 30 天/本月/上月快捷选项；支持表格勾选后批量删除会话以及逐条删除（级联删除消息与待确认操作）；
   - **常用提示词**：每个提示词包含必填标题、必填内容与启用状态，支持新建、编辑、删除与直接切换启用状态；AI 助手对话空状态页用分割线区分内置常用语句与常用提示词，提示词标签使用独立背景色，点击标题将提示词内容填入输入框；停用的提示词不显示在对话页。
+- **执行过程卡片**：AI 回复上方通过 `AiProcessTrace.vue` 展示可折叠的模型分析与工具调用时间线；流式响应期间默认展开并实时更新（运行中旋转指示、成功/失败/待确认状态、单步与总耗时、参数/结果/错误详情），完成后保留在助手消息中可展开回看；历史消息中过程卡片默认折叠并显示工具数量、失败/待确认数量与总耗时。
 - AI 助手消息气泡使用前端安全 Markdown 渲染（`frontend/admin/src/utils/markdown.ts` + `AiMarkdown.vue`），仅解析为受控 Vue 节点，不使用 `v-html`：
 
 - 支持标题、段落/换行、有序/无序与嵌套列表、引用、代码块、行内代码、表格、粗体/斜体/删除线、`http(s)` 安全链接；
@@ -71,7 +73,8 @@
 | `GET` | `/api/admin/ai/conversations/{id}` | 对话详情：消息与待确认操作列表 |
 | `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话及级联数据（需 CSRF） |
 | `POST` | `/api/admin/ai/conversations/batch-delete` | 批量删除会话（需 CSRF）：`{ids:[...]}`（非空、最多 200 个、自动去重），返回 `{ok:true, deleted}`；级联删除消息与待确认操作 |
-| `POST` | `/api/admin/ai/chat` | 发送消息：`{message, conversation_id?, model?}`（需 CSRF），返回对话/用户消息/助手消息/新建待确认操作 |
+| `POST` | `/api/admin/ai/chat` | 发送消息：`{message, conversation_id?, model?}`（需 CSRF），返回对话/用户消息/助手消息/新建待确认操作；非流式兼容接口 |
+| `POST` | `/api/admin/ai/chat/stream` | 流式发送消息（需 CSRF，管理台默认使用）：返回 `application/x-ndjson` 事件流（`started`、`model_start`/`model_end`、`tool_start`/`tool_end`、`heartbeat`、`done`、`error`），最终 `done.result` 与 `/chat` 返回一致 |
 | `POST` | `/api/admin/ai/actions/{id}/confirm` | 确认执行待确认操作（需 CSRF），返回操作结果；创建/轮换客户端时额外返回一次性 `token` |
 | `POST` | `/api/admin/ai/actions/{id}/cancel` | 取消待确认操作（需 CSRF） |
 | `GET` | `/api/admin/ai/prompts` | 常用提示词列表（`enabled=true\|false` 可选过滤），按创建时间升序 |

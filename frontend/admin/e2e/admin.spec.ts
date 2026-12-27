@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 const PASSWORD = 'e2e-password-123'
@@ -634,4 +635,123 @@ test('修改管理员密码：保留当前会话并可使新密码登录', async
   await restoreDialog.getByPlaceholder('请再次输入新密码').fill('e2e-password-123')
   await restoreDialog.getByRole('button', { name: '确认修改' }).click()
   await expect(restoreDialog).toBeHidden()
+})
+
+test('AI 助手过程：实时展示模型分析与工具调用状态', async ({ page }) => {
+  const request = page.request
+  const csrf = await loginViaApi(request)
+  let upstreamCalls = 0
+  const upstream = createServer((req, res) => {
+    if (req.method !== 'POST' || !req.url?.endsWith('/chat/completions')) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    let raw = ''
+    req.on('data', (chunk: Buffer) => {
+      raw += chunk.toString()
+    })
+    req.on('end', () => {
+      upstreamCalls += 1
+      const call = upstreamCalls
+      const payload =
+        call === 1
+          ? {
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_e2e_settings',
+                        type: 'function',
+                        function: { name: 'get_settings', arguments: '{}' },
+                      },
+                      {
+                        id: 'call_e2e_missing',
+                        type: 'function',
+                        function: {
+                          name: 'get_record',
+                          arguments: JSON.stringify({ collection: 'missing', id: 'x' }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }
+          : {
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: '平台当前监听 127.0.0.1，已读取只读配置。',
+                  },
+                },
+              ],
+            }
+      setTimeout(
+        () => {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify(payload))
+        },
+        call === 1 ? 600 : 1200,
+      )
+    })
+  })
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  const address = upstream.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  try {
+    const settingsResponse = await request.put('/api/admin/ai/settings', {
+      headers: { 'X-CSRF-Token': csrf },
+      data: {
+        base_url: `http://127.0.0.1:${port}/v1`,
+        api_key: 'e2e-stream-key',
+        models: ['e2e-stream-model'],
+        default_model: 'e2e-stream-model',
+      },
+    })
+    expect(settingsResponse.ok()).toBeTruthy()
+
+    await page.goto('/admin/')
+    await page.locator('.topbar').getByRole('button', { name: 'AI 助手', exact: true }).click()
+    const drawer = page.locator('.ai-chat-drawer')
+    await expect(drawer).toBeVisible()
+    await drawer.getByRole('button', { name: '新建对话' }).click()
+    const composer = drawer.getByPlaceholder(
+      '描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...',
+    )
+    await composer.fill('读取平台当前配置')
+    await drawer.getByRole('button', { name: '发送' }).click()
+
+    const liveTrace = drawer.locator('.process-trace.live')
+    await expect(liveTrace).toBeVisible()
+    await expect(liveTrace).toContainText('AI 执行过程')
+    await expect(liveTrace).toContainText('模型分析（第 1 轮）')
+    await expect(liveTrace).toContainText('分析中')
+
+    await expect(drawer.getByText('平台当前监听 127.0.0.1，已读取只读配置。')).toBeVisible({
+      timeout: 15_000,
+    })
+    const storedTrace = drawer.locator('.process-trace').last()
+    await expect(storedTrace).toBeVisible()
+    await expect(storedTrace).toContainText('执行过程')
+    await expect(storedTrace).toContainText('2 个工具调用')
+    await expect(storedTrace).toContainText('1 个失败')
+    await expect(storedTrace).toContainText('有失败')
+    await storedTrace.locator('.trace-header').click()
+    await expect(storedTrace).toContainText('读取平台当前生效配置')
+    await expect(storedTrace).toContainText('get_settings')
+    await expect(storedTrace).toContainText('读取记录 missing/x')
+    await expect(storedTrace).toContainText('get_record')
+    await expect(storedTrace).toContainText('成功')
+    await expect(storedTrace).toContainText('失败')
+    await expect(storedTrace).toContainText('集合不存在')
+    await expect(storedTrace).toContainText('耗时')
+    expect(upstreamCalls).toBe(2)
+  } finally {
+    await new Promise<void>((resolve) => upstream.close(() => resolve()))
+  }
 })

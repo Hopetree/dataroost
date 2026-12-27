@@ -36,6 +36,7 @@ export interface RequestOptions {
   body?: unknown
   rawBody?: BodyInit
   contentType?: string
+  accept?: string
   query?: Record<string, QueryValue>
   signal?: AbortSignal
 }
@@ -69,9 +70,12 @@ function shouldNotifyUnauthorized(path: string): boolean {
   return path !== '/api/admin/login' && path !== '/api/admin/session'
 }
 
-export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+function prepareRequest(
+  path: string,
+  options: RequestOptions,
+): { url: string; init: RequestInit } {
   const method = (options.method ?? 'GET').toUpperCase()
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = { Accept: options.accept ?? 'application/json' }
   let body: BodyInit | undefined
   if (options.rawBody !== undefined) {
     body = options.rawBody
@@ -84,50 +88,73 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     const csrf = csrfProvider()
     if (csrf) headers['X-CSRF-Token'] = csrf
   }
-
-  let response: Response
-  try {
-    response = await fetch(buildUrl(path, options.query), {
+  return {
+    url: buildUrl(path, options.query),
+    init: {
       method,
       headers,
       body,
       credentials: 'same-origin',
       signal: options.signal,
-    })
+    },
+  }
+}
+
+async function fetchResponse(path: string, options: RequestOptions): Promise<Response> {
+  const { url, init } = prepareRequest(path, options)
+  try {
+    return await fetch(url, init)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ApiError(0, 'network_error', '无法连接本地服务，请确认服务正在运行')
   }
+}
 
-  let payload: unknown = null
+function parseJsonText(text: string): unknown {
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+function throwApiError(response: Response, payload: unknown, path: string): never {
+  const envelope = payload as Partial<ErrorEnvelope> | null
+  const retryAfterHeader = response.headers.get('retry-after')
+  const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : null
+  const apiError = new ApiError(
+    response.status,
+    envelope?.error?.code ?? 'http_error',
+    envelope?.error?.message ?? `请求失败（HTTP ${response.status}）`,
+    envelope?.error?.details ?? {},
+    envelope?.current,
+    Number.isFinite(retryAfter) ? retryAfter : null,
+  )
+  if (response.status === 401 && shouldNotifyUnauthorized(path) && unauthorizedHandler) {
+    unauthorizedHandler()
+  }
+  throw apiError
+}
+
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await fetchResponse(path, options)
   const text = await response.text()
-  if (text) {
-    try {
-      payload = JSON.parse(text)
-    } catch {
-      payload = null
-    }
-  }
-
-  if (!response.ok) {
-    const envelope = payload as Partial<ErrorEnvelope> | null
-    const retryAfterHeader = response.headers.get('retry-after')
-    const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : null
-    const apiError = new ApiError(
-      response.status,
-      envelope?.error?.code ?? 'http_error',
-      envelope?.error?.message ?? `请求失败（HTTP ${response.status}）`,
-      envelope?.error?.details ?? {},
-      envelope?.current,
-      Number.isFinite(retryAfter) ? retryAfter : null,
-    )
-    if (response.status === 401 && shouldNotifyUnauthorized(path) && unauthorizedHandler) {
-      unauthorizedHandler()
-    }
-    throw apiError
-  }
-
+  const payload = parseJsonText(text)
+  if (!response.ok) throwApiError(response, payload, path)
   return payload as T
+}
+
+export async function apiFetchStreaming(
+  path: string,
+  options: RequestOptions = {},
+): Promise<Response> {
+  const response = await fetchResponse(path, options)
+  if (!response.ok) {
+    const text = await response.text()
+    throwApiError(response, parseJsonText(text), path)
+  }
+  return response
 }
 
 export function errorMessage(error: unknown): string {
