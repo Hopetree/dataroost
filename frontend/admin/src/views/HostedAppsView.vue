@@ -757,8 +757,8 @@ async function saveMetadata(): Promise<void> {
 
 .app-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
   padding: 18px 20px;
 }
 
@@ -766,9 +766,9 @@ async function saveMetadata(): Promise<void> {
   --app-accent: var(--dr-primary);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
-  padding: 14px;
+  padding: 15px 16px;
   border: 1px solid var(--dr-border);
   border-top: 3px solid var(--app-accent);
   border-radius: 11px;
@@ -792,7 +792,7 @@ async function saveMetadata(): Promise<void> {
 .app-card-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 11px;
   min-width: 0;
 }
 
@@ -800,9 +800,9 @@ async function saveMetadata(): Promise<void> {
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   background: linear-gradient(
     150deg,
     color-mix(in srgb, var(--app-accent) 86%, #ffffff),
@@ -937,7 +937,7 @@ async function saveMetadata(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   margin-top: auto;
 }
@@ -949,26 +949,26 @@ async function saveMetadata(): Promise<void> {
 .app-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .app-actions :deep(.el-button) {
-  height: 27px;
-  padding: 0 8px;
-  font-size: 11.5px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .app-open-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 27px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 11px;
   border-radius: 7px;
   background: var(--dr-primary);
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   transition: filter 0.15s ease;
 }
@@ -1130,19 +1130,7 @@ async function saveMetadata(): Promise<void> {
   line-height: 1.55;
 }
 
-@media (max-width: 1180px) {
-  .app-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 900px) {
-  .app-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 620px) {
   .app-grid {
     grid-template-columns: 1fr;
   }
