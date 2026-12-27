@@ -43,6 +43,7 @@
 | `method_not_allowed` | 405 | 路由存在但方法不允许 |
 | `collection_mode_mismatch` | 409 | 集合已存在且模式不同（模式创建后不可修改） |
 | `collection_exists` | 409 | 管理台创建集合时名称已存在 |
+| `app_exists` | 409 | 管理台创建托管应用时应用目录名已存在 |
 | `rev_mismatch` | 409 | 管理端乐观锁失败，响应顶层附带 `current` |
 | `client_revoked` | 409 | 对已吊销客户端执行轮换或修改有效期 |
 | `client_expired` | 409 | 对已过期客户端执行 Token 轮换（需先调整有效期） |
@@ -398,6 +399,7 @@ meta = { editSeq }
 | `GET` | `/api/admin/overview` | 服务/数据库/集合/记录/墓碑/客户端/head/水位线/备份/uptime |
 | `GET` | `/api/admin/settings` | 只读生效配置（`branding`/`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
 | `GET` | `/api/admin/apps` | 托管应用列表 `{apps:[{name,title,description,category,tags,icon,accent,badge,featured,order,url,updated_at,metadata_error}]}`：扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接）；可选 `app.json` 覆盖/补充展示元数据，缺省回退页面 `<title>`/`<meta name="description">` 与目录名；按 `featured` 优先、`order` 升序、`name` 升序排列；`metadata_error` 在 `app.json` 非法时给出提示并回退 |
+| `POST` | `/api/admin/apps` | 创建托管应用（需 CSRF）：查询参数 `name`（目录名匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`）与 `filename`（仅 `.html`/`.htm`/`.zip`），请求体为文件原始字节（受 `limits.max_request_bytes` 限制，Content-Length 与实际读取双重校验）；HTML 单页保存为 `index.html`；ZIP 必须合规：根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许静态资源扩展名（`.html/.htm/.css/.js/.mjs/.json/.webmanifest/.txt/.xml/.map/.svg/.png/.jpg/.jpeg/.gif/.webp/.avif/.ico/.bmp/.woff/.woff2/.ttf/.otf`），禁止绝对路径、`..`、反斜杠、隐藏项、符号链接、加密条目及非 STORED/DEFLATED 压缩，自动忽略 `__MACOSX/`、`.DS_Store` 与 `Thumbs.db`，最多 500 个文件、单文件 ≤ 16 MiB、解压总计 ≤ 32 MiB，`app.json` 若存在必须合法；临时目录原子落盘到 `apps/<name>/`，返回 201 `{app}`；已存在 → 409 `app_exists`；不合规 → 400；超限 → 413 |
 | `PUT` | `/api/admin/apps/{name}/metadata` | 更新应用元数据：请求体为 `app.json` 字段对象（需 CSRF）；按 `app.json` 规则校验，失败 400 且不修改原文件；校验通过后原子写入 `apps/<name>/app.json`（清理空值/默认值并保留已有未知字段），返回 `{app}`（与列表项同结构）；应用不存在或名称非法 → 404 |
 | `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`data_bytes`（存活记录规范化 JSON 的 UTF-8 字节数）、`history_bytes`（全部版本行 JSON 字节数）、`size_bytes`（`data_bytes + history_bytes`，不含 SQLite 页/索引开销）、`last_change_at`） |
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |

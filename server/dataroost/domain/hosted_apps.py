@@ -2,22 +2,59 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
 import re
+import shutil
+import stat
 import tempfile
+import zipfile
+import zlib
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 from .collections import COLLECTION_NAME_RE
-from .errors import bad_request, not_found
+from .errors import DomainError, bad_request, not_found
 from .jsonutil import JsonValidationError, strict_loads, validate_tree
 from .timeutil import format_iso
 
 APP_NAME_RE = re.compile(COLLECTION_NAME_RE.pattern)
+_MAX_APP_ZIP_ENTRIES = 1000
+_MAX_APP_FILES = 500
+_MAX_APP_FILE_BYTES = 16 * 1024 * 1024
+_MAX_APP_TOTAL_BYTES = 32 * 1024 * 1024
+_ALLOWED_APP_EXTENSIONS = frozenset(
+    {
+        ".html",
+        ".htm",
+        ".css",
+        ".js",
+        ".mjs",
+        ".json",
+        ".webmanifest",
+        ".txt",
+        ".xml",
+        ".map",
+        ".svg",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".avif",
+        ".ico",
+        ".bmp",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".otf",
+    }
+)
+_IGNORED_ZIP_BASENAMES = frozenset({".DS_Store", "Thumbs.db"})
 _METADATA_FILE = "app.json"
 _KNOWN_METADATA_FIELDS = frozenset(
     {"title", "description", "category", "tags", "icon", "accent", "badge", "featured", "order"}
@@ -370,6 +407,261 @@ def _clean_metadata_for_file(parsed: dict[str, Any]) -> dict[str, Any]:
     if order != _DEFAULT_ORDER:
         cleaned["order"] = order
     return cleaned
+
+
+def validate_app_name(value: Any) -> str:
+    if not isinstance(value, str) or not APP_NAME_RE.fullmatch(value):
+        raise bad_request(
+            "应用目录名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$（仅小写字母、数字、点、下划线和连字符）",
+            field="name",
+        )
+    return value
+
+
+def _validate_upload_filename(value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        raise bad_request("filename 必须是非空文件名", field="filename")
+    if len(value) > 255:
+        raise bad_request("filename 不能超过 255 个字符", field="filename")
+    if "/" in value or "\\" in value or "\x00" in value:
+        raise bad_request("filename 不能包含路径分隔符或 NUL 字符", field="filename")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise bad_request("filename 不能包含控制字符", field="filename")
+    if value in (".", ".."):
+        raise bad_request("filename 非法", field="filename")
+    if not value.lower().endswith((".html", ".htm", ".zip")):
+        raise bad_request("仅支持上传 .html/.htm 单页面或 .zip 应用包", field="filename")
+    return value
+
+
+def _validate_index_html(root: Path) -> None:
+    index_path = root / "index.html"
+    if not index_path.is_file() or index_path.is_symlink():
+        raise bad_request("应用根目录缺少有效的 index.html", field="file")
+    raw = index_path.read_bytes()
+    if not raw:
+        raise bad_request("index.html 不能为空", field="file")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise bad_request("index.html 必须是 UTF-8 编码", field="file") from exc
+    if "\x00" in text:
+        raise bad_request("index.html 不能包含 NUL 字节", field="file")
+    if not text.strip():
+        raise bad_request("index.html 不能为空", field="file")
+
+
+def _write_single_html(root: Path, data: bytes) -> None:
+    if not data:
+        raise bad_request("上传文件不能为空", field="file")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise bad_request("HTML 文件必须是 UTF-8 编码", field="file") from exc
+    if "\x00" in text:
+        raise bad_request("HTML 文件不能包含 NUL 字节", field="file")
+    if not text.strip():
+        raise bad_request("HTML 文件内容不能为空", field="file")
+    target = root / "index.html"
+    target.write_bytes(data)
+    os.chmod(target, 0o600)
+
+
+def _zip_member_parts(raw_name: str) -> tuple[str, ...]:
+    if not raw_name or "\x00" in raw_name or "\\" in raw_name:
+        raise bad_request("ZIP 包含非法路径", field="file")
+    if raw_name.startswith("/") or (len(raw_name) >= 2 and raw_name[1] == ":"):
+        raise bad_request("ZIP 不能包含绝对路径", field="file")
+    trimmed = raw_name[:-1] if raw_name.endswith("/") else raw_name
+    parts = tuple(trimmed.split("/"))
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        raise bad_request("ZIP 路径不能包含空段、. 或 ..", field="file")
+    if any(ord(ch) < 32 or ord(ch) == 127 for part in parts for ch in part):
+        raise bad_request("ZIP 路径不能包含控制字符", field="file")
+    return parts
+
+
+def _is_ignored_zip_path(parts: tuple[str, ...]) -> bool:
+    return parts[0] == "__MACOSX" or parts[-1] in _IGNORED_ZIP_BASENAMES
+
+
+def _extract_zip_package(root: Path, data: bytes) -> None:
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise bad_request("上传的 ZIP 文件损坏或不是有效的 ZIP 包", field="file") from exc
+
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > _MAX_APP_ZIP_ENTRIES:
+            raise bad_request(
+                f"ZIP 条目数量不能超过 {_MAX_APP_ZIP_ENTRIES} 个", field="file"
+            )
+        files: list[tuple[tuple[str, ...], zipfile.ZipInfo]] = []
+        total_declared = 0
+        for info in infos:
+            raw_name = info.filename
+            parts = _zip_member_parts(raw_name)
+            if _is_ignored_zip_path(parts):
+                continue
+            is_dir = raw_name.endswith("/") or info.is_dir()
+            if any(part.startswith(".") for part in parts):
+                raise bad_request("ZIP 不能包含隐藏文件或目录", field="file")
+            file_type = stat.S_IFMT(info.external_attr >> 16)
+            if file_type == stat.S_IFLNK:
+                raise bad_request("ZIP 不能包含符号链接", field="file")
+            if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise bad_request("ZIP 只能包含普通文件和目录", field="file")
+            if info.flag_bits & 0x1:
+                raise bad_request("ZIP 不能包含加密条目", field="file")
+            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise bad_request("ZIP 仅支持 STORED/DEFLATED 压缩方式", field="file")
+            if is_dir:
+                continue
+            extension = Path(parts[-1]).suffix.lower()
+            if extension not in _ALLOWED_APP_EXTENSIONS:
+                raise bad_request(f"ZIP 包含不支持的文件类型: {raw_name}", field="file")
+            file_size = int(info.file_size)
+            if file_size < 0 or file_size > _MAX_APP_FILE_BYTES:
+                raise bad_request(
+                    f"ZIP 中单个文件超过 {_MAX_APP_FILE_BYTES // (1024 * 1024)} MiB 上限: {raw_name}",
+                    field="file",
+                )
+            total_declared += file_size
+            if total_declared > _MAX_APP_TOTAL_BYTES:
+                raise bad_request(
+                    f"ZIP 解压后总大小不能超过 {_MAX_APP_TOTAL_BYTES // (1024 * 1024)} MiB",
+                    field="file",
+                )
+            files.append((parts, info))
+
+        if not files:
+            raise bad_request("ZIP 包不能为空", field="file")
+        if len(files) > _MAX_APP_FILES:
+            raise bad_request(f"ZIP 最多包含 {_MAX_APP_FILES} 个文件", field="file")
+
+        if any(parts == ("index.html",) for parts, _ in files):
+            selected = files
+        else:
+            top_levels = {parts[0] for parts, _ in files}
+            if len(top_levels) != 1:
+                raise bad_request(
+                    "ZIP 必须在根目录包含 index.html，或只包含一个顶层目录且其中包含 index.html",
+                    field="file",
+                )
+            selected = []
+            for parts, info in files:
+                if len(parts) < 2:
+                    raise bad_request("ZIP 顶层目录内缺少 index.html", field="file")
+                selected.append((parts[1:], info))
+            if not any(parts == ("index.html",) for parts, _ in selected):
+                raise bad_request("ZIP 顶层目录内缺少 index.html", field="file")
+
+        folded_paths: dict[str, str] = {}
+        for parts, _info in selected:
+            rel_name = "/".join(parts)
+            folded = rel_name.casefold()
+            if folded in folded_paths:
+                raise bad_request(f"ZIP 包含重复路径（忽略大小写）: {rel_name}", field="file")
+            folded_paths[folded] = rel_name
+        for folded in folded_paths:
+            parts = folded.split("/")
+            for index in range(1, len(parts)):
+                if "/".join(parts[:index]) in folded_paths:
+                    raise bad_request("ZIP 路径存在文件与目录冲突", field="file")
+
+        written_total = 0
+        try:
+            for parts, info in selected:
+                target = root.joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                file_written = 0
+                with archive.open(info, "r") as source, target.open("wb") as handle:
+                    while True:
+                        chunk = source.read(64 * 1024)
+                        if not chunk:
+                            break
+                        file_written += len(chunk)
+                        written_total += len(chunk)
+                        if file_written > _MAX_APP_FILE_BYTES:
+                            raise bad_request(
+                                f"ZIP 中单个文件超过 {_MAX_APP_FILE_BYTES // (1024 * 1024)} MiB 上限: {info.filename}",
+                                field="file",
+                            )
+                        if written_total > _MAX_APP_TOTAL_BYTES:
+                            raise bad_request(
+                                f"ZIP 解压后总大小不能超过 {_MAX_APP_TOTAL_BYTES // (1024 * 1024)} MiB",
+                                field="file",
+                            )
+                        handle.write(chunk)
+                os.chmod(target, 0o600)
+        except (
+            zipfile.BadZipFile,
+            zipfile.LargeZipFile,
+            RuntimeError,
+            OSError,
+            EOFError,
+            ValueError,
+            zlib.error,
+        ) as exc:
+            raise bad_request(f"ZIP 解压失败: {exc}", field="file") from exc
+
+
+def create_hosted_app(
+    apps_dir: Path,
+    name: Any,
+    filename: Any,
+    data: bytes,
+) -> dict[str, Any]:
+    """Create a hosted app from a single HTML file or a compliant ZIP package."""
+    app_name = validate_app_name(name)
+    upload_name = _validate_upload_filename(filename)
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        raise bad_request("上传文件不能为空", field="file")
+    payload = bytes(data)
+    apps_root = Path(apps_dir)
+    apps_root.mkdir(parents=True, exist_ok=True)
+    target = apps_root / app_name
+    if target.exists() or target.is_symlink():
+        raise DomainError(
+            "app_exists", f"应用 {app_name} 已存在", status=409, details={"name": app_name}
+        )
+
+    temp_dir: Path | None = Path(tempfile.mkdtemp(prefix=".upload-", dir=str(apps_root)))
+    try:
+        if upload_name.lower().endswith((".html", ".htm")):
+            _write_single_html(temp_dir, payload)
+        else:
+            _extract_zip_package(temp_dir, payload)
+        _validate_index_html(temp_dir)
+        _metadata, metadata_error, _mtime = _read_json_metadata(temp_dir)
+        if metadata_error is not None:
+            raise bad_request(f"app.json 不合规：{metadata_error}", field="file")
+        if target.exists() or target.is_symlink():
+            raise DomainError(
+                "app_exists", f"应用 {app_name} 已存在", status=409, details={"name": app_name}
+            )
+        os.chmod(temp_dir, 0o700)
+        try:
+            os.rename(temp_dir, target)
+        except FileExistsError as exc:
+            raise DomainError(
+                "app_exists", f"应用 {app_name} 已存在", status=409, details={"name": app_name}
+            ) from exc
+        except OSError as exc:
+            raise DomainError(
+                "internal_error", f"无法保存应用: {exc}", status=500
+            ) from exc
+        temp_dir = None
+    finally:
+        if temp_dir is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    resolved = _resolve_app_entry(apps_root, app_name)
+    if resolved is None:  # pragma: no cover - defensive
+        raise DomainError("internal_error", "应用创建后无法加载", status=500)
+    _root, app_root, index_path = resolved
+    return _describe_app(app_name, app_root, index_path)
 
 
 def save_hosted_app_metadata(apps_dir: Path, name: str, payload: Any) -> dict[str, Any]:

@@ -34,6 +34,8 @@ export class ApiError extends Error {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
+  rawBody?: BodyInit
+  contentType?: string
   query?: Record<string, QueryValue>
   signal?: AbortSignal
 }
@@ -70,8 +72,11 @@ function shouldNotifyUnauthorized(path: string): boolean {
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json' }
-  let body: string | undefined
-  if (options.body !== undefined) {
+  let body: BodyInit | undefined
+  if (options.rawBody !== undefined) {
+    body = options.rawBody
+    if (options.contentType) headers['Content-Type'] = options.contentType
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(options.body)
   }

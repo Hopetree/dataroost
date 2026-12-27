@@ -18,3 +18,15 @@ export function saveHostedAppMetadata(
     { method: 'PUT', body: metadata },
   )
 }
+
+export function createHostedApp(input: {
+  name: string
+  file: File
+}): Promise<{ app: HostedAppInfo }> {
+  return apiFetch<{ app: HostedAppInfo }>('/api/admin/apps', {
+    method: 'POST',
+    query: { name: input.name, filename: input.file.name },
+    rawBody: input.file,
+    contentType: input.file.type || 'application/octet-stream',
+  })
+}

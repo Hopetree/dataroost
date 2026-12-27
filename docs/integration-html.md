@@ -28,7 +28,8 @@ cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展�
 - `createClient({ baseUrl: '' })` 即当前服务，无需配置 CORS；
 - 页面无需任何外部 CDN/远程资源，离线缓存也更容易；
 - **自动进入管理台导航**：放到 `apps/<name>/index.html` 后，管理台「托管应用」页与「概览」页会自动列出入口，无需注册；默认标题取自页面 `<title>`，描述取自 `<meta name="description" content="...">`（缺失时标题回退为目录名、描述显示为暂无）；可再用 `app.json` 扩展分类、标签等展示元数据（见下）；
-- **安全边界**：`/apps/` 与管理台 `/admin/` 同源，只应托管你完全信任的自有页面，不要放置第三方 HTML 或用户上传的任意 HTML。
+- **安全边界**：`/apps/` 与管理台 `/admin/` 同源，只应上传或放置你完全信任的自有页面，不要托管第三方不可信 HTML。
+- **管理台上传创建**：也可在管理台「托管应用」页点击「创建应用」，填写应用目录名（`^[a-z0-9][a-z0-9._-]{0,63}$`）并上传单个 `.html`/`.htm` 页面（保存为 `index.html`）或 `.zip` 应用包。ZIP 合规要求：根目录或唯一顶层目录下必须包含 UTF-8 `index.html`；只允许静态资源扩展名 `.html/.htm/.css/.js/.mjs/.json/.webmanifest/.txt/.xml/.map/.svg/.png/.jpg/.jpeg/.gif/.webp/.avif/.ico/.bmp/.woff/.woff2/.ttf/.otf`；禁止绝对路径、`..`、反斜杠、隐藏项、符号链接、加密条目与可执行/服务端脚本（自动忽略 `__MACOSX`、`.DS_Store`、`Thumbs.db`）；最多 500 个文件、单文件 ≤ 16 MiB、解压后总计 ≤ 32 MiB；请求体受 `limits.max_request_bytes` 限制（默认 4 MiB）；若 ZIP 内含 `app.json` 必须符合下述元数据格式。
 
 ### 1.1 可选：应用元数据 `app.json`
 
@@ -66,7 +67,7 @@ cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展�
 - `title` / `description` 优先级：`app.json` → HTML 元数据 → 目录名 / 空；其余字段缺省为 `category=""`、`tags=[]`、`icon=""`、`accent=""`、`badge=""`、`featured=false`、`order=1000`；
 - **未知字段会被忽略**，便于后续扩展元数据模型而保持向后兼容；
 - `app.json` 会被 `/apps/<name>/app.json` 静态可访问，**不要写入敏感信息**；
-- 管理台「托管应用」页每个应用卡片提供「编辑元数据」按钮：弹窗会预填当前元数据，实时预览并保存，后端原子写入 `apps/<name>/app.json`（保留已有未知字段）；
+- 管理台「托管应用」页支持「创建应用」上传 HTML/ZIP，每个应用卡片提供「编辑元数据」按钮：弹窗会预填当前元数据，实时预览并保存，后端原子写入 `apps/<name>/app.json`（保留已有未知字段）；
 - 若 `app.json` 不是合法 JSON、不是对象或个别字段类型/长度/格式错误：管理台会显示「app.json 元数据有误」提示（悬停可看具体原因），合法字段仍生效，其余回退到 HTML 元数据；单个文件上限 64 KiB、UTF-8、拒绝重复键；
 - 支持同目录中文/emoji 等 UTF-8 内容；`app.json` 或 `index.html` 修改时间变化都会刷新卡片的更新时间。
 

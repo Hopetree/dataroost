@@ -4,14 +4,18 @@
       <div>
         <h1>托管应用</h1>
         <p>
-          数据目录 <code>apps/</code> 下的单 HTML 应用会自动出现在这里；可在应用目录放置
-          <code>app.json</code> 定义分类、标签、图标等展示元数据。
+          数据目录 <code>apps/</code> 下的单 HTML 应用会自动出现在这里；也可以点击「创建应用」上传单页面
+          HTML 或合规 ZIP 包，并通过 <code>app.json</code> 或「编辑元数据」维护展示信息。
         </p>
       </div>
       <div class="page-actions">
         <el-button :loading="isFetching" @click="() => refetch()">
           <el-icon><Refresh /></el-icon>
           <span>刷新</span>
+        </el-button>
+        <el-button type="primary" @click="openCreateApp">
+          <el-icon><Plus /></el-icon>
+          <span>创建应用</span>
         </el-button>
       </div>
     </div>
@@ -89,14 +93,18 @@
       </div>
       <div v-else-if="apps.length === 0" class="empty-block">
         <p>
-          还没有托管应用。把单 HTML 页面放到数据目录的 <code>apps/&lt;name&gt;/index.html</code>
-          后刷新即可自动出现。
+          还没有托管应用。点击「创建应用」上传单页面 HTML 或 ZIP 包，或把单 HTML 页面放到数据目录的
+          <code>apps/&lt;name&gt;/index.html</code> 后刷新。
         </p>
         <p class="muted empty-hint">
           目录名需匹配 <code>^[a-z0-9][a-z0-9._-]{0,63}$</code>；默认数据目录为
           <code>~/.local/share/dataroost/apps/</code>。可选放置 <code>app.json</code>
           定义标题、描述、分类、标签、图标、强调色与排序。
         </p>
+        <el-button type="primary" style="margin-top: 12px" @click="openCreateApp">
+          <el-icon><Plus /></el-icon>
+          <span>创建应用</span>
+        </el-button>
       </div>
       <div v-else-if="filteredApps.length === 0" class="empty-block">
         <p>没有符合条件的托管应用。</p>
@@ -350,6 +358,74 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="createVisible"
+      title="创建应用"
+      width="580px"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <p class="upload-intro muted">
+        上传后会创建应用目录 <code>apps/&lt;name&gt;/</code> 并立即出现在托管应用列表中。
+      </p>
+      <el-form label-position="top" @submit.prevent="submitCreateApp">
+        <el-form-item label="应用目录名" required>
+          <el-input
+            id="create-app-name"
+            v-model="createForm.name"
+            placeholder="例如 myapp 或 todo"
+            maxlength="64"
+            show-word-limit
+          />
+          <div class="field-hint muted">
+            仅小写字母、数字、点、下划线和连字符，以字母或数字开头，1-64 个字符；不能与已有应用重名。
+          </div>
+        </el-form-item>
+        <el-form-item label="应用文件" required>
+          <input
+            id="create-app-file"
+            ref="createFileInput"
+            class="app-file-input"
+            type="file"
+            accept=".html,.htm,.zip"
+            @change="onCreateFileChange"
+          />
+          <div v-if="createForm.file" class="file-picked">
+            已选择：<span class="mono">{{ createForm.file.name }}</span>
+            （{{ formatBytes(createForm.file.size) }}）
+          </div>
+          <div class="field-hint muted">支持单个 .html / .htm 单页面，或合规的 .zip 应用包。</div>
+        </el-form-item>
+      </el-form>
+      <div class="upload-rules muted">
+        <strong>ZIP 合规要求</strong>
+        <ul>
+          <li>
+            根目录或唯一顶层目录下必须包含 UTF-8 编码的 <code>index.html</code>；
+          </li>
+          <li>
+            仅允许常见静态资源扩展名：HTML/CSS/JS/MJS/JSON/Webmanifest/TXT/XML/MAP、SVG/PNG/JPG/JPEG/GIF/WebP/AVIF/ICO/BMP、WOFF/WOFF2/TTF/OTF；
+          </li>
+          <li>
+            禁止路径穿越、绝对路径、反斜杠、隐藏文件/目录、符号链接、加密条目与可执行/服务端脚本；自动忽略
+            <code>__MACOSX</code>、<code>.DS_Store</code> 与 <code>Thumbs.db</code>；
+          </li>
+          <li>
+            最多 500 个文件，单个文件 ≤ 16 MiB，解压后总大小 ≤ 32 MiB；上传体积同时受
+            <code>limits.max_request_bytes</code> 限制（默认 4 MiB）；
+          </li>
+          <li>如包含 <code>app.json</code>，其内容必须符合应用元数据格式。</li>
+        </ul>
+      </div>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="submitCreateApp">
+          <el-icon><Plus /></el-icon>
+          <span>创建应用</span>
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -358,6 +434,7 @@ import {
   Check,
   CopyDocument,
   EditPen,
+  Plus,
   Refresh,
   Search,
   TopRight,
@@ -366,11 +443,11 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
-import { listHostedApps, saveHostedAppMetadata } from '@/api/apps'
+import { createHostedApp, listHostedApps, saveHostedAppMetadata } from '@/api/apps'
 import { errorMessage } from '@/api/http'
 import type { HostedAppInfo, HostedAppMetadata } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
-import { formatDateTime } from '@/utils/format'
+import { formatBytes, formatDateTime } from '@/utils/format'
 import {
   HOSTED_APP_ACCENT_PALETTE,
   hostedAppAccent,
@@ -648,6 +725,57 @@ function validateMetadataForm(): boolean {
     return false
   }
   return true
+}
+
+const createVisible = ref(false)
+const creating = ref(false)
+const createFileInput = ref<HTMLInputElement | null>(null)
+const createForm = reactive<{ name: string; file: File | null }>({ name: '', file: null })
+const APP_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/
+
+function openCreateApp(): void {
+  createForm.name = ''
+  createForm.file = null
+  if (createFileInput.value) createFileInput.value.value = ''
+  createVisible.value = true
+}
+
+function onCreateFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  createForm.file = input.files?.[0] ?? null
+}
+
+async function submitCreateApp(): Promise<void> {
+  if (creating.value) return
+  const name = createForm.name.trim()
+  if (!APP_NAME_RE.test(name)) {
+    ElMessage.warning('应用目录名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$')
+    return
+  }
+  const file = createForm.file
+  if (!file) {
+    ElMessage.warning('请选择要上传的 HTML 或 ZIP 文件')
+    return
+  }
+  const lower = file.name.toLowerCase()
+  if (!lower.endsWith('.html') && !lower.endsWith('.htm') && !lower.endsWith('.zip')) {
+    ElMessage.warning('仅支持 .html / .htm 单页面或 .zip 应用包')
+    return
+  }
+  creating.value = true
+  try {
+    await createHostedApp({ name, file })
+    ElMessage.success(`应用 ${name} 已创建`)
+    createVisible.value = false
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['hostedApps'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+    ])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    creating.value = false
+  }
 }
 
 async function saveMetadata(): Promise<void> {
@@ -1145,6 +1273,58 @@ async function saveMetadata(): Promise<void> {
 .field-hint {
   font-size: 11.5px;
   line-height: 1.45;
+}
+
+.upload-intro {
+  margin: 0 0 14px;
+  line-height: 1.7;
+}
+
+.app-file-input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px dashed var(--dr-border-strong);
+  border-radius: 9px;
+  background: var(--dr-surface-2);
+  color: var(--dr-text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+.file-picked {
+  margin-top: 6px;
+  color: var(--dr-text-secondary);
+  font-size: 12.5px;
+}
+
+.upload-rules {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--dr-border);
+  border-radius: 9px;
+  background: var(--dr-surface-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.upload-rules strong {
+  color: var(--dr-text-secondary);
+}
+
+.upload-rules ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.upload-rules li {
+  margin-bottom: 2px;
+}
+
+.upload-rules code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--dr-surface-3);
+  font-size: 11.5px;
 }
 
 .accent-row {

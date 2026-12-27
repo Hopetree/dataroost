@@ -103,14 +103,14 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 | 冲突矩阵 | `tests/test_conflict_matrix.py` | 协议 6.6 全表、幂等重放、校验错误、payload 限制 |
 | 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越、过期 Token 401 |
 | 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、概览、集合、记录 CRUD/409、版本/恢复、客户端 Token 创建/有效期/修改/轮换/吊销/删除、`/api/branding` 与 `/api/admin/settings` 平台标识、备份 |
-| 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、排序/筛选数据、`PUT …/metadata` 原子写入与未知字段保留、路径/符号链接边界、管理台鉴权与 CSRF |
+| 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、排序/筛选数据、`POST /api/admin/apps` 单页 HTML/合规 ZIP 上传（含路径穿越/符号链接/隐藏项/扩展名/大小/元数据校验与原子落盘）、`PUT …/metadata` 原子写入与未知字段保留、路径/符号链接边界、管理台鉴权与 CSRF |
 | AI 助手 | `tests/test_ai.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 不校验证书、错误处理 |
 | 存储与备份 | `tests/test_storage.py` | WAL、`0001_init.sql` + `0002_client_expiry.sql` 迁移与 `pre-migrate` 备份、备份白名单/清理/校验/恢复 |
 | 维护任务 | `tests/test_maintenance.py` | 版本/墓碑/审计/幂等/会话清理、水位线、自动备份 |
 | 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |
 | CLI 与门禁 | `tests/test_cli.py`、`tests/test_gates.py` | init/check/backup/restore/create-token（含 `--expires-in-days`）/serve 锁定参数；AST 扫描、发布扫描、build_release + runtime_gate |
 | 管理台单元测试 | `frontend/admin/src/__tests__/*.spec.ts` | Vitest + jsdom：`apiFetch`/错误归一化/CSRF/401 处理、格式化与 JSON 工具、各资源 API 模块（含应用元数据/品牌/Token 有效期与删除）、Pinia 会话、平台标识与 UI 偏好 |
-| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、概览、托管应用菜单/搜索/概览入口、元数据编辑预填/保存持久化、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份创建与下载、只读设置、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
+| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、概览、托管应用菜单/搜索/概览入口、元数据编辑预填/保存持久化、创建应用上传单页 HTML、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份创建与下载、只读设置、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
 | SDK | `frontend/sync-sdk/tests/` | 适配器（IndexedDB/localStorage/chromeStorage/memory）、状态工具与 SHA-256、扩展触发封装、真实后端集成（冲突/合并/幂等/离线/重同步/持久化） |
 
 ## 5. 新增 SQL 迁移

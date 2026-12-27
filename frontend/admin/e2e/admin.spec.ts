@@ -555,3 +555,38 @@ test('AI 管理：模型配置、会话筛选与全局对话抽屉', async ({ pa
   await drawer.locator('.el-drawer__close-btn').click()
   await expect(drawer).toBeHidden()
 })
+
+test('创建应用：上传单页面 HTML', async ({ page, context }) => {
+  await loginViaApi(page.request)
+  await page.goto('/admin/apps')
+  await page.getByRole('button', { name: '创建应用' }).first().click()
+  const dialog = page.getByRole('dialog', { name: '创建应用' })
+  await expect(dialog).toBeVisible()
+  await dialog.locator('#create-app-name').fill('e2e.uploaded')
+  await dialog.locator('#create-app-file').setInputFiles({
+    name: 'uploaded.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(
+      '<!doctype html><html><head><title>E2E 上传应用</title>' +
+        '<meta name="description" content="通过管理台上传的单页应用"></head>' +
+        '<body><h1>Uploaded OK</h1></body></html>',
+      'utf-8',
+    ),
+  })
+  await expect(dialog.locator('.file-picked')).toContainText('uploaded.html')
+  await dialog.getByRole('button', { name: '创建应用' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('应用 e2e.uploaded 已创建')).toBeVisible()
+
+  const card = page.locator('.app-card[data-app-name="e2e.uploaded"]')
+  await expect(card).toContainText('E2E 上传应用')
+  await expect(card).toContainText('通过管理台上传的单页应用')
+  const [newPage] = await Promise.all([
+    context.waitForEvent('page'),
+    card.getByRole('link', { name: /打开/ }).click(),
+  ])
+  await newPage.waitForLoadState('domcontentloaded')
+  expect(newPage.url()).toContain('/apps/e2e.uploaded/')
+  await expect(newPage.getByRole('heading', { name: 'Uploaded OK' })).toBeVisible()
+  await newPage.close()
+})

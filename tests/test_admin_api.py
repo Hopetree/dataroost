@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import sqlite3
+import stat
 import time
+import zipfile
 
 from conftest import ADMIN_PASSWORD, mutation
 
@@ -17,6 +20,7 @@ def test_admin_api_returns_not_initialized_before_init(make_env):
         ("GET", "/api/admin/collections", None),
         ("GET", "/api/admin/settings", None),
         ("GET", "/api/admin/apps", None),
+        ("POST", "/api/admin/apps", None),
         ("GET", "/api/admin/unknown", None),
     ]:
         response = env.client.request(method, path, json=body)
@@ -592,6 +596,189 @@ def test_collection_size_bytes_counts_live_payloads_and_versions(env):
     assert item["data_bytes"] == len(canonical(second))
     assert item["history_bytes"] == len(canonical(first)) + len(canonical(second))
     assert item["size_bytes"] == item["data_bytes"] + item["history_bytes"]
+
+
+def _make_zip(files: dict[str, bytes | str], *, symlinks: dict[str, str] | None = None) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, value in files.items():
+            data = value.encode("utf-8") if isinstance(value, str) else value
+            archive.writestr(name, data)
+        for name, target in (symlinks or {}).items():
+            info = zipfile.ZipInfo(name)
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(info, target)
+    return buffer.getvalue()
+
+
+def _upload_app(env, name: str, filename: str, data: bytes, *, headers: dict[str, str] | None = None):
+    return env.client.post(
+        f"/api/admin/apps?name={name}&filename={filename}",
+        content=data,
+        headers=headers if headers is not None else env.admin_client(),
+    )
+
+
+def test_create_hosted_app_from_single_html(env):
+    headers = env.admin_client()
+    html = (
+        "<!doctype html><html><head><title>上传的单页应用</title>"
+        '<meta name="description" content="来自 HTML 上传"></head><body>hello upload</body></html>'
+    )
+    no_csrf = env.client.post(
+        "/api/admin/apps?name=uploaded.html&filename=page.html", content=html.encode()
+    )
+    assert no_csrf.status_code == 403
+
+    created = _upload_app(env, "uploaded.html", "page.html", html.encode())
+    assert created.status_code == 201, created.text
+    app = created.json()["app"]
+    assert app["name"] == "uploaded.html"
+    assert app["title"] == "上传的单页应用"
+    assert app["description"] == "来自 HTML 上传"
+    assert app["url"] == "/apps/uploaded.html/"
+    assert app["metadata_error"] is None
+    assert (env.config.paths.apps_dir / "uploaded.html" / "index.html").read_text(encoding="utf-8") == html
+    page = env.client.get("/apps/uploaded.html/")
+    assert page.status_code == 200 and "hello upload" in page.text
+
+    duplicate = _upload_app(env, "uploaded.html", "page.html", html.encode())
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "app_exists"
+
+    assert _upload_app(env, "Bad Name", "page.html", html.encode()).status_code == 400
+    assert _upload_app(env, "bad.ext", "page.exe", html.encode()).status_code == 400
+    assert _upload_app(env, "bad.empty", "page.html", b"").status_code == 400
+    assert _upload_app(env, "bad.utf8", "page.html", b"\xff\xfe\x00").status_code == 400
+    assert _upload_app(env, "bad.blank", "page.html", b"   \n").status_code == 400
+    name_only = env.client.post("/api/admin/apps?name=onlyname", content=b"<html></html>", headers=headers)
+    assert name_only.status_code == 400
+    assert env.client.post("/api/admin/apps", content=b"x", headers=headers).status_code == 400
+
+
+def test_create_hosted_app_from_zip_and_top_level_folder(env):
+    zip_data = _make_zip(
+        {
+            "index.html": "<title>ZIP 首页</title><body>zip root</body>",
+            "assets/app.js": "console.log('zip')",
+            "assets/icon.png": b"\x89PNG\r\n\x1a\nfake",
+            "app.json": json.dumps(
+                {
+                    "title": "ZIP 应用",
+                    "description": "来自 ZIP",
+                    "category": "工具",
+                    "tags": ["zip", "测试"],
+                },
+                ensure_ascii=False,
+            ),
+            "__MACOSX/._index.html": b"junk",
+            ".DS_Store": b"junk",
+        }
+    )
+    created = _upload_app(env, "zipapp", "bundle.zip", zip_data)
+    assert created.status_code == 201, created.text
+    app = created.json()["app"]
+    assert app["name"] == "zipapp"
+    assert app["title"] == "ZIP 应用"
+    assert app["description"] == "来自 ZIP"
+    assert app["tags"] == ["zip", "测试"]
+    root = env.config.paths.apps_dir / "zipapp"
+    assert (root / "index.html").is_file()
+    assert (root / "assets" / "app.js").read_text(encoding="utf-8") == "console.log('zip')"
+    assert not (root / "__MACOSX").exists()
+    assert not (root / ".DS_Store").exists()
+    assert env.client.get("/apps/zipapp/").status_code == 200
+    assert env.client.get("/apps/zipapp/assets/app.js").status_code == 200
+
+    folder_zip = _make_zip(
+        {
+            "my-bundle/index.html": "<title>目录包</title>",
+            "my-bundle/css/style.css": "body{color:red}",
+        }
+    )
+    folder_created = _upload_app(env, "folderapp", "folder.zip", folder_zip)
+    assert folder_created.status_code == 201, folder_created.text
+    assert folder_created.json()["app"]["title"] == "目录包"
+    assert (env.config.paths.apps_dir / "folderapp" / "index.html").is_file()
+    assert (env.config.paths.apps_dir / "folderapp" / "css" / "style.css").is_file()
+
+
+def test_create_hosted_app_rejects_noncompliant_uploads(env, monkeypatch):
+    import dataroost.domain.hosted_apps as hosted_apps
+
+    cases: list[tuple[str, bytes]] = [
+        ("broken.zip", b"not a zip"),
+        ("missing-index.zip", _make_zip({"other.txt": "hello"})),
+        ("nested-missing.zip", _make_zip({"bundle/readme.txt": "hello"})),
+        (
+            "traversal.zip",
+            _make_zip({"index.html": "<title>x</title>", "../evil.txt": "bad"}),
+        ),
+        (
+            "absolute.zip",
+            _make_zip({"index.html": "<title>x</title>", "/evil.txt": "bad"}),
+        ),
+        (
+            "backslash.zip",
+            _make_zip({"index.html": "<title>x</title>", "assets\\app.js": "bad"}),
+        ),
+        (
+            "hidden.zip",
+            _make_zip({"index.html": "<title>x</title>", ".env": "SECRET=1"}),
+        ),
+        (
+            "bad-ext.zip",
+            _make_zip({"index.html": "<title>x</title>", "run.wasm": b"\x00asm"}),
+        ),
+        (
+            "symlink.zip",
+            _make_zip({"index.html": "<title>x</title>"}, symlinks={"link.html": "/etc/passwd"}),
+        ),
+        (
+            "duplicate.zip",
+            _make_zip({"index.html": "<title>x</title>", "Index.html": "<title>dup</title>"}),
+        ),
+        (
+            "two-roots.zip",
+            _make_zip({"a/index.html": "<title>a</title>", "b/index.html": "<title>b</title>"}),
+        ),
+        (
+            "bad-json.zip",
+            _make_zip({"index.html": "<title>x</title>", "app.json": "{not-json"}),
+        ),
+        (
+            "bad-index.zip",
+            _make_zip({"index.html": b"\xff\xfe\x00"}),
+        ),
+    ]
+    for filename, data in cases:
+        response = _upload_app(env, "rejected", filename, data)
+        assert response.status_code == 400, (filename, response.text)
+        assert not (env.config.paths.apps_dir / "rejected").exists()
+        leftovers = [p for p in env.config.paths.apps_dir.iterdir() if p.name.startswith(".upload-")]
+        assert leftovers == [], filename
+
+    monkeypatch.setattr(hosted_apps, "_MAX_APP_FILES", 2)
+    too_many = _make_zip({"index.html": "<title>x</title>", "a.js": "1", "b.js": "2"})
+    response = _upload_app(env, "toomany", "many.zip", too_many)
+    assert response.status_code == 400
+    assert "最多包含 2 个文件" in response.json()["error"]["message"]
+    monkeypatch.setattr(hosted_apps, "_MAX_APP_TOTAL_BYTES", 100)
+    too_large = _make_zip({"index.html": "<title>x</title>" + ("a" * 200)})
+    response = _upload_app(env, "toolarge", "large.zip", too_large)
+    assert response.status_code == 400
+    assert "总大小" in response.json()["error"]["message"]
+    assert not (env.config.paths.apps_dir / "toomany").exists()
+    assert not (env.config.paths.apps_dir / "toolarge").exists()
+
+
+def test_create_hosted_app_enforces_request_body_limit(make_env):
+    env = make_env(limits={"max_request_bytes": 4096, "max_payload_bytes": 4000})
+    headers = env.admin_client()
+    response = _upload_app(env, "bigpage", "big.html", b"<html>" + (b"x" * 5000), headers=headers)
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "payload_too_large"
+    assert not (env.config.paths.apps_dir / "bigpage").exists()
 
 
 def test_admin_record_put_strict_optimistic_locking_and_replay(env):

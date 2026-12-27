@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getBranding } from '@/api/admin'
-import { listHostedApps, saveHostedAppMetadata } from '@/api/apps'
+import { createHostedApp, listHostedApps, saveHostedAppMetadata } from '@/api/apps'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
 import {
   createClient,
@@ -182,5 +182,16 @@ describe('resource API modules', () => {
     expect(saveCall?.[0]).toBe('/api/admin/apps/todo/metadata')
     expect(saveCall?.[1].method).toBe('PUT')
     expect(JSON.parse(saveCall?.[1].body)).toEqual({ title: 'Todo', tags: ['待办'] })
+
+    setCsrfProvider(() => 'csrf-upload')
+    fetchMock.mockResolvedValueOnce(ok({ app: { name: 'demo', title: 'Demo' } }))
+    const uploadFile = new File(['<!doctype html>'], 'demo.html', { type: 'text/html' })
+    await createHostedApp({ name: 'demo', file: uploadFile })
+    const uploadCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1]
+    expect(uploadCall?.[0]).toBe('/api/admin/apps?name=demo&filename=demo.html')
+    expect(uploadCall?.[1].method).toBe('POST')
+    expect(uploadCall?.[1].body).toBe(uploadFile)
+    expect(uploadCall?.[1].headers['Content-Type']).toBe('text/html')
+    expect(uploadCall?.[1].headers['X-CSRF-Token']).toBe('csrf-upload')
   })
 })

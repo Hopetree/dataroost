@@ -29,7 +29,11 @@ from ..domain.collections import (
     update_schema_version,
 )
 from ..domain.errors import DomainError, bad_request, not_found
-from ..domain.hosted_apps import list_hosted_apps, save_hosted_app_metadata
+from ..domain.hosted_apps import (
+    create_hosted_app,
+    list_hosted_apps,
+    save_hosted_app_metadata,
+)
 from ..domain.records import (
     ADMIN_ACTOR,
     admin_delete_record,
@@ -60,6 +64,7 @@ from .common import (
     json_response,
     parse_int_query,
     read_json_body,
+    read_raw_body,
     require_admin,
 )
 
@@ -237,6 +242,26 @@ async def admin_list_hosted_apps(request: Request) -> JSONResponse:
     await require_admin(request)
     apps = await run_in_threadpool(list_hosted_apps, ctx.config.paths.apps_dir)
     return json_response({"apps": apps})
+
+
+async def admin_create_hosted_app(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    name = request.query_params.get("name")
+    filename = request.query_params.get("filename")
+    if name is None:
+        raise bad_request("缺少 name 查询参数", field="name")
+    if filename is None:
+        raise bad_request("缺少 filename 查询参数", field="filename")
+    data = await read_raw_body(request, max_bytes=ctx.config.limits.max_request_bytes)
+    app = await run_in_threadpool(
+        create_hosted_app,
+        ctx.config.paths.apps_dir,
+        name,
+        filename,
+        data,
+    )
+    return json_response({"app": app}, status_code=201)
 
 
 async def admin_save_app_metadata(request: Request) -> JSONResponse:
@@ -622,6 +647,7 @@ def admin_routes() -> list[Route]:
         Route("/api/admin/overview", overview, methods=["GET"]),
         Route("/api/admin/settings", get_settings, methods=["GET"]),
         Route("/api/admin/apps", admin_list_hosted_apps, methods=["GET"]),
+        Route("/api/admin/apps", admin_create_hosted_app, methods=["POST"]),
         Route("/api/admin/apps/{name}/metadata", admin_save_app_metadata, methods=["PUT"]),
         Route("/api/admin/collections", admin_list_collections, methods=["GET"]),
         Route("/api/admin/collections", admin_create_collection, methods=["POST"]),

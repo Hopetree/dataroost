@@ -41,6 +41,35 @@ def payload_too_large(message: str = "请求体超过大小上限", *, details: 
     return DomainError("payload_too_large", message, status=413, details=details)
 
 
+async def read_raw_body(request: Request, *, max_bytes: int) -> bytes:
+    """Read a raw upload body with a hard byte limit (Content-Length + streamed)."""
+    content_length_raw = request.headers.get("content-length")
+    if content_length_raw is not None and content_length_raw.strip() != "":
+        if not content_length_raw.strip().isdigit():
+            raise bad_request("Content-Length 头部非法")
+        content_length = int(content_length_raw.strip())
+        if content_length > max_bytes:
+            raise payload_too_large(
+                f"请求体超过上限 {max_bytes} 字节",
+                details={"max_request_bytes": max_bytes, "content_length": content_length},
+            )
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > max_bytes:
+            raise payload_too_large(
+                f"请求体超过上限 {max_bytes} 字节",
+                details={"max_request_bytes": max_bytes},
+            )
+        chunks.append(chunk)
+    if total == 0:
+        raise bad_request("上传内容不能为空", field="file")
+    return b"".join(chunks)
+
+
 async def read_json_body(
     request: Request,
     *,
