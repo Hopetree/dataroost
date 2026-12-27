@@ -99,6 +99,10 @@ test('托管应用菜单：概览入口、列表、搜索与新标签打开', as
 
   const card = page.locator('.app-card')
   await expect(card).toHaveCount(1)
+  const gridColumns = await page
+    .locator('.app-grid')
+    .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+  expect(gridColumns).toBe(4)
   await expect(card).toContainText('Roost Todo')
   await expect(card).toContainText('/apps/todo/')
   await expect(card).toContainText('DataRoost 单 HTML 待办示例：离线可用、双向同步与冲突副本演示')

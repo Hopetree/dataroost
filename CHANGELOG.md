@@ -15,6 +15,7 @@
 
 ### Changed
 
+- 托管应用列表改为 4 列卡片网格布局，并针对较窄窗口自适应为 3/2/1 列，同时收紧卡片内边距与操作按钮尺寸以适配 4 列展示。
 - 移除托管应用页顶部的「生成元数据」弹窗与下载功能，仅保留每个应用卡片内的「编辑元数据」直接保存 `app.json`。
 - 管理台记录列表与 AI `list_records` 改为按最近更新倒序展示（`updated_at DESC, seq DESC, id ASC`）。
 - 恢复数据保留默认值为初始配置：`versions_per_record` 100、`version_retention_days` 180、`tombstone_retention_days` 90、`mutation_retention_days` 180、`change_log_retention_days` 30、`backup_keep` 14；维护任务间隔保持 24 小时。
