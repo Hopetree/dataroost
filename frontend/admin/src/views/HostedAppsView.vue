@@ -940,11 +940,9 @@ async function saveMetadata(): Promise<void> {
 .app-taxonomy {
   display: flex;
   align-items: center;
-  align-content: flex-start;
   gap: 6px;
-  min-height: 24px;
-  max-height: 54px;
-  flex-wrap: wrap;
+  height: 24px;
+  flex-wrap: nowrap;
   overflow: hidden;
 }
 
