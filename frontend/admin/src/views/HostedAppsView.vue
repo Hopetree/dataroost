@@ -119,45 +119,59 @@
               <div class="app-title-row">
                 <h3 class="app-title" :title="app.title">{{ app.title }}</h3>
                 <span v-if="app.featured" class="featured-mark" title="精选应用">★</span>
-                <span v-if="app.badge" class="app-badge">{{ app.badge }}</span>
+                <span v-if="app.badge" class="app-badge" :title="app.badge">{{ app.badge }}</span>
+                <span
+                  v-if="app.metadata_error"
+                  class="metadata-warning-icon"
+                  :title="app.metadata_error"
+                  aria-label="app.json 元数据有误，已回退或忽略部分字段"
+                >
+                  <el-icon><WarningFilled /></el-icon>
+                </span>
               </div>
-              <span class="app-name mono">{{ app.url }}</span>
+              <span class="app-name mono" :title="app.url">{{ app.url }}</span>
             </div>
-          </div>
-          <div
-            v-if="app.metadata_error"
-            class="metadata-warning"
-            :title="app.metadata_error"
-          >
-            <el-icon><WarningFilled /></el-icon>
-            <span>app.json 元数据有误，已回退或忽略部分字段</span>
           </div>
           <p class="app-desc" :class="{ muted: !app.description }">
             {{ app.description || '暂无描述' }}
           </p>
-          <div v-if="app.category || app.tags.length > 0" class="app-taxonomy">
+          <div class="app-taxonomy">
+            <span v-if="!app.category && app.tags.length === 0" class="taxonomy-empty">
+              未分类
+            </span>
             <button
               v-if="app.category"
               type="button"
               class="taxonomy-chip category-chip"
               :class="{ active: activeCategory === app.category }"
+              :title="app.category"
               @click="toggleCategory(app.category)"
             >
               {{ app.category }}
             </button>
             <button
-              v-for="tag in app.tags"
+              v-for="tag in visibleTags(app)"
               :key="tag"
               type="button"
               class="taxonomy-chip"
               :class="{ active: activeTag === tag }"
+              :title="`#${tag}`"
               @click="toggleTag(tag)"
             >
               #{{ tag }}
             </button>
+            <span
+              v-if="hiddenTags(app).length > 0"
+              class="taxonomy-chip taxonomy-more"
+              :title="hiddenTagsTitle(app)"
+            >
+              +{{ hiddenTags(app).length }}
+            </span>
           </div>
           <div class="app-card-foot">
-            <span class="app-updated muted">更新于 {{ formatDateTime(app.updated_at) }}</span>
+            <span class="app-updated muted" :title="formatDateTime(app.updated_at)">
+              更新于 {{ formatDateTime(app.updated_at) }}
+            </span>
             <div class="app-actions">
               <a class="app-open-btn" :href="app.url" target="_blank" rel="noopener noreferrer">
                 <el-icon><TopRight /></el-icon>
@@ -459,6 +473,22 @@ function toggleCategory(category: string): void {
 
 function toggleTag(tag: string): void {
   activeTag.value = activeTag.value === tag ? null : tag
+}
+
+const MAX_VISIBLE_TAGS = 3
+
+function visibleTags(app: HostedAppInfo): string[] {
+  return app.tags.slice(0, MAX_VISIBLE_TAGS)
+}
+
+function hiddenTags(app: HostedAppInfo): string[] {
+  return app.tags.slice(MAX_VISIBLE_TAGS)
+}
+
+function hiddenTagsTitle(app: HostedAppInfo): string {
+  return hiddenTags(app)
+    .map((tag) => `#${tag}`)
+    .join(' ')
 }
 
 function resetFilters(): void {
@@ -778,6 +808,10 @@ async function saveMetadata(): Promise<void> {
     box-shadow 0.15s ease;
 }
 
+.app-card > * {
+  min-width: 0;
+}
+
 .app-card:hover {
   border-color: var(--dr-border-strong);
   border-top-color: var(--app-accent);
@@ -793,7 +827,9 @@ async function saveMetadata(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 11px;
+  height: 40px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .app-avatar {
@@ -818,20 +854,24 @@ async function saveMetadata(): Promise<void> {
 .app-heading {
   min-width: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .app-title-row {
   display: flex;
   align-items: center;
   gap: 6px;
+  height: 20px;
   min-width: 0;
 }
 
 .app-title {
   margin: 0;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -846,6 +886,7 @@ async function saveMetadata(): Promise<void> {
 
 .app-badge {
   flex: none;
+  max-width: 84px;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--dr-primary-soft);
@@ -854,6 +895,21 @@ async function saveMetadata(): Promise<void> {
   font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metadata-warning-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  font-size: 13px;
+  cursor: help;
 }
 
 .app-name {
@@ -861,33 +917,20 @@ async function saveMetadata(): Promise<void> {
   margin-top: 2px;
   color: var(--dr-text-muted);
   font-size: 11.5px;
-  word-break: break-all;
-}
-
-.metadata-warning {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 7px;
-  background: rgba(217, 119, 6, 0.09);
-  color: #b45309;
-  font-size: 11.5px;
-  line-height: 1.4;
-  cursor: help;
-}
-
-.metadata-warning .el-icon {
-  flex: none;
-  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-desc {
   margin: 0;
-  min-height: 41px;
+  height: calc(1.65em * 2);
+  min-height: calc(1.65em * 2);
   color: var(--dr-text-secondary);
   font-size: 12.5px;
   line-height: 1.65;
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -896,11 +939,17 @@ async function saveMetadata(): Promise<void> {
 
 .app-taxonomy {
   display: flex;
+  align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  height: 24px;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .taxonomy-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 88px;
   padding: 2px 8px;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -910,10 +959,38 @@ async function saveMetadata(): Promise<void> {
   font-family: inherit;
   font-size: 11px;
   line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition:
     border-color 0.15s ease,
     background-color 0.15s ease,
     color 0.15s ease;
+}
+
+.taxonomy-chip.taxonomy-more,
+.taxonomy-empty {
+  flex: none;
+  cursor: default;
+}
+
+.taxonomy-chip.taxonomy-more {
+  max-width: none;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.taxonomy-chip.taxonomy-more:hover {
+  border-color: transparent;
+  color: var(--dr-text-secondary);
+}
+
+.taxonomy-empty {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  color: var(--dr-text-muted);
+  font-size: 11px;
 }
 
 .taxonomy-chip:hover {
@@ -935,42 +1012,49 @@ async function saveMetadata(): Promise<void> {
 
 .app-card-foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 8px;
   margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--dr-border);
 }
 
 .app-updated {
+  display: block;
   font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .app-actions :deep(.el-button) {
+  width: 100%;
+  margin-left: 0;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 6px;
   font-size: 12px;
 }
 
 .app-open-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   height: 28px;
-  padding: 0 11px;
+  padding: 0 6px;
   border-radius: 7px;
   background: var(--dr-primary);
   color: #ffffff;
   font-size: 12px;
   font-weight: 500;
   transition: filter 0.15s ease;
+  white-space: nowrap;
 }
 
 .app-open-btn:hover {
@@ -1130,7 +1214,7 @@ async function saveMetadata(): Promise<void> {
   line-height: 1.55;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .app-grid {
     grid-template-columns: 1fr;
   }
