@@ -390,6 +390,61 @@ test('客户端 Token、备份与只读设置', async ({ page }) => {
   await expect(page.getByText('retention.tombstone_retention_days')).toBeVisible()
 })
 
+test('客户端集合范围：长集合名完整显示不截断', async ({ page }) => {
+  const request = page.request
+  const csrf = await loginViaApi(request)
+  const longCollection = 'ext-work-todo.settings-and-extra-long-scope-name'
+  const collectionResp = await request.post('/api/admin/collections', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: { name: longCollection, mode: 'kv' },
+  })
+  expect(collectionResp.ok()).toBeTruthy()
+  const clientResp = await request.post('/api/admin/clients', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: {
+      name: 'E2E 长集合客户端',
+      kind: 'extension',
+      collections: [longCollection],
+    },
+  })
+  expect(clientResp.ok()).toBeTruthy()
+  const clientData = (await clientResp.json()) as { client: { id: string } }
+
+  try {
+    await page.goto('/admin/clients')
+    const row = page.getByRole('row', { name: /E2E 长集合客户端/ })
+    await expect(row).toBeVisible()
+    const tag = row.locator('.collection-tags .el-tag').first()
+    await expect(tag).toHaveText(longCollection)
+    const geometry = await tag.evaluate((element) => {
+      const tagEl = element as HTMLElement
+      const cell = tagEl.closest('.cell') as HTMLElement
+      const tagRect = tagEl.getBoundingClientRect()
+      const cellRect = cell.getBoundingClientRect()
+      return {
+        whiteSpace: getComputedStyle(tagEl).whiteSpace,
+        tagFits: tagEl.scrollWidth <= tagEl.clientWidth + 1,
+        cellFits: cell.scrollWidth <= cell.clientWidth + 1,
+        withinCell: tagRect.right <= cellRect.right + 1 && tagRect.left >= cellRect.left - 1,
+      }
+    })
+    expect(geometry.whiteSpace).toBe('normal')
+    expect(geometry.tagFits).toBe(true)
+    expect(geometry.cellFits).toBe(true)
+    expect(geometry.withinCell).toBe(true)
+  } finally {
+    await request.post(`/api/admin/clients/${clientData.client.id}/revoke`, {
+      headers: { 'X-CSRF-Token': csrf },
+    })
+    await request.delete(`/api/admin/clients/${clientData.client.id}`, {
+      headers: { 'X-CSRF-Token': csrf },
+    })
+    await request.delete(`/api/admin/collections/${longCollection}`, {
+      headers: { 'X-CSRF-Token': csrf },
+    })
+  }
+})
+
 test('单 HTML 托管示例：首次接入、离线编辑、冲突副本与恢复同步', async ({ page, context }) => {
   const request = page.request
   const csrf = await loginViaApi(request)

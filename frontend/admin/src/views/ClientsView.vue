@@ -34,16 +34,22 @@
             <el-tag :type="kindTagType(row.kind)" size="small" effect="light">{{ kindLabel(row.kind) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="集合范围" min-width="138">
+        <el-table-column label="集合范围" min-width="200">
           <template #default="{ row }">
-            <div v-if="row.collections === null" class="tag-row">
+            <div v-if="row.collections === null" class="tag-row collection-tags">
               <el-tag type="info" size="small" effect="plain">全部集合</el-tag>
             </div>
-            <div v-else-if="row.collections.length === 0" class="tag-row">
+            <div v-else-if="row.collections.length === 0" class="tag-row collection-tags">
               <el-tag type="danger" size="small" effect="plain">无可用集合</el-tag>
             </div>
-            <div v-else class="tag-row">
-              <el-tag v-for="item in row.collections" :key="item" size="small" effect="plain">
+            <div v-else class="tag-row collection-tags">
+              <el-tag
+                v-for="item in row.collections"
+                :key="item"
+                size="small"
+                effect="plain"
+                :title="item"
+              >
                 {{ item }}
               </el-tag>
             </div>
@@ -570,6 +576,25 @@ async function handleDelete(client: ClientInfo): Promise<void> {
 .clients-table :deep(.cell) {
   padding-left: 10px;
   padding-right: 10px;
+}
+
+.collection-tags {
+  min-width: 0;
+  gap: 5px;
+}
+
+.collection-tags :deep(.el-tag) {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding: 2px 7px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+  vertical-align: top;
 }
 
 .client-name {
