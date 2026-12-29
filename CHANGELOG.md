@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Added
 
 - 托管应用支持更新已存在应用：新增 `PUT /api/admin/apps/{name}`（管理员会话 + CSRF，查询参数 `filename` 与 `overwrite_metadata`，文件原始字节请求体沿用 `limits.max_app_upload_bytes` 独立上限），与管理台应用卡片「更新应用」入口；支持重新上传单页面 HTML（`.html`/`.htm`）或合规 ZIP 包，复用与创建应用一致的校验规则和原子替换流程（先校验 `.upload-*` 临时目录，再备份旧目录并整体替换 `apps/<name>/`，失败自动恢复旧目录，启动时清理或恢复遗留 `.replace-*` 备份）；更新时可通过「覆盖现有元数据」复选框选择保留现有 `app.json` 或使用上传包中的元数据（上传包不含 `app.json` 时移除旧元数据并回退到新 HTML 标题/描述）。
@@ -129,7 +131,8 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.2.0

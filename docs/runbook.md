@@ -14,7 +14,7 @@
 发布包命名 `dataroost-<version>.tar.gz`，解压后的目录只包含白名单文本文件：
 
 ```text
-dataroost-0.3.1/
+dataroost-0.4.0/
 ├── dataroost/            # Python 包（含 web/admin 与 web/sdk 静态文本产物）
 ├── tools/
 │   ├── runtime_gate.py
@@ -33,8 +33,8 @@ dataroost-0.3.1/
 ```
 
 ```bash
-tar -xzf dataroost-0.3.1.tar.gz
-cd dataroost-0.3.1
+tar -xzf dataroost-0.4.0.tar.gz
+cd dataroost-0.4.0
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report-$(date +%Y%m%d).txt
@@ -235,7 +235,7 @@ python3.12 -B -m dataroost serve
 - **AI 日志**：`dataroost.ai` 记录对话完成摘要（`conversation_id`、模型、轮次、工具数、工具失败数、待确认数、耗时）、工具调用失败（工具名/错误码/消息）与达到最大工具轮次；流式接口的后台失败记录 `AI chat stream failed`（含 `request_id`、`conversation_id`、模型、错误码与详情）；不记录用户对话内容、工具参数或结果原文。
 - **同步与后台日志**：同步批量写入中单条 mutation 遇到数据库 `OperationalError` 时，HTTP 仍返回 200 与逐条 `internal_error`，但会记录 `sync batch database error`（含 `request_id`、`client_id`、`mutation_id`、集合/记录 ID 与 traceback）；维护清理/自动备份、托管应用扫描与临时目录清理、知识文档读取失败、启动迁移与关闭也会记录摘要或警告（自动备份失败带 traceback）。
 - **脱敏约定**：**不记录** Token 明文、密码、Cookie、API Key、请求体/上传内容、对话消息以及工具参数/结果原文；只记录必要的元数据、错误码与截断后的错误详情。
-- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.3.1"}`。
+- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.4.0"}`。
 - `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
 
 ## 8. 升级
