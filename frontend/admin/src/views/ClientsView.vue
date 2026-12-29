@@ -23,7 +23,7 @@
         <el-button type="primary" size="small" @click="() => refetch()">重试</el-button>
       </div>
       <el-table v-else v-loading="isLoading" :data="clients" class="clients-table" style="width: 100%">
-        <el-table-column label="名称" min-width="140">
+        <el-table-column label="名称" min-width="240">
           <template #default="{ row }">
             <div class="client-name">{{ row.name }}</div>
             <div class="mono muted client-id">{{ row.id }}</div>
@@ -599,6 +599,7 @@ async function handleDelete(client: ClientInfo): Promise<void> {
 
 .client-name {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .client-id {
