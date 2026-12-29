@@ -814,6 +814,8 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .ai-sidebar-head {
@@ -839,6 +841,8 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
 .conversation-list {
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 8px;
 }
@@ -847,10 +851,14 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
   position: relative;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 4px;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 10px 30px 10px 11px;
   margin-bottom: 4px;
+  overflow: hidden;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
@@ -858,6 +866,8 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .conversation-item:hover {
@@ -874,20 +884,26 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
   background: var(--dr-primary-soft);
 }
 
-.conversation-title {
+.conversation-title,
+.conversation-meta {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.conversation-title {
+  font-size: 13px;
+  font-weight: 550;
+}
+
 .conversation-meta {
-  overflow: hidden;
   color: var(--dr-text-muted);
   font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .conversation-delete {
@@ -940,10 +956,12 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
 }
 
 .chat-heading {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .chat-title {
+  max-width: 100%;
   overflow: hidden;
   font-size: 14px;
   font-weight: 600;
@@ -1067,7 +1085,10 @@ async function handleCancelAction(action: AiPendingAction): Promise<void> {
 .message-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  max-width: 100%;
+  min-width: 0;
   font-size: 11.5px;
 }
 

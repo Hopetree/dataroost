@@ -704,13 +704,14 @@ test('AI 助手过程：实时展示模型分析与工具调用状态', async ({
   const address = upstream.address()
   const port = typeof address === 'object' && address ? address.port : 0
   try {
+    const longModel = 'e2e-stream-model-with-very-long-name-for-overflow-layout-regression'
     const settingsResponse = await request.put('/api/admin/ai/settings', {
       headers: { 'X-CSRF-Token': csrf },
       data: {
         base_url: `http://127.0.0.1:${port}/v1`,
         api_key: 'e2e-stream-key',
-        models: ['e2e-stream-model'],
-        default_model: 'e2e-stream-model',
+        models: [longModel],
+        default_model: longModel,
       },
     })
     expect(settingsResponse.ok()).toBeTruthy()
@@ -723,7 +724,9 @@ test('AI 助手过程：实时展示模型分析与工具调用状态', async ({
     const composer = drawer.getByPlaceholder(
       '描述你要读取或处理的数据，例如：查看 todo.tasks 集合的记录并总结...',
     )
-    await composer.fill('读取平台当前配置')
+    await composer.fill(
+      '读取平台当前配置并检查所有集合同步状态以及托管应用客户端备份信息用于验证超长标题省略显示',
+    )
     await drawer.getByRole('button', { name: '发送' }).click()
 
     const liveTrace = drawer.locator('.process-trace.live')
@@ -751,6 +754,33 @@ test('AI 助手过程：实时展示模型分析与工具调用状态', async ({
     await expect(storedTrace).toContainText('集合不存在')
     await expect(storedTrace).toContainText('耗时')
     expect(upstreamCalls).toBe(2)
+
+    // Long conversation title/model/time must be clipped inside the sidebar
+    // without causing horizontal overflow in Chromium/Firefox/WebKit.
+    const conversationItem = drawer.locator('.conversation-item').first()
+    await expect(conversationItem).toBeVisible()
+    const overflow = await conversationItem.evaluate((element) => {
+      const item = element as HTMLElement
+      const title = item.querySelector('.conversation-title') as HTMLElement
+      const meta = item.querySelector('.conversation-meta') as HTMLElement
+      const list = item.parentElement as HTMLElement
+      const titleStyle = getComputedStyle(title)
+      const metaStyle = getComputedStyle(meta)
+      return {
+        titleOverflow: titleStyle.textOverflow,
+        metaOverflow: metaStyle.textOverflow,
+        titleClipped: title.scrollWidth > title.clientWidth,
+        metaClipped: meta.scrollWidth > meta.clientWidth,
+        itemNoOverflow: item.scrollWidth <= item.clientWidth + 1,
+        listNoOverflow: list.scrollWidth <= list.clientWidth + 1,
+      }
+    })
+    expect(overflow.titleOverflow).toBe('ellipsis')
+    expect(overflow.metaOverflow).toBe('ellipsis')
+    expect(overflow.titleClipped).toBe(true)
+    expect(overflow.metaClipped).toBe(true)
+    expect(overflow.itemNoOverflow).toBe(true)
+    expect(overflow.listNoOverflow).toBe(true)
   } finally {
     await new Promise<void>((resolve) => upstream.close(() => resolve()))
   }
