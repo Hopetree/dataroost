@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import re
-import time
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +45,7 @@ from ..domain.records import (
     list_record_versions,
     overall_stats,
 )
+from ..domain.timeutil import parse_iso, utc_now
 from ..domain.tokens import (
     create_client,
     delete_client,
@@ -227,14 +227,19 @@ async def logout(request: Request) -> JSONResponse:
 # ---------------------------------------------------------------------------
 
 
-def _overview_sync(ctx: Any, started_mono: float, started_at_iso: str) -> dict[str, Any]:
+def _overview_sync(ctx: Any, started_at_iso: str) -> dict[str, Any]:
     stats = overall_stats(ctx.db)
     db_path = ctx.config.paths.database_path
     db_size = db_path.stat().st_size if db_path.exists() else 0
     wal_path = Path(str(db_path) + "-wal")
     wal_size = wal_path.stat().st_size if wal_path.exists() else 0
     backups = list_backups(ctx.config.paths.backups_dir)
-    uptime = max(time.monotonic() - started_mono, 0.0)
+    try:
+        # Wall-clock elapsed time so it matches the displayed started_at even
+        # across OS sleep/suspend (time.monotonic() on macOS pauses in sleep).
+        uptime = max((utc_now() - parse_iso(started_at_iso)).total_seconds(), 0.0)
+    except (AttributeError, TypeError, ValueError):
+        uptime = 0.0
     return {
         "version": __version__,
         "server_version": SERVER_VERSION,
@@ -264,7 +269,6 @@ async def overview(request: Request) -> JSONResponse:
     data = await run_in_threadpool(
         _overview_sync,
         ctx,
-        getattr(request.app.state, "started_mono", time.monotonic()),
         getattr(request.app.state, "started_at_iso", ""),
     )
     return json_response(data)

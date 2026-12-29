@@ -213,6 +213,21 @@ def test_overview_and_settings(env):
     assert data["head"] == 0
     assert data["backups_count"] == 0 and data["latest_backup"] is None
 
+    # Uptime is wall-clock time since started_at, so it stays consistent with
+    # the displayed start time even across OS sleep/suspend.
+    from datetime import timedelta
+
+    from dataroost.domain.timeutil import format_iso, utc_now
+
+    old_start = format_iso(utc_now() - timedelta(hours=5, minutes=10))
+    env.app.state.started_at_iso = old_start
+    shifted = env.client.get("/api/admin/overview", headers=headers)
+    assert shifted.status_code == 200
+    shifted_data = shifted.json()
+    assert shifted_data["started_at"] == old_start
+    assert shifted_data["uptime_seconds"] >= 5 * 3600 + 600
+    assert shifted_data["uptime_seconds"] < 5 * 3600 + 660
+
     settings = env.client.get("/api/admin/settings", headers=headers)
     assert settings.status_code == 200
     settings_data = settings.json()["settings"]

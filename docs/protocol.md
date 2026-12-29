@@ -427,6 +427,8 @@ meta = { editSeq }
 
 `overview` 响应字段：`version, server_version, protocol_version, database_size_bytes, database_file_size_bytes, database_wal_size_bytes, collections_count, records_count, tombstones_count, clients_count(可用：未吊销且未过期), clients_total, head, tombstone_watermark, backups_count, latest_backup, uptime_seconds, started_at, initialized_at, instance_id`。
 
+其中 `uptime_seconds` 为 `started_at` 到当前 UTC 时间的墙钟秒数（包含系统睡眠/挂起时间），与界面显示的启动时间保持一致。
+
 ### 7.3 备份文件名白名单
 
 ```regex

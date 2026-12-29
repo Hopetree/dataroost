@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -129,7 +128,6 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
-        app.state.started_mono = time.monotonic()
         app.state.started_at_iso = now_iso()
         try:
             removed = cleanup_stale_upload_dirs(config.paths.apps_dir)
@@ -172,6 +170,5 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.ctx = ctx
-    app.state.started_mono = time.monotonic()
     app.state.started_at_iso = now_iso()
     return app
