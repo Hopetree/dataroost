@@ -67,7 +67,7 @@ cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展�
 - `title` / `description` 优先级：`app.json` → HTML 元数据 → 目录名 / 空；其余字段缺省为 `category=""`、`tags=[]`、`icon=""`、`accent=""`、`badge=""`、`featured=false`、`order=1000`；
 - **未知字段会被忽略**，便于后续扩展元数据模型而保持向后兼容；
 - `app.json` 会被 `/apps/<name>/app.json` 静态可访问，**不要写入敏感信息**；
-- 管理台「托管应用」页支持「创建应用」上传 HTML/ZIP，每个应用卡片提供「编辑元数据」按钮：弹窗会预填当前元数据，实时预览并保存，后端原子写入 `apps/<name>/app.json`（保留已有未知字段）；
+- 管理台「托管应用」页支持「创建应用」上传 HTML/ZIP，已有应用卡片提供「更新应用」可重新上传单页面 HTML 或合规 ZIP 包（校验规则与创建一致）：更新会整体替换 `apps/<name>/` 文件并移除旧包中不在新包里的文件；弹窗中「覆盖现有元数据」复选框控制 `app.json`——不勾选时保留现有 `app.json`（若当前没有 `app.json`，则使用上传包中的 `app.json` 或新页面 HTML 元数据），勾选时使用上传包中的 `app.json`（若上传包不含 `app.json`，例如单 HTML，则移除现有 `app.json` 并改用新页面 HTML 元数据）。每个应用卡片仍提供「编辑元数据」按钮：弹窗会预填当前元数据，实时预览并保存，后端原子写入 `apps/<name>/app.json`（保留已有未知字段）；
 - 若 `app.json` 不是合法 JSON、不是对象或个别字段类型/长度/格式错误：管理台会显示「app.json 元数据有误」提示（悬停可看具体原因），合法字段仍生效，其余回退到 HTML 元数据；单个文件上限 64 KiB、UTF-8、拒绝重复键；
 - 支持同目录中文/emoji 等 UTF-8 内容；`app.json` 或 `index.html` 修改时间变化都会刷新卡片的更新时间。
 

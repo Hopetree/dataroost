@@ -174,8 +174,15 @@ class BodyLimitMiddleware:
             ctx = scope["app"].state.ctx
             raw = Headers(scope=scope).get("content-length")
             if raw is not None and raw.strip().isdigit():
+                method = scope.get("method")
+                path = scope.get("path", "")
                 is_app_upload = (
-                    scope.get("method") == "POST" and scope.get("path") == "/api/admin/apps"
+                    method == "POST" and path == "/api/admin/apps"
+                ) or (
+                    method == "PUT"
+                    and path.startswith("/api/admin/apps/")
+                    and path != "/api/admin/apps/"
+                    and "/" not in path[len("/api/admin/apps/"):]
                 )
                 limit_name = "max_app_upload_bytes" if is_app_upload else "max_request_bytes"
                 limit = (

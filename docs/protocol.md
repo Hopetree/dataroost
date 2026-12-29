@@ -15,7 +15,7 @@
   - 拒绝 `NaN`、`Infinity`、`-Infinity`；
   - 拒绝非法 Unicode 代理项；
   - 嵌套深度上限 `limits.json_max_depth`（默认 64，容器从第 1 层开始计数）；
-  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存；托管应用上传 `POST /api/admin/apps` 使用独立上限 `limits.max_app_upload_bytes`（默认 50 MiB）。JSON 端点要求 `Content-Type: application/json`（否则 415）。
+  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存；托管应用上传/更新 `POST /api/admin/apps` 与 `PUT /api/admin/apps/{name}` 使用独立上限 `limits.max_app_upload_bytes`（默认 50 MiB）。JSON 端点要求 `Content-Type: application/json`（否则 415）。
 - 除 `/api/v1/health` 与 `/api/admin/login` 外均需对应认证。错误统一格式：
 
 ```json
@@ -402,6 +402,7 @@ meta = { editSeq }
 | `GET` | `/api/admin/settings` | 只读生效配置（`branding`/`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
 | `GET` | `/api/admin/apps` | 托管应用列表 `{apps:[{name,title,description,category,tags,icon,accent,badge,featured,order,url,updated_at,metadata_error}]}`：扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接）；可选 `app.json` 覆盖/补充展示元数据，缺省回退页面 `<title>`/`<meta name="description">` 与目录名；按 `featured` 优先、`order` 升序、`name` 升序排列；`metadata_error` 在 `app.json` 非法时给出提示并回退 |
 | `POST` | `/api/admin/apps` | 创建托管应用（需 CSRF）：查询参数 `name`（目录名匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`）与 `filename`（仅 `.html`/`.htm`/`.zip`），请求体为文件原始字节（受 `limits.max_app_upload_bytes` 限制，默认 50 MiB，Content-Length 与实际读取双重校验）；HTML 单页保存为 `index.html`；ZIP 必须合规：根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许静态资源扩展名（`.html/.htm/.css/.js/.mjs/.json/.webmanifest/.txt/.xml/.map/.svg/.png/.jpg/.jpeg/.gif/.webp/.avif/.ico/.bmp/.woff/.woff2/.ttf/.otf`），禁止绝对路径、`..`、反斜杠、隐藏项、符号链接、加密条目及非 STORED/DEFLATED 压缩，自动忽略 `__MACOSX/`、`.DS_Store` 与 `Thumbs.db`，最多 1000 个文件、单文件 ≤ 64 MiB、解压总计 ≤ 128 MiB，`app.json` 若存在必须合法；临时目录原子落盘到 `apps/<name>/`，返回 201 `{app}`；已存在 → 409 `app_exists`；不合规 → 400；超限 → 413 |
+| `PUT` | `/api/admin/apps/{name}` | 更新已有托管应用（需 CSRF）：查询参数 `filename`（仅 `.html`/`.htm`/`.zip`）与 `overwrite_metadata`（`true`/`false`，默认 `false`），请求体为文件原始字节（受 `limits.max_app_upload_bytes` 限制，默认 50 MiB，Content-Length 与实际读取双重校验）；HTML/ZIP 校验、扩展名白名单、大小/数量限制与 `app.json` 校验均与 `POST /api/admin/apps` 一致；新包先写入 `.upload-*` 临时目录完整校验，再备份旧应用目录并整体替换 `apps/<name>/`（旧包中不在新包里的文件会被移除，失败时恢复旧目录并清理临时目录）；`overwrite_metadata=false` 时若现有应用存在合法 `app.json` 则保留原文件（忽略上传包中的 `app.json`），`overwrite_metadata=true` 时使用上传包中的 `app.json`（上传包不含 `app.json` 时会移除现有 `app.json` 并回退到新页面 HTML 元数据）；返回 200 `{app}`；应用不存在/名称非法 → 404；不合规或参数非法 → 400；超限 → 413 |
 | `PUT` | `/api/admin/apps/{name}/metadata` | 更新应用元数据：请求体为 `app.json` 字段对象（需 CSRF）；按 `app.json` 规则校验，失败 400 且不修改原文件；校验通过后原子写入 `apps/<name>/app.json`（清理空值/默认值并保留已有未知字段），返回 `{app}`（与列表项同结构）；应用不存在或名称非法 → 404 |
 | `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`data_bytes`（存活记录规范化 JSON 的 UTF-8 字节数）、`history_bytes`（全部版本行 JSON 字节数）、`size_bytes`（`data_bytes + history_bytes`，不含 SQLite 页/索引开销）、`last_change_at`） |
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |

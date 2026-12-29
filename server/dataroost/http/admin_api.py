@@ -33,6 +33,7 @@ from ..domain.hosted_apps import (
     create_hosted_app,
     list_hosted_apps,
     save_hosted_app_metadata,
+    update_hosted_app,
 )
 from ..domain.records import (
     ADMIN_ACTOR,
@@ -310,6 +311,37 @@ async def admin_create_hosted_app(request: Request) -> JSONResponse:
         data,
     )
     return json_response({"app": app}, status_code=201)
+
+
+async def admin_update_hosted_app(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    filename = request.query_params.get("filename")
+    if filename is None:
+        raise bad_request("缺少 filename 查询参数", field="filename")
+    overwrite_raw = request.query_params.get("overwrite_metadata")
+    if overwrite_raw is None or overwrite_raw == "":
+        overwrite_metadata = False
+    else:
+        lowered = overwrite_raw.strip().lower()
+        if lowered in ("1", "true", "yes"):
+            overwrite_metadata = True
+        elif lowered in ("0", "false", "no"):
+            overwrite_metadata = False
+        else:
+            raise bad_request(
+                "overwrite_metadata 必须是 true 或 false", field="overwrite_metadata"
+            )
+    data = await read_raw_body(request, max_bytes=ctx.config.limits.max_app_upload_bytes)
+    app = await run_in_threadpool(
+        update_hosted_app,
+        ctx.config.paths.apps_dir,
+        request.path_params["name"],
+        filename,
+        data,
+        overwrite_metadata=overwrite_metadata,
+    )
+    return json_response({"app": app})
 
 
 async def admin_save_app_metadata(request: Request) -> JSONResponse:
@@ -697,6 +729,7 @@ def admin_routes() -> list[Route]:
         Route("/api/admin/settings", get_settings, methods=["GET"]),
         Route("/api/admin/apps", admin_list_hosted_apps, methods=["GET"]),
         Route("/api/admin/apps", admin_create_hosted_app, methods=["POST"]),
+        Route("/api/admin/apps/{name}", admin_update_hosted_app, methods=["PUT"]),
         Route("/api/admin/apps/{name}/metadata", admin_save_app_metadata, methods=["PUT"]),
         Route("/api/admin/collections", admin_list_collections, methods=["GET"]),
         Route("/api/admin/collections", admin_create_collection, methods=["POST"]),

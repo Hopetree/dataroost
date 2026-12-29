@@ -698,6 +698,26 @@ def _upload_app(env, name: str, filename: str, data: bytes, *, headers: dict[str
     )
 
 
+def _update_app(
+    env,
+    name: str,
+    filename: str,
+    data: bytes,
+    *,
+    overwrite_metadata: bool | None = None,
+    headers: dict[str, str] | None = None,
+):
+    params = {"filename": filename}
+    if overwrite_metadata is not None:
+        params["overwrite_metadata"] = "true" if overwrite_metadata else "false"
+    return env.client.put(
+        f"/api/admin/apps/{name}",
+        params=params,
+        content=data,
+        headers=headers if headers is not None else env.admin_client(),
+    )
+
+
 def test_create_hosted_app_from_single_html(env):
     headers = env.admin_client()
     html = (
@@ -780,6 +800,213 @@ def test_create_hosted_app_from_zip_and_top_level_folder(env):
     assert folder_created.json()["app"]["title"] == "目录包"
     assert (env.config.paths.apps_dir / "folderapp" / "index.html").is_file()
     assert (env.config.paths.apps_dir / "folderapp" / "css" / "style.css").is_file()
+
+
+def test_update_hosted_app_preserves_or_overwrites_metadata(env):
+    headers = env.admin_client()
+    old_metadata = json.dumps(
+        {
+            "title": "旧标题",
+            "description": "旧描述",
+            "category": "旧分类",
+            "tags": ["旧标签"],
+            "unknown_field": "keep-me",
+        },
+        ensure_ascii=False,
+    )
+    created = _upload_app(
+        env,
+        "update.app",
+        "v1.zip",
+        _make_zip(
+            {
+                "index.html": "<title>v1 页面</title><body>v1</body>",
+                "old.js": "old",
+                "app.json": old_metadata,
+            }
+        ),
+    )
+    assert created.status_code == 201, created.text
+    root = env.config.paths.apps_dir / "update.app"
+    assert (root / "old.js").read_text(encoding="utf-8") == "old"
+
+    v2_zip = _make_zip(
+        {
+            "index.html": "<title>v2 页面</title><body>v2</body>",
+            "new.js": "new",
+            "app.json": json.dumps(
+                {"title": "新包标题", "category": "新分类", "tags": ["新标签"]},
+                ensure_ascii=False,
+            ),
+        }
+    )
+    preserved = _update_app(env, "update.app", "v2.zip", v2_zip, overwrite_metadata=False)
+    assert preserved.status_code == 200, preserved.text
+    app = preserved.json()["app"]
+    assert app["title"] == "旧标题"
+    assert app["description"] == "旧描述"
+    assert app["category"] == "旧分类"
+    assert app["tags"] == ["旧标签"]
+    assert app["metadata_error"] is None
+    assert "v2" in (root / "index.html").read_text(encoding="utf-8")
+    assert (root / "new.js").read_text(encoding="utf-8") == "new"
+    assert not (root / "old.js").exists()
+    raw_preserved = json.loads((root / "app.json").read_text(encoding="utf-8"))
+    assert raw_preserved["title"] == "旧标题"
+    assert raw_preserved["unknown_field"] == "keep-me"
+    assert "v2" in env.client.get("/apps/update.app/").text
+
+    overwritten = _update_app(
+        env,
+        "update.app",
+        "v3.zip",
+        _make_zip(
+            {
+                "index.html": "<title>v3 页面</title><body>v3</body>",
+                "app.json": json.dumps(
+                    {
+                        "title": "覆盖后的标题",
+                        "description": "覆盖后的描述",
+                        "category": "覆盖分类",
+                        "tags": ["新标签"],
+                    },
+                    ensure_ascii=False,
+                ),
+            }
+        ),
+        overwrite_metadata=True,
+    )
+    assert overwritten.status_code == 200, overwritten.text
+    app = overwritten.json()["app"]
+    assert app["title"] == "覆盖后的标题"
+    assert app["description"] == "覆盖后的描述"
+    assert app["category"] == "覆盖分类"
+    assert app["tags"] == ["新标签"]
+    assert not (root / "new.js").exists()
+    overwritten_meta = json.loads((root / "app.json").read_text(encoding="utf-8"))
+    assert "unknown_field" not in overwritten_meta
+
+    html_v4 = (
+        "<!doctype html><html><head><title>HTML 页面标题</title>"
+        '<meta name="description" content="HTML 页面描述"></head>'
+        "<body>html v4</body></html>"
+    )
+    preserved_html = _update_app(
+        env, "update.app", "v4.html", html_v4.encode(), overwrite_metadata=False
+    )
+    assert preserved_html.status_code == 200, preserved_html.text
+    app = preserved_html.json()["app"]
+    assert app["title"] == "覆盖后的标题"
+    assert app["description"] == "覆盖后的描述"
+    assert (root / "app.json").is_file()
+    assert "html v4" in (root / "index.html").read_text(encoding="utf-8")
+
+    html_v5 = (
+        "<!doctype html><html><head><title>HTML 覆盖标题</title>"
+        '<meta name="description" content="HTML 覆盖描述"></head>'
+        "<body>html v5</body></html>"
+    )
+    overwritten_html = _update_app(
+        env, "update.app", "v5.html", html_v5.encode(), overwrite_metadata=True
+    )
+    assert overwritten_html.status_code == 200, overwritten_html.text
+    app = overwritten_html.json()["app"]
+    assert app["title"] == "HTML 覆盖标题"
+    assert app["description"] == "HTML 覆盖描述"
+    assert app["category"] == ""
+    assert app["tags"] == []
+    assert app["metadata_error"] is None
+    assert not (root / "app.json").exists()
+    assert "html v5" in (root / "index.html").read_text(encoding="utf-8")
+
+    # Omitting overwrite_metadata defaults to preserving existing metadata.
+    env.client.put(
+        "/api/admin/apps/update.app/metadata",
+        json={"title": "默认保留标题"},
+        headers=headers,
+    )
+    default_preserved = _update_app(env, "update.app", "v6.html", b"<title>v6</title>")
+    assert default_preserved.status_code == 200, default_preserved.text
+    assert default_preserved.json()["app"]["title"] == "默认保留标题"
+
+    # If the existing app has no app.json, a package-provided app.json still applies.
+    fresh = _upload_app(
+        env, "fresh.app", "v1.html", b"<html><head><title>Fresh v1</title></head></html>"
+    )
+    assert fresh.status_code == 201, fresh.text
+    fresh_zip = _make_zip(
+        {
+            "index.html": "<title>Fresh v2</title>",
+            "app.json": json.dumps({"title": "包内元数据"}, ensure_ascii=False),
+        }
+    )
+    fresh_updated = _update_app(
+        env, "fresh.app", "v2.zip", fresh_zip, overwrite_metadata=False
+    )
+    assert fresh_updated.status_code == 200, fresh_updated.text
+    assert fresh_updated.json()["app"]["title"] == "包内元数据"
+
+
+def test_update_hosted_app_rejects_invalid_and_keeps_existing(env):
+    headers = env.admin_client()
+    original_html = "<!doctype html><html><head><title>旧应用</title></head><body>v1</body></html>"
+    created = _upload_app(env, "stable.app", "v1.html", original_html.encode())
+    assert created.status_code == 201, created.text
+    meta = env.client.put(
+        "/api/admin/apps/stable.app/metadata",
+        json={"title": "稳定元数据", "tags": ["稳定"]},
+        headers=headers,
+    )
+    assert meta.status_code == 200, meta.text
+    root = env.config.paths.apps_dir / "stable.app"
+    original_index = (root / "index.html").read_text(encoding="utf-8")
+    original_meta = (root / "app.json").read_text(encoding="utf-8")
+
+    cases: list[tuple[str, bytes]] = [
+        ("bad.zip", b"not a zip"),
+        ("missing.zip", _make_zip({"other.txt": "hello"})),
+        (
+            "badjson.zip",
+            _make_zip({"index.html": "<title>x</title>", "app.json": "{not-json"}),
+        ),
+        ("page.exe", b"x"),
+        ("page.html", b""),
+    ]
+    for filename, data in cases:
+        response = _update_app(env, "stable.app", filename, data, overwrite_metadata=True)
+        assert response.status_code == 400, (filename, response.text)
+        assert (root / "index.html").read_text(encoding="utf-8") == original_index
+        assert (root / "app.json").read_text(encoding="utf-8") == original_meta
+        leftovers = [
+            item
+            for item in env.config.paths.apps_dir.iterdir()
+            if item.name.startswith((".upload-", ".replace-"))
+        ]
+        assert leftovers == [], filename
+
+    no_csrf = env.client.put(
+        "/api/admin/apps/stable.app?filename=x.html", content=b"<html></html>"
+    )
+    assert no_csrf.status_code == 403
+    missing = _update_app(
+        env, "missing.app", "new.html", b"<html></html>", overwrite_metadata=False
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "not_found"
+    invalid_flag = env.client.put(
+        "/api/admin/apps/stable.app?filename=p.html&overwrite_metadata=maybe",
+        content=b"<html></html>",
+        headers=headers,
+    )
+    assert invalid_flag.status_code == 400
+    assert invalid_flag.json()["error"]["details"]["field"] == "overwrite_metadata"
+    missing_filename = env.client.put(
+        "/api/admin/apps/stable.app",
+        content=b"<html></html>",
+        headers=headers,
+    )
+    assert missing_filename.status_code == 400
+    assert "v1" in env.client.get("/apps/stable.app/").text
 
 
 def test_create_hosted_app_rejects_noncompliant_uploads(env, monkeypatch):
@@ -872,6 +1099,18 @@ def test_cleanup_stale_upload_temp_dirs(tmp_path):
     assert real.exists()
     assert symlink.is_symlink()
     assert file_entry.exists()
+
+    restore_backup = apps_dir / ".replace-0123456789ab-ghostapp"
+    restore_backup.mkdir()
+    (restore_backup / "index.html").write_text("ghost", encoding="utf-8")
+    duplicate_backup = apps_dir / ".replace-0123456789ac-realapp"
+    duplicate_backup.mkdir()
+    (duplicate_backup / "index.html").write_text("stale backup", encoding="utf-8")
+    assert hosted_apps.cleanup_stale_upload_dirs(apps_dir) == 2
+    assert not restore_backup.exists()
+    assert (apps_dir / "ghostapp" / "index.html").read_text(encoding="utf-8") == "ghost"
+    assert not duplicate_backup.exists()
+    assert (apps_dir / "realapp" / "index.html").read_text(encoding="utf-8") == "keep"
     assert hosted_apps.cleanup_stale_upload_dirs(tmp_path / "missing") == 0
 
 
@@ -892,6 +1131,10 @@ def test_app_upload_uses_separate_limit_above_max_request_bytes(env):
     response = _upload_app(env, "large.app", "large.html", payload)
     assert response.status_code == 201, response.text
     target = env.config.paths.apps_dir / "large.app" / "index.html"
+    assert target.stat().st_size == len(payload)
+
+    updated = _update_app(env, "large.app", "large-v2.html", payload, overwrite_metadata=True)
+    assert updated.status_code == 200, updated.text
     assert target.stat().st_size == len(payload)
 
 

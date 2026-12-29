@@ -594,6 +594,77 @@ test('创建应用：上传单页面 HTML', async ({ page, context }) => {
   await newPage.close()
 })
 
+test('更新应用：重新上传包并选择是否覆盖元数据', async ({ page }) => {
+  const request = page.request
+  const csrf = await loginViaApi(request)
+  const initialHtml =
+    '<!doctype html><html><head><title>旧页面标题</title></head>' +
+    '<body><h1>Old Version</h1></body></html>'
+  const created = await request.post('/api/admin/apps?name=e2e.update&filename=old.html', {
+    headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'text/html' },
+    data: Buffer.from(initialHtml, 'utf-8'),
+  })
+  expect(created.ok()).toBeTruthy()
+  const metadataResponse = await request.put('/api/admin/apps/e2e.update/metadata', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: {
+      title: '保留的旧元数据',
+      description: '旧描述',
+      category: '旧分类',
+      tags: ['旧标签'],
+    },
+  })
+  expect(metadataResponse.ok()).toBeTruthy()
+
+  await page.goto('/admin/apps')
+  const card = page.locator('.app-card[data-app-name="e2e.update"]')
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('保留的旧元数据')
+
+  await card.getByRole('button', { name: '更新应用' }).click()
+  const dialog = page.getByRole('dialog', { name: /更新应用/ })
+  await expect(dialog).toBeVisible()
+  const newHtml =
+    '<!doctype html><html><head><title>新页面标题</title>' +
+    '<meta name="description" content="新页面描述"></head>' +
+    '<body><h1>New Version</h1></body></html>'
+  await dialog.locator('#update-app-file').setInputFiles({
+    name: 'new.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(newHtml, 'utf-8'),
+  })
+  const overwrite = dialog.getByRole('checkbox', { name: '覆盖现有元数据' })
+  await expect(overwrite).not.toBeChecked()
+  await dialog.getByRole('button', { name: '更新应用' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('应用 e2e.update 已更新')).toBeVisible()
+  await expect(card).toContainText('保留的旧元数据')
+  await expect(card).toContainText('旧描述')
+  await expect(card).not.toContainText('新页面标题')
+  expect(await (await request.get('/apps/e2e.update/')).text()).toContain('New Version')
+
+  await card.getByRole('button', { name: '更新应用' }).click()
+  const dialog2 = page.getByRole('dialog', { name: /更新应用/ })
+  await expect(dialog2).toBeVisible()
+  const overwriteHtml =
+    '<!doctype html><html><head><title>覆盖后的页面标题</title>' +
+    '<meta name="description" content="覆盖后的页面描述"></head>' +
+    '<body><h1>Overwritten Version</h1></body></html>'
+  await dialog2.locator('#update-app-file').setInputFiles({
+    name: 'v3.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(overwriteHtml, 'utf-8'),
+  })
+  await dialog2.getByText('覆盖现有元数据', { exact: true }).click()
+  await dialog2.getByRole('button', { name: '更新应用' }).click()
+  await expect(dialog2).toBeHidden()
+  await expect(card).toContainText('覆盖后的页面标题')
+  await expect(card).toContainText('覆盖后的页面描述')
+  await expect(card).not.toContainText('保留的旧元数据')
+  await expect(card).not.toContainText('旧分类')
+  expect(await (await request.get('/apps/e2e.update/')).text()).toContain('Overwritten Version')
+})
+
 test('修改管理员密码：保留当前会话并可使新密码登录', async ({ page, request }) => {
   await loginViaApi(page.request)
   await page.goto('/admin/')

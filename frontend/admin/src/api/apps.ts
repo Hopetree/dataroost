@@ -30,3 +30,22 @@ export function createHostedApp(input: {
     contentType: input.file.type || 'application/octet-stream',
   })
 }
+
+export function updateHostedApp(input: {
+  name: string
+  file: File
+  overwriteMetadata: boolean
+}): Promise<{ app: HostedAppInfo }> {
+  return apiFetch<{ app: HostedAppInfo }>(
+    `/api/admin/apps/${encodeURIComponent(input.name)}`,
+    {
+      method: 'PUT',
+      query: {
+        filename: input.file.name,
+        overwrite_metadata: input.overwriteMetadata ? 'true' : 'false',
+      },
+      rawBody: input.file,
+      contentType: input.file.type || 'application/octet-stream',
+    },
+  )
+}

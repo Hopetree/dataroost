@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changePassword, getBranding } from '@/api/admin'
-import { createHostedApp, listHostedApps, saveHostedAppMetadata } from '@/api/apps'
+import {
+  createHostedApp,
+  listHostedApps,
+  saveHostedAppMetadata,
+  updateHostedApp,
+} from '@/api/apps'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
 import {
   createClient,
@@ -205,5 +210,19 @@ describe('resource API modules', () => {
     expect(uploadCall?.[1].body).toBe(uploadFile)
     expect(uploadCall?.[1].headers['Content-Type']).toBe('text/html')
     expect(uploadCall?.[1].headers['X-CSRF-Token']).toBe('csrf-upload')
+
+    fetchMock.mockResolvedValueOnce(ok({ app: { name: 'demo', title: 'Demo v2' } }))
+    const updateFile = new File(['<!doctype html><title>Demo v2</title>'], 'demo-v2.html', {
+      type: 'text/html',
+    })
+    await updateHostedApp({ name: 'demo', file: updateFile, overwriteMetadata: true })
+    const updateCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1]
+    expect(updateCall?.[0]).toBe(
+      '/api/admin/apps/demo?filename=demo-v2.html&overwrite_metadata=true',
+    )
+    expect(updateCall?.[1].method).toBe('PUT')
+    expect(updateCall?.[1].body).toBe(updateFile)
+    expect(updateCall?.[1].headers['Content-Type']).toBe('text/html')
+    expect(updateCall?.[1].headers['X-CSRF-Token']).toBe('csrf-upload')
   })
 })

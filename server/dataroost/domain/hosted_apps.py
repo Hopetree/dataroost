@@ -8,6 +8,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import shutil
 import stat
 import tempfile
@@ -59,6 +60,8 @@ _ALLOWED_APP_EXTENSIONS = frozenset(
 )
 _IGNORED_ZIP_BASENAMES = frozenset({".DS_Store", "Thumbs.db"})
 _UPLOAD_TEMP_PREFIX = ".upload-"
+_REPLACE_BACKUP_PREFIX = ".replace-"
+_REPLACE_BACKUP_RE = re.compile(r"^\.replace-([0-9a-f]{12})-(.+)$")
 _METADATA_FILE = "app.json"
 _KNOWN_METADATA_FIELDS = frozenset(
     {"title", "description", "category", "tags", "icon", "accent", "badge", "featured", "order"}
@@ -619,7 +622,7 @@ def _extract_zip_package(root: Path, data: bytes) -> None:
 
 
 def cleanup_stale_upload_dirs(apps_dir: Path) -> int:
-    """Remove leftover ``.upload-*`` temp directories after an unclean shutdown."""
+    """Remove leftover upload temp dirs and recover interrupted replacements."""
     root = Path(apps_dir)
     if not root.is_dir():
         return 0
@@ -630,17 +633,95 @@ def cleanup_stale_upload_dirs(apps_dir: Path) -> int:
         logger.warning("扫描遗留上传临时目录失败 apps_dir=%s error=%s", root, exc)
         return 0
     for entry in entries:
-        if not entry.name.startswith(_UPLOAD_TEMP_PREFIX):
-            continue
-        try:
-            if entry.is_symlink() or not entry.is_dir():
+        if entry.name.startswith(_UPLOAD_TEMP_PREFIX):
+            try:
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+                shutil.rmtree(entry)
+                removed += 1
+            except OSError as exc:
+                logger.warning("清理遗留上传临时目录失败 path=%s error=%s", entry, exc)
                 continue
-            shutil.rmtree(entry)
-            removed += 1
-        except OSError as exc:
-            logger.warning("清理遗留上传临时目录失败 path=%s error=%s", entry, exc)
-            continue
+        elif entry.name.startswith(_REPLACE_BACKUP_PREFIX):
+            match = _REPLACE_BACKUP_RE.match(entry.name)
+            if match is None:
+                continue
+            app_name = match.group(2)
+            if not APP_NAME_RE.fullmatch(app_name):
+                continue
+            try:
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+                target = root / app_name
+                if target.exists() or target.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    os.rename(entry, target)
+                    logger.warning("恢复上次被中断替换的应用目录 app=%s", app_name)
+                removed += 1
+            except OSError as exc:
+                logger.warning("处理遗留应用替换备份失败 path=%s error=%s", entry, exc)
+                continue
     return removed
+
+
+def _create_upload_temp_dir(apps_root: Path) -> Path:
+    try:
+        return Path(tempfile.mkdtemp(prefix=_UPLOAD_TEMP_PREFIX, dir=str(apps_root)))
+    except OSError as exc:
+        raise DomainError("internal_error", f"无法创建上传临时目录: {exc}", status=500) from exc
+
+
+def _cleanup_temp_dir(temp_dir: Path | None) -> None:
+    if temp_dir is None:
+        return
+    try:
+        shutil.rmtree(temp_dir)
+    except OSError as exc:
+        logger.warning("清理上传临时目录失败 path=%s error=%s", temp_dir, exc)
+
+
+def _populate_upload_dir(temp_dir: Path, upload_name: str, payload: bytes) -> None:
+    if upload_name.lower().endswith((".html", ".htm")):
+        _write_single_html(temp_dir, payload)
+    else:
+        _extract_zip_package(temp_dir, payload)
+    _validate_index_html(temp_dir)
+    _metadata, metadata_error, _mtime = _read_json_metadata(temp_dir)
+    if metadata_error is not None:
+        raise bad_request(f"app.json 不合规：{metadata_error}", field="file")
+    os.chmod(temp_dir, 0o700)
+
+
+def _remove_upload_metadata(temp_dir: Path) -> None:
+    path = temp_dir / _METADATA_FILE
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def _existing_metadata_file(app_root: Path) -> Path | None:
+    metadata_path = app_root / _METADATA_FILE
+    try:
+        if metadata_path.is_symlink():
+            return None
+        resolved = metadata_path.resolve(strict=True)
+        if not resolved.is_file() or not _is_within(resolved, app_root):
+            return None
+        return resolved
+    except OSError:
+        return None
+
+
+def _preserve_metadata(temp_dir: Path, existing_metadata: Path) -> None:
+    _remove_upload_metadata(temp_dir)
+    destination = temp_dir / _METADATA_FILE
+    try:
+        shutil.copyfile(existing_metadata, destination)
+        os.chmod(destination, 0o600)
+    except OSError as exc:
+        raise DomainError("internal_error", f"无法保留现有 app.json: {exc}", status=500) from exc
 
 
 def create_hosted_app(
@@ -663,26 +744,13 @@ def create_hosted_app(
             "app_exists", f"应用 {app_name} 已存在", status=409, details={"name": app_name}
         )
 
+    temp_dir: Path | None = _create_upload_temp_dir(apps_root)
     try:
-        temp_dir: Path | None = Path(
-            tempfile.mkdtemp(prefix=_UPLOAD_TEMP_PREFIX, dir=str(apps_root))
-        )
-    except OSError as exc:
-        raise DomainError("internal_error", f"无法创建上传临时目录: {exc}", status=500) from exc
-    try:
-        if upload_name.lower().endswith((".html", ".htm")):
-            _write_single_html(temp_dir, payload)
-        else:
-            _extract_zip_package(temp_dir, payload)
-        _validate_index_html(temp_dir)
-        _metadata, metadata_error, _mtime = _read_json_metadata(temp_dir)
-        if metadata_error is not None:
-            raise bad_request(f"app.json 不合规：{metadata_error}", field="file")
+        _populate_upload_dir(temp_dir, upload_name, payload)
         if target.exists() or target.is_symlink():
             raise DomainError(
                 "app_exists", f"应用 {app_name} 已存在", status=409, details={"name": app_name}
             )
-        os.chmod(temp_dir, 0o700)
         try:
             os.rename(temp_dir, target)
         except FileExistsError as exc:
@@ -695,17 +763,79 @@ def create_hosted_app(
             ) from exc
         temp_dir = None
     finally:
-        if temp_dir is not None:
-            try:
-                shutil.rmtree(temp_dir)
-            except OSError as exc:
-                logger.warning("清理上传临时目录失败 path=%s error=%s", temp_dir, exc)
+        _cleanup_temp_dir(temp_dir)
 
     resolved = _resolve_app_entry(apps_root, app_name)
     if resolved is None:  # pragma: no cover - defensive
         raise DomainError("internal_error", "应用创建后无法加载", status=500)
     _root, app_root, index_path = resolved
     return _describe_app(app_name, app_root, index_path)
+
+
+def update_hosted_app(
+    apps_dir: Path,
+    name: str,
+    filename: Any,
+    data: bytes,
+    *,
+    overwrite_metadata: bool = False,
+) -> dict[str, Any]:
+    """Replace an existing hosted app's files from a new HTML or ZIP package."""
+    upload_name = _validate_upload_filename(filename)
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        raise bad_request("上传文件不能为空", field="file")
+    payload = bytes(data)
+    apps_root = Path(apps_dir)
+    resolved = _resolve_app_entry(apps_root, name)
+    if resolved is None:
+        raise not_found("应用不存在")
+    root, app_root, _index_path = resolved
+    target = root / name
+    if target.is_symlink() or not target.is_dir() or target.resolve() != app_root:
+        raise not_found("应用不存在")
+    existing_metadata = _existing_metadata_file(app_root)
+
+    temp_dir: Path | None = _create_upload_temp_dir(root)
+    try:
+        _populate_upload_dir(temp_dir, upload_name, payload)
+        if not overwrite_metadata and existing_metadata is not None:
+            _preserve_metadata(temp_dir, existing_metadata)
+        if target.is_symlink() or not target.is_dir():
+            raise not_found("应用不存在")
+        backup_dir = root / f"{_REPLACE_BACKUP_PREFIX}{secrets.token_hex(6)}-{name}"
+        try:
+            os.rename(target, backup_dir)
+        except FileNotFoundError as exc:
+            raise not_found("应用不存在") from exc
+        except OSError as exc:
+            raise DomainError(
+                "internal_error", f"无法备份现有应用: {exc}", status=500
+            ) from exc
+        try:
+            os.rename(temp_dir, target)
+        except OSError as exc:
+            try:
+                os.rename(backup_dir, target)
+            except OSError:
+                logger.exception(
+                    "恢复被替换应用目录失败 backup=%s target=%s", backup_dir, target
+                )
+            raise DomainError(
+                "internal_error", f"无法保存应用: {exc}", status=500
+            ) from exc
+        temp_dir = None
+        try:
+            shutil.rmtree(backup_dir)
+        except OSError as exc:
+            logger.warning("清理被替换应用旧目录失败 path=%s error=%s", backup_dir, exc)
+    finally:
+        _cleanup_temp_dir(temp_dir)
+
+    resolved_after = _resolve_app_entry(root, name)
+    if resolved_after is None:  # pragma: no cover - defensive
+        raise DomainError("internal_error", "应用更新后无法加载", status=500)
+    _root, app_root_after, index_after = resolved_after
+    return _describe_app(name, app_root_after, index_after)
 
 
 def save_hosted_app_metadata(apps_dir: Path, name: str, payload: Any) -> dict[str, Any]:

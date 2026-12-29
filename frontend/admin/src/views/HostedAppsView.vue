@@ -4,8 +4,9 @@
       <div>
         <h1>托管应用</h1>
         <p>
-          数据目录 <code>apps/</code> 下的单 HTML 应用会自动出现在这里；也可以点击「创建应用」上传单页面
-          HTML 或合规 ZIP 包，并通过 <code>app.json</code> 或「编辑元数据」维护展示信息。
+          数据目录 <code>apps/</code> 下的单 HTML 应用会自动出现在这里；可以点击「创建应用」上传单页面
+          HTML 或合规 ZIP 包，也可以在已有应用卡片上点击「更新应用」重新上传新版本包，并通过
+          <code>app.json</code> 或「编辑元数据」维护展示信息。
         </p>
       </div>
       <div class="page-actions">
@@ -185,6 +186,10 @@
                 <el-icon><TopRight /></el-icon>
                 <span>打开</span>
               </a>
+              <el-button size="small" @click="openUpdateApp(app)">
+                <el-icon><Upload /></el-icon>
+                <span>更新应用</span>
+              </el-button>
               <el-button size="small" @click="openEditor(app)">
                 <el-icon><EditPen /></el-icon>
                 <span>编辑元数据</span>
@@ -426,6 +431,74 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="updateVisible"
+      :title="updateTarget ? `更新应用 · ${updateTarget.name}` : '更新应用'"
+      width="580px"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <p class="upload-intro muted">
+        上传新的单页面 HTML 或合规 ZIP 包将整体替换
+        <code>apps/{{ updateTarget?.name }}/</code> 中的现有文件（旧包中不在新包里的文件会被移除）。
+      </p>
+      <el-form label-position="top" @submit.prevent="submitUpdateApp">
+        <el-form-item label="应用文件" required>
+          <input
+            id="update-app-file"
+            ref="updateFileInput"
+            class="app-file-input"
+            type="file"
+            accept=".html,.htm,.zip"
+            @change="onUpdateFileChange"
+          />
+          <div v-if="updateForm.file" class="file-picked">
+            已选择：<span class="mono">{{ updateForm.file.name }}</span>
+            （{{ formatBytes(updateForm.file.size) }}）
+          </div>
+          <div class="field-hint muted">
+            支持单个 .html / .htm 单页面，或合规的 .zip 应用包；校验规则与创建应用一致。
+          </div>
+        </el-form-item>
+        <el-form-item label="元数据">
+          <el-checkbox v-model="updateForm.overwriteMetadata">覆盖现有元数据</el-checkbox>
+          <div class="field-hint muted">
+            不勾选：保留现有 <code>app.json</code> 元数据；如果当前没有 app.json，则使用上传包中的
+            app.json 或页面 HTML 元数据。<br />
+            勾选：使用上传包中的 <code>app.json</code> 覆盖现有元数据；如果上传包不含 app.json（例如单
+            HTML），将移除现有 app.json 并改用新页面 HTML 元数据。
+          </div>
+        </el-form-item>
+      </el-form>
+      <div class="upload-rules muted">
+        <strong>ZIP 合规要求</strong>
+        <ul>
+          <li>
+            根目录或唯一顶层目录下必须包含 UTF-8 编码的 <code>index.html</code>；
+          </li>
+          <li>
+            仅允许常见静态资源扩展名：HTML/CSS/JS/MJS/JSON/Webmanifest/TXT/XML/MAP、SVG/PNG/JPG/JPEG/GIF/WebP/AVIF/ICO/BMP、WOFF/WOFF2/TTF/OTF；
+          </li>
+          <li>
+            禁止路径穿越、绝对路径、反斜杠、隐藏文件/目录、符号链接、加密条目与可执行/服务端脚本；自动忽略
+            <code>__MACOSX</code>、<code>.DS_Store</code> 与 <code>Thumbs.db</code>；
+          </li>
+          <li>
+            最多 1000 个文件，单个文件 ≤ 64 MiB，解压后总大小 ≤ 128 MiB；上传体积同时受
+            <code>limits.max_app_upload_bytes</code> 限制（默认 50 MiB）；
+          </li>
+          <li>如包含 <code>app.json</code>，其内容必须符合应用元数据格式。</li>
+        </ul>
+      </div>
+      <template #footer>
+        <el-button @click="updateVisible = false">取消</el-button>
+        <el-button type="primary" :loading="updating" @click="submitUpdateApp">
+          <el-icon><Upload /></el-icon>
+          <span>更新应用</span>
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -438,12 +511,18 @@ import {
   Refresh,
   Search,
   TopRight,
+  Upload,
   WarningFilled,
 } from '@element-plus/icons-vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
-import { createHostedApp, listHostedApps, saveHostedAppMetadata } from '@/api/apps'
+import {
+  createHostedApp,
+  listHostedApps,
+  saveHostedAppMetadata,
+  updateHostedApp,
+} from '@/api/apps'
 import { errorMessage } from '@/api/http'
 import type { HostedAppInfo, HostedAppMetadata } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
@@ -775,6 +854,62 @@ async function submitCreateApp(): Promise<void> {
     ElMessage.error(errorMessage(error))
   } finally {
     creating.value = false
+  }
+}
+
+const updateVisible = ref(false)
+const updating = ref(false)
+const updateFileInput = ref<HTMLInputElement | null>(null)
+const updateTarget = ref<HostedAppInfo | null>(null)
+const updateForm = reactive<{ file: File | null; overwriteMetadata: boolean }>({
+  file: null,
+  overwriteMetadata: false,
+})
+
+function openUpdateApp(app: HostedAppInfo): void {
+  updateTarget.value = app
+  updateForm.file = null
+  updateForm.overwriteMetadata = false
+  if (updateFileInput.value) updateFileInput.value.value = ''
+  updateVisible.value = true
+}
+
+function onUpdateFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  updateForm.file = input.files?.[0] ?? null
+}
+
+async function submitUpdateApp(): Promise<void> {
+  if (updating.value) return
+  const app = updateTarget.value
+  if (!app) return
+  const file = updateForm.file
+  if (!file) {
+    ElMessage.warning('请选择要上传的 HTML 或 ZIP 文件')
+    return
+  }
+  const lower = file.name.toLowerCase()
+  if (!lower.endsWith('.html') && !lower.endsWith('.htm') && !lower.endsWith('.zip')) {
+    ElMessage.warning('仅支持 .html / .htm 单页面或 .zip 应用包')
+    return
+  }
+  updating.value = true
+  try {
+    await updateHostedApp({
+      name: app.name,
+      file,
+      overwriteMetadata: updateForm.overwriteMetadata,
+    })
+    ElMessage.success(`应用 ${app.name} 已更新`)
+    updateVisible.value = false
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['hostedApps'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+    ])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    updating.value = false
   }
 }
 
@@ -1157,7 +1292,7 @@ async function saveMetadata(): Promise<void> {
 
 .app-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1404,6 +1539,10 @@ async function saveMetadata(): Promise<void> {
   .meta-dialog-body,
   .meta-grid {
     grid-template-columns: 1fr;
+  }
+
+  .app-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>
