@@ -82,7 +82,7 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 ### 3.2 前端管理台（`frontend/admin/`）
 
-- Vue 3 `<script setup lang="ts">` + Composition API；服务端数据全部交给 `@tanstack/vue-query`，Pinia 只保存会话/CSRF、布局与主题偏好以及平台标识（`stores/branding.ts`，启动时从 `/api/branding` 加载名称/描述，失败回退默认 DataRoost / 本地数据中枢），不复制业务数据。
+- Vue 3 `<script setup lang="ts">` + Composition API；主要业务查询使用 `@tanstack/vue-query` 缓存（审计日志页使用组件内游标增量加载），Pinia 只保存会话/CSRF、布局与主题偏好以及平台标识（`stores/branding.ts`，启动时从 `/api/branding` 加载名称/描述，失败回退默认 DataRoost / 本地数据中枢），不复制业务数据。
 - API 请求全部经 `src/api/http.ts`（相对路径 `/api/admin/...` 与公开 `/api/branding`，不写死协议/主机/端口），自动注入 CSRF 头、归一化错误、401 清理会话并跳转登录。
 - 表单/JSON 编辑保存前本地校验；写操作使用稳定 `mutation_id`；写成功后精准失效相关 query key（恢复/删除同时失效记录详情、列表、版本与概览）。
 - 样式使用 `src/styles/main.css` 中的设计变量与自定义属性，主题通过 `html.dark` 切换；主题模式支持浅色 / 深色 / 跟随系统（`useUiStore` 管理并持久化，跟随系统时监听 `prefers-color-scheme`）；禁止在线字体、CDN、远程图片、远程 source map、`@font-face`。
@@ -100,10 +100,10 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 | 层级 | 位置 | 说明 |
 | --- | --- | --- |
 | 配置与 JSON 校验 | `tests/test_config.py`、`tests/test_jsonutil.py` | 配置严格校验（含 `[branding]`、`server.apps_port`/`apps_public_url`、`[ai] tls_verify`/`ca_file` 与非法值）、重复键/NaN/深度/规范序列化 |
-| 冲突矩阵 | `tests/test_conflict_matrix.py` | 协议 6.6 全表、幂等重放、校验错误、payload 限制 |
+| 冲突矩阵 | `tests/test_conflict_matrix.py` | 协议第 5 节冲突矩阵全表、幂等重放、校验错误、payload 限制 |
 | 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越、过期 Token 401 |
 | 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、概览、集合、记录 CRUD/409、版本/恢复、客户端 Token 创建/有效期/修改/轮换/吊销/删除、`/api/branding` 与 `/api/admin/settings` 平台标识、备份 |
-| 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py`、`tests/test_admin_features.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、`apps_origin`、排序/筛选数据、`POST /api/admin/apps` 单 HTML 页面/合规 ZIP 上传（含路径穿越/符号链接/隐藏项/扩展名/大小/元数据校验与原子落盘）、`PUT /api/admin/apps/{name}` 更新应用（同样校验、原子替换、保留/覆盖元数据、失败回滚与 `.replace-*` 清理恢复）、`PUT …/metadata` 原子写入与未知字段保留、重命名/删除应用（原子重命名、目标冲突 409、目录移除、鉴权与 CSRF）、独立托管应用来源（只挂载 `/apps/*`、`/sdk/*`、`/api/v1/*`；主端口旧 `/apps/` 302 跳转；管理/AI 路由不挂载）、路径/符号链接边界、管理台鉴权与 CSRF |
+| 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py`、`tests/test_admin_features.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、`apps_origin`、排序/筛选数据、`POST /api/admin/apps` 单 HTML 页面/合规 ZIP 上传（含路径穿越/符号链接/隐藏项/扩展名/大小/元数据校验与原子落盘）、`PUT /api/admin/apps/{name}` 更新应用（同样校验、原子替换、保留/覆盖元数据、失败回滚与 `.replace-*` 清理恢复）、`PUT …/metadata` 原子写入与未知字段保留、重命名/删除应用（原子重命名、目标冲突 409、目录移除、鉴权与 CSRF）、独立托管应用来源（只挂载 `/apps/*`、`/sdk/*`、`/api/v1/*` 与公开 `/api/branding`；主端口旧 `/apps/` 302 跳转；管理/AI 路由不挂载）、路径/符号链接边界、管理台鉴权与 CSRF |
 | 数据可携带性与审计 | `tests/test_admin_features.py` | 集合 JSON/NDJSON 导出（只含存活记录、按 ID 排序、下载头）、合并导入（自动创建集合、新增/更新/跳过相同载荷/复活墓碑、`import` 操作者、预校验全部记录、重复 ID/墓碑/格式/模式冲突/大小限制拒绝）、审计日志 API（倒序、`before_seq` 游标分页、集合/操作/操作者筛选与参数校验） |
 | AI 助手 | `tests/test_ai.py`、`tests/test_knowledge.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、平台文档检索与来源引用（BM25/CJK 分词、无迁移）、流式过程事件（NDJSON：`started`/`model_*`/`tool_*`/`done`/`error`）、工具步骤与耗时写入 `meta_json`（无迁移）、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 证书校验配置（默认兼容关闭/严格校验/私有 CA/ca_file 缺失错误）、设置接口返回 TLS 状态、错误处理 |
 | 日志与可观测性 | `tests/test_logging.py` | 日志轮转/权限/UTC 毫秒格式、请求字段（`request_id`/`client`/`remote`/`error_code`）、5xx DomainError 与未处理异常 traceback、同步批量数据库异常（OperationalError 可重试与其他 sqlite3.Error 不可重试）、AI 摘要/工具失败/流式上游错误、维护备份失败与知识文档读取警告、损坏密码记录、敏感信息不落日志 |

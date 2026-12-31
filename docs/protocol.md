@@ -2,7 +2,7 @@
 
 - 协议版本：`protocol_version = 1`（SDK 版本 `0.6.0`）
 - 适用服务版本：`0.6.0`
-- 管理台、管理 API 与同步 API 默认地址 `http://127.0.0.1:8654`；托管应用独立来源默认 `http://127.0.0.1:8655`（`server.apps_port`），提供 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不挂载 `/api/admin/*` 或 `/admin/*`
+- 管理台、管理 API 与同步 API 默认地址 `http://127.0.0.1:8654`；托管应用独立来源默认 `http://127.0.0.1:8655`（`server.apps_port`），提供 `/apps/*`、`/sdk/*`、`/api/v1/*` 与公开 `/api/branding`，不挂载 `/api/admin/*` 或 `/admin/*`
 
 ## 1. 通用约定
 
@@ -16,7 +16,7 @@
   - 拒绝非法 Unicode 代理项；
   - 嵌套深度上限 `limits.json_max_depth`（默认 64，容器从第 1 层开始计数）；
   - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存；托管应用上传/更新 `POST /api/admin/apps` 与 `PUT /api/admin/apps/{name}` 使用独立上限 `limits.max_app_upload_bytes`（默认 50 MiB），集合导入 `POST /api/admin/collections/{name}/import` 使用独立上限 `limits.max_import_bytes`（默认 50 MiB）。JSON 端点要求 `Content-Type: application/json`（否则 415）。
-- 除 `/api/v1/health` 与 `/api/admin/login` 外均需对应认证。错误统一格式：
+- 除 `/api/v1/health`、`/api/branding` 与 `/api/admin/login` 外均需对应认证。错误统一格式：
 
 ```json
 {
@@ -39,11 +39,11 @@
 | `invalid_json` | 400 | JSON 语法错误、重复键、NaN/Infinity、深度或 Unicode 非法 |
 | `unauthorized` | 401 | 缺少/无效/吊销/过期的 Token，未登录或会话过期，密码错误 |
 | `forbidden` | 403 | 集合白名单不允许（不泄露集合是否存在）、CSRF 校验失败 |
-| `not_found` | 404 | 集合、记录、版本、备份或客户端不存在 |
+| `not_found` | 404 | 集合、记录、版本、托管应用、备份或客户端不存在 |
 | `method_not_allowed` | 405 | 路由存在但方法不允许 |
 | `collection_mode_mismatch` | 409 | 集合已存在且模式不同（模式创建后不可修改） |
 | `collection_exists` | 409 | 管理台创建集合时名称已存在 |
-| `app_exists` | 409 | 管理台创建托管应用时应用目录名已存在 |
+| `app_exists` | 409 | 创建托管应用或重命名目标时应用目录名已存在 |
 | `rev_mismatch` | 409 | 管理端乐观锁失败，响应顶层附带 `current` |
 | `client_revoked` | 409 | 对已吊销客户端执行轮换或修改有效期 |
 | `client_expired` | 409 | 对已过期客户端执行 Token 轮换（需先调整有效期） |
@@ -57,7 +57,7 @@
 | `not_initialized` | 503 | 管理员尚未初始化（所有 `/api/admin/*`） |
 | `internal_error` | 500 | 未预期服务端错误 |
 
-同步批量中的单条 `error` 带有额外的 `retryable` 布尔值：校验类错误为 `false`（SDK 标记失败并停止自动重试），系统/临时错误为 `true`（保留在 outbox 重试）。
+同步批量中的单条 `error` 带有额外的 `retryable` 布尔值：校验类错误为 `false`（SDK 标记失败并停止自动重试）；数据库 `OperationalError` 等临时错误为 `true`（保留在 outbox 重试）；其他 `sqlite3.Error` 返回 `internal_error` 且 `retryable=false`。
 
 ### 1.2 通用校验规则
 
@@ -66,7 +66,7 @@
 - **`mutation_id`**：8–64 个字符，字符集 `[A-Za-z0-9._:-]`。同一客户端内唯一，重试保持不变；管理台写操作的幂等命名空间为 `admin`。
 - **`payload`**：任意合法 JSON 值（对象、数组、字符串、数字、布尔、`null`）。服务端以规范化 JSON 文本持久化：`sort_keys=True`、`ensure_ascii=False`、紧凑分隔符、拒绝 NaN/Infinity。`op=put` 必须携带 `payload` 键（值可以是 `null`）；`op=delete` 不允许出现 `payload` 键。规范化后 UTF-8 字节数上限 `limits.max_payload_bytes`（默认 524288，512 KiB）。服务端不校验业务 schema。
 - **`base_rev`**：非负整数。
-- **未知字段**：请求体中的未知字段被忽略（向前兼容）；管理端集合 PATCH 除外（明确拒绝未知字段）。
+- **未知字段**：请求体中的未知字段通常被忽略（向前兼容）；管理端集合 PATCH 与托管应用重命名明确拒绝未知字段。
 - `payload` 为 JSON `null` 的存活记录与墓碑是不同状态：前者存储文本 `"null"` 且 `deleted=false`，后者存储 SQL `NULL` 且 `deleted=true`，对外均表现为 `payload: null`。
 
 ## 2. 数据模型
@@ -374,7 +374,7 @@ meta = { editSeq }
 - 应用 key 满足记录 ID 规则且不以 `k_` / `h_` 开头 → 直接作为记录 ID，载荷为字符串值本身。
 - 其他 key → 载荷包装为 `{"$dr_key":"<原始 key>","value":"<字符串值>"}`：
   - 若 `k_` + `base64url(UTF-8 key)` 的 UTF-8 长度 ≤ 200 字节 → 记录 ID 使用该值；
-  - 否则记录 ID 为 `h_` + `base64url(sha256(UTF-8 key))`（46 字节固定长度）。
+  - 否则记录 ID 为 `h_` + `base64url(sha256(UTF-8 key))`（45 字节固定长度）。
 - 读取时 `k_`/`h_` 前缀且载荷为包装对象的记录透明还原原始 key 与值。包装/还原只发生在 KV 门面内，服务端不感知。
 
 ## 7. 管理 API `/api/admin`
@@ -388,10 +388,10 @@ meta = { editSeq }
   连续失败 5 次后锁定 30 秒（`429 rate_limited`，`Retry-After` 头与 `details.retry_after_seconds`）；登录成功清零计数；锁定过期后清零。状态为单进程内存态。
 - `GET /api/admin/session`：Cookie 有效返回 `{authenticated:true, csrf_token, expires_at}`；无效/过期 401。
 - `POST /api/admin/logout`：需会话 + CSRF，删除会话并清除 Cookie。
-- 所有非 `GET` 管理请求（包括 logout）必须携带 `X-CSRF-Token` 头且匹配会话的 `csrf_token`，否则 403 `forbidden`。
+- 除 `POST /api/admin/login` 外，所有非 `GET` 管理请求（包括 logout）必须携带 `X-CSRF-Token` 头且匹配会话的 `csrf_token`，否则 403 `forbidden`。
 - 重置管理员密码（`init --reset-password`）会删除全部管理会话。
 - 修改管理员密码（`POST /api/admin/password`，需会话 + CSRF）：`{current_password, new_password}`；校验当前密码，新密码需 8-1024 个字符、非纯空白且不得与当前密码相同；成功后保留当前管理会话并删除其他全部管理会话，返回 `{ok:true}`；当前密码错误/新密码不合法返回 400。
-- 管理端写操作与同步使用同一领域写入流程：生成正常 `rev/seq/change_log/record_versions`，actor/updated_by 为 `admin`，幂等命名空间 `admin`（`mutation_id` 重试返回已保存结果并标记 `replayed:true`）。集合删除仅通过管理端 `DELETE /api/admin/collections/{name}` 提供，同步 API 不提供删除集合。
+- 管理端写操作与同步使用同一领域写入流程：生成正常 `rev/seq/change_log/record_versions`，actor/updated_by 为 `admin`（集合导入写入记为 `import`），幂等命名空间 `admin`（`mutation_id` 重试返回已保存结果并标记 `replayed:true`）。集合删除仅通过管理端 `DELETE /api/admin/collections/{name}` 提供，同步 API 不提供删除集合。
 - 所有管理端写响应都是完整 mutation 结果：`{mutation_id, status, replayed, collection, id, rev, seq, record}`；乐观锁失败返回 409，响应顶层 `current` 为当前记录或 `null`，事务回滚（不保存幂等结果）。
 
 ### 7.2 端点清单
@@ -407,7 +407,7 @@ meta = { editSeq }
 | `DELETE` | `/api/admin/apps/{name}` | 删除已有托管应用（需 CSRF）：要求合法应用目录且包含 `index.html`，拒绝符号链接与越界路径，永久删除 `apps/<name>/` 全部文件；返回 `{ok:true, name}`；应用不存在/非法 → 404 |
 | `POST` | `/api/admin/apps/{name}/rename` | 重命名已有托管应用（需 CSRF）：请求体 `{new_name}`（`new_name` 匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`，不接受未知字段）；在同级 `apps/` 内原子重命名目录并保持文件/元数据不变；目标已存在 → 409 `app_exists`；源应用不存在 → 404；名称非法 → 400；返回 200 `{app}`（新名称与 `/apps/<new_name>/`） |
 | `PUT` | `/api/admin/apps/{name}/metadata` | 更新应用元数据：请求体为 `app.json` 字段对象（需 CSRF）；按 `app.json` 规则校验，失败 400 且不修改原文件；校验通过后原子写入 `apps/<name>/app.json`（清理空值/默认值并保留已有未知字段），返回 `{app}`（与列表项同结构）；应用不存在或名称非法 → 404 |
-| `GET` | `/api/admin/audit` | 审计日志时间线（只读）：查询参数 `limit`(1..admin_page_size_max，默认 50)、`before_seq`(可选，仅返回 `seq < before_seq`)、`collection`(精确集合名)、`op=put\|delete\|restore`、`actor`(精确操作者)；按 `seq` 倒序返回 `{items:[{seq,collection,record_id,rev,op,actor,created_at}], has_more, next_before_seq}`；非法参数 → 400 |
+| `GET` | `/api/admin/audit` | 审计日志时间线（只读）：查询参数 `limit`(1..admin_page_size_max，默认 `min(admin_page_size, 100)`，默认配置下为 50)、`before_seq`(可选，仅返回 `seq < before_seq`)、`collection`(精确集合名)、`op=put\|delete\|restore`、`actor`(精确操作者)；按 `seq` 倒序返回 `{items:[{seq,collection,record_id,rev,op,actor,created_at}], has_more, next_before_seq}`；非法参数 → 400 |
 | `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`data_bytes`（存活记录规范化 JSON 的 UTF-8 字节数）、`history_bytes`（全部版本行 JSON 字节数）、`size_bytes`（`data_bytes + history_bytes`，不含 SQLite 页/索引开销）、`last_change_at`） |
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |
 | `PATCH` | `/api/admin/collections/{name}` | 仅允许 `{schema_version}`；携带 `mode` 或未知字段 → 400；返回 `{collection}` |
@@ -477,19 +477,19 @@ meta = { editSeq }
 
 | 路径（来源） | 行为 |
 | --- | --- |
-| 主端口 `/api/branding` | 公开只读平台标识：`{"name":"...","description":"..."}`（来自配置 `[branding]`，`Cache-Control: no-store`，无需鉴权，用于管理台登录页与侧边栏） |
+| 主端口与托管应用端口 `/api/branding` | 公开只读平台标识：`{"name":"...","description":"..."}`（来自配置 `[branding]`，`Cache-Control: no-store`，无需鉴权，用于管理台登录页与侧边栏） |
 | 主端口 `/` | 302 → `/admin/` |
 | 主端口 `/admin`、`/admin/`、`/admin/<spa-route>` | 管理台 SPA；`/admin/*` 非文件路径回退 `index.html`；看起来像缺失文件（最后一段含 `.`）返回 404；`assets/*` 长缓存（immutable），`index.html` `no-cache` + CSP |
 | 主端口与托管应用端口 `/sdk/{filename}` | 仅允许 `dataroost-sync.esm.js`、`dataroost-sync.iife.js`；`Cache-Control: no-cache`、`Access-Control-Allow-Origin: *` |
 | 主端口 `/apps/<name>...` | 302 跳转到托管应用来源（`server.apps_public_url` 或请求 host + `server.apps_port`），不直接提供应用文件 |
 | 托管应用端口 `/apps/<name>/...` | 数据目录 `apps/<name>/` 下的自有 HTML 应用；`/apps/<name>` → 302 加斜杠；禁止路径穿越、`..`、反斜杠与 NUL；目录默认 `index.html`；`Cache-Control: no-cache` |
-| 托管应用端口其他路径 | 仅挂载 `/apps/*`、`/sdk/*`、`/api/v1/*`（与主端口共用同步 API）；`/admin/*`、`/api/admin/*` 及 AI 路由返回 404，不挂载 |
+| 托管应用端口其他路径 | 仅挂载 `/apps/*`、`/sdk/*`、`/api/v1/*`（与主端口共用同步 API）及公开 `/api/branding`；`/admin/*`、`/api/admin/*` 及 AI 路由返回 404，不挂载 |
 
 安全中间件与响应头：
 
 - **Host 校验**：`TrustedHostMiddleware` 只允许配置的 `allowed_hosts`（默认 `127.0.0.1`、`localhost`，自动忽略端口）；非法 Host 返回 400，防止 DNS rebinding。
 - **CORS**：默认关闭；仅当配置 `server.cors_allowed_origins`（不允许 `*`）时，对 `/api/v1/*` 生效（简单请求与 OPTIONS 预检）；**管理 API 永不返回 CORS 头**；不使用 Cookie 跨域。
-- **来源隔离**：托管应用运行在独立端口 `server.apps_port`（默认 8655），该来源只挂载 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不挂载管理台、管理 API 或 AI 路由；托管页面 JS 无法读取管理台会话响应或 CSRF，也不能跨来源调用管理 API。
+- **来源隔离**：托管应用运行在独立端口 `server.apps_port`（默认 8655），该来源只挂载 `/apps/*`、`/sdk/*`、`/api/v1/*` 与公开 `/api/branding`，不挂载管理台、管理 API 或 AI 路由；托管页面 JS 无法读取管理台会话响应或 CSRF，也不能跨来源调用管理 API。
 - **安全头**：所有响应带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`X-Request-ID`。
 - **管理台 CSP**：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。
 - **请求日志**：记录方法、路径、状态码、耗时、request_id、client_id、remote（来源 IP）与错误请求的 error_code；5xx 以 ERROR 级别记录错误码/消息/截断详情，未处理异常记录完整 traceback，500 响应保留 `X-Request-ID` 与安全响应头；不记录 Token 明文、密码、Cookie 值、API Key、请求体、对话内容或工具参数/结果原文。

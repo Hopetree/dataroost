@@ -119,7 +119,7 @@ sudo systemctl start dataroost
 
 ### 1.5 局域网访问与 TLS
 
-systemd 配置模板默认只监听 `127.0.0.1:8654` 且只信任 `127.0.0.1` / `localhost`。需要局域网访问时编辑 `/etc/dataroost/config.toml`：
+systemd 配置模板默认只监听 `127.0.0.1` 的 8654（主端口）与 8655（托管应用端口），且只信任 `127.0.0.1` / `localhost`。需要局域网访问时编辑 `/etc/dataroost/config.toml`：
 
 ```toml
 [server]
@@ -133,7 +133,7 @@ tls_keyfile = "/etc/dataroost/tls/key.pem"
 ```
 
 - `allowed_hosts` 必须包含客户端实际访问使用的 IP / 域名，否则返回 400 `Invalid host header`。
-- 需要同时开放 `port`（管理台/管理 API/同步 API）与 `apps_port`（`/apps/*`、`/sdk/*`、同源 `/api/v1/*`，默认 8655）两个端口；TLS 证书对两个端口同时生效。
+- 需要同时开放 `port`（管理台/管理 API/同步 API）与 `apps_port`（`/apps/*`、`/sdk/*`、同源 `/api/v1/*` 与公开 `/api/branding`，默认 8655）两个端口；TLS 证书对两个端口同时生效。
 - AI 上游证书校验可在 `[ai]` 配置：`tls_verify = true` 使用系统 CA，或 `ca_file = "/etc/dataroost/private-ca.pem"` 使用私有 CA（配置后即启用校验）；默认 `false` 兼容自签内网模型但存在中间人风险。
 - 证书与私钥需自行准备；私钥建议 `0640 root:dataroost`，并确保所在目录可被 `dataroost` 用户遍历读取。
 - 修改配置后执行 `sudo systemctl restart dataroost`。启用 TLS 后管理台使用 `https://` 访问。
@@ -148,6 +148,7 @@ sudo ln -sfn /opt/dataroost-0.6.0 /opt/dataroost
 # 可按需运行新版本门禁与 check；启动时若 schema 需要迁移会自动生成 pre-migrate-* 备份
 sudo systemctl start dataroost
 curl http://127.0.0.1:8654/api/v1/health
+curl http://127.0.0.1:8655/api/v1/health
 ```
 
 ```bash

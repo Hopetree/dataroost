@@ -7,7 +7,7 @@ DataRoost 的无框架 TypeScript 同步 SDK：为单 HTML 应用与浏览器扩
 - [浏览器扩展对接指南](../../docs/integration-extension.md)
 - [单 HTML 应用对接指南](../../docs/integration-html.md)
 
-构建产物（由后端同源提供）：
+构建产物（由后端在 `/sdk/` 提供，主端口与托管应用独立来源均可用）：
 
 - `/sdk/dataroost-sync.iife.js` → 全局变量 `window.Dataroost`
 - `/sdk/dataroost-sync.esm.js` → ESM 命名导出

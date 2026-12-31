@@ -316,7 +316,7 @@ await store.initialize({ strategy: 'merge' }) // 或 'server-wins'
 | `local-change` | 本地 `put` / `delete` 后触发 |
 
 - `doc` 冲突时 SDK 会把本地载荷保存为新的冲突副本记录并上传，然后采用服务器版本；管理台或扩展 UI 应提示用户核对并清理。
-- `kv` 同一记录冲突按协议采用最后写入者（LWW）并产生冲突事件，详见 `docs/protocol.md`。
+- `kv` 基于旧 `rev` 的写入由服务端返回 `superseded` 并按到达顺序采用最后写入者（LWW），不生成冲突副本或冲突事件；只有 `conflict` / `deleted_conflict` 等结果才会生成冲突副本并触发冲突事件，详见 `docs/protocol.md`。
 - 服务器墓碑被清理或从备份恢复导致游标失效时，SDK 会自动执行全量重同步（`resynced=true`），保留本地 pending 修改为冲突副本（`doc`）或按协议裁决，无需手工干预。
 - 不可重试的单条错误（如 `invalid_payload`、`payload_too_large`）会标记为 failed 并跳过后续自动同步；用户重新编辑该记录，或调用 `retryFailed()` 后会再次尝试。
 
@@ -370,7 +370,7 @@ SDK 本地记录 / 墓碑：13 / 1
 | 同步状态 | 当前同步生命周期，回答「现在是否正常、是否需要用户操作」。推荐状态：`已同步` / `同步中` / `待初始化` / `未配置` / `同步异常`（可另加 `离线`）。 | 配置完整性、同步状态机、最近 `synced` / `error` / `conflict` 事件；`strategy_required` 对应待初始化。 | 状态应反映真实生命周期，不要只根据 HTTP 请求是否发出判断；异常时配合「最近错误」给出可操作提示。 |
 | 初始化 | 集合是否已完成首次接入（首次建立游标与本地状态），推荐：`已完成` / `待初始化` / `未完成`。 | SDK `collection.stats().initialized` 或初始化流程结果。 | 与「同步状态」区分：首次接入需选择 `merge` / `server-wins` 时明确显示待初始化；初始化未完成时 `sync()` 会抛 `not_initialized`。 |
 | 服务地址 | 当前连接的 DataRoost 地址（`baseUrl`）及连通/授权前提；扩展展示站点权限状态（`已授权` / `未授权` / `未申请`），帮助区分网络/权限/Token 问题。 | 扩展配置中的 `baseUrl`；扩展用 `chrome.permissions.contains` 查询当前 origin。 | 不要显示 Token 或 Authorization 头；非默认地址需提示用户授权或检查站点权限。 |
-| 集合 | 当前配置实际使用的集合名与模式（`doc` / `kv`），多个集合用 ` · ` 分隔。 | 扩展配置/`createClient({ collections })` 声明；可辅助显示服务端 `meta` 中的集合信息。 | 集合名与模式必须和实际配置、服务端一致；出现 `collection_mode_mismatch` 时优先核对这一行。 |
+| 集合 | 当前配置实际使用的集合名与模式（`doc` / `kv`），多个集合用 ` · ` 分隔。 | 扩展配置/`createClient({ collections })` 声明；如需展示服务端集合列表，可调用 `GET /api/v1/collections`（需 Token）。 | 集合名与模式必须和实际配置、服务端一致；出现 `collection_mode_mismatch` 时优先核对这一行。 |
 | 最近同步 | 最近一次**成功完成**同步的本地时间及触发方式（`启动` / `定时触发` / `手动同步` / `安装` / `配置保存` 等）；尚未同步时显示 `尚未同步`。 | SDK `synced` 事件时间 / 最近同步完成记录；触发方式由后台任务入口传入。 | 统一本地时间格式 `YYYY-MM-DD HH:mm:ss`；不要把「最近同步」和「上次定时触发」混为同一概念，手动同步不会更新定时触发时间。 |
 | 定时同步 | 仅使用 `chrome.alarms` 的扩展展示：闹钟是否已创建、周期、累计触发次数、上次定时触发时间；推荐 `已设置 · 每 N 分钟 · 已触发 N 次 · 上次触发 ...`，未启用时显示 `未设置`。 | 后台 `chrome.alarms.get/create` 状态及本地维护的定时统计（保存在 `chrome.storage.local` 独立状态 key）。 | 用于验证 Service Worker 被唤醒且周期任务实际生效；定时次数/上次触发时间属于本地运行状态，不要为了展示它写入同步集合中的心跳/探针数据。不使用周期同步的扩展可显示「未设置」或省略该行。 |
 | 本地队列 | 回答「本地还有没有没同步完的内容、是否需要用户处理」：`待同步` = outbox 中尚未被服务端确认的修改数（含离线修改）；`失败` = outbox 中标记为 failed、不会被自动重试的修改数（如 `invalid_payload` / `payload_too_large`）；`冲突` = 最近一轮同步/冲突事件产生的冲突数量，提示用户检查冲突副本。 | SDK `stats()` 的 `pendingCount` / `failedCount`；冲突数来自 `synced` 事件的 `conflicts` 或 `conflict` 事件统计。 | 多集合可汇总或按集合分行；待同步大于 0 时可补充待同步记录 ID/摘要；`失败` 不能静默忽略，应引导用户编辑记录或调用 `retryFailed()`；若界面空间有限，冲突数也可只在「最近同步结果」中出现，但两处口径必须一致。 |

@@ -33,6 +33,7 @@
 
 托管应用 Starlette 应用（独立来源，默认 :8655；只挂载以下路由，不含管理台/AI）
   ├─ 同步 API /api/v1/*         同源调用，无需 CORS
+  ├─ /api/branding              公开只读平台标识
   ├─ /sdk/*                     SDK 静态文件
   └─ /apps/*                    数据目录 apps/<name>/ 下的静态 HTML/资源
         │
@@ -72,7 +73,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 - 拉取基于 `records.seq` 范围查询（`seq > since AND seq <= until ORDER BY seq`），`limit + 1` 判断 `has_more`；`until` 在翻页期间固定，避免无界翻页与漏数据。
 - 重同步条件：`since > 0` 且（`since < tombstone_watermark` 或 `since > head`）；`since=0` 始终是全量快照。`until < since` 在校验阶段直接 400。
 - 批量接口逐条独立事务；幂等检查与写入在同一事务内；同一 `(client_id, mutation_id)` 重放返回保存结果并标记 `replayed: true`。
-- 冲突矩阵严格按 `docs/protocol.md` 第 5 节实现，测试 `tests/test_conflict_matrix.py` 覆盖 6.6 全表。
+- 冲突矩阵严格按 `docs/protocol.md` 第 5 节实现，测试 `tests/test_conflict_matrix.py` 覆盖该节全表。
 - 管理端写入采用严格乐观锁（`base_rev` 必须等于当前 `rev`，不存在时为 0），`kv` 与 `doc` 一致；不匹配返回 409 + `current`，事务回滚不保存幂等记录。
 
 ### 为什么清理水位线是全局的？
@@ -89,7 +90,7 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 
 ### KV 门面键编码的扩展
 
-初始方案示例为 `k_ + base64url(UTF-8 key)`。由于记录 ID 上限是 200 UTF-8 字节，而 base64url 会膨胀约 4/3，key 超过约 148 字节时该编码会超出 ID 上限。实现保留 `k_` 规则用于较短 key，并对超长 key 改用 `h_ + base64url(sha256(UTF-8 key))`（固定 46 字节）；原始 key 始终存放在载荷包装层 `{ "$dr_key", "value" }` 中，读写完全透明。同时把 `k_` 与 `h_` 前缀都视为保留前缀，避免直接使用这些前缀作为记录 ID 时与编码记录冲突。
+初始方案示例为 `k_ + base64url(UTF-8 key)`。由于记录 ID 上限是 200 UTF-8 字节，而 base64url 会膨胀约 4/3，key 超过约 148 字节时该编码会超出 ID 上限。实现保留 `k_` 规则用于较短 key，并对超长 key 改用 `h_ + base64url(sha256(UTF-8 key))`（固定 45 字节）；原始 key 始终存放在载荷包装层 `{ "$dr_key", "value" }` 中，读写完全透明。同时把 `k_` 与 `h_` 前缀都视为保留前缀，避免直接使用这些前缀作为记录 ID 时与编码记录冲突。
 
 ## 6. 维护、清理与备份
 
@@ -109,16 +110,21 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
   - **与初始方案的差异**：初始方案写的是数据库只存 `csrf_hash`，但又要求 `GET /api/admin/session` 在页面刷新后返回 `csrf_token`。仅存哈希无法反推出 Token，因此实现改为在 `admin_sessions` 保存随机 `csrf_token` 原文（它不是认证凭据；认证仍依赖 HttpOnly Cookie 对应的会话哈希）。这样刷新页面后管理台可以通过已认证的同源 `GET /session` 取回 CSRF Token，同时保持“不持久化在浏览器存储、只放内存”的设计。
 - **登录退避**：单进程内存态，连续失败 5 次锁定 30 秒，返回 429 与 `Retry-After`；成功登录清零。
 - **网络边界**：默认仅回环监听 + Host 白名单；CORS 默认关闭且仅作用于同步 API；管理台与 API 带安全头，管理台额外 CSP（脚本仅同源、样式允许构建所需内联样式、`frame-ancestors 'none'`）。
-- **AI 助手**：管理台 `/api/admin/ai/*` 全部需要管理员会话，写操作需 CSRF；模型渠道在管理台配置（`ai_settings` 保存单个渠道、多模型、默认模型），API Key 不返回明文，仅返回脱敏掩码；上游 OpenAI 兼容请求只使用标准库 `urllib.request` / `ssl`，不引入新依赖；HTTPS 证书校验由 `[ai]` 配置控制（`tls_verify` 默认 `false` 以兼容自签内网模型，设为 `true` 使用系统 CA，配置 `ca_file` 使用私有 CA 并启用校验），设置页显示当前校验状态与数据外发提示；启用 AI 后对话内容与工具结果会发送到配置的模型服务，未配置/未使用时完全离线；AI 写入类工具绝不直接执行，而是写入 `ai_pending_actions`，经管理员在界面确认后才调用领域写入函数（记录写入使用 `base_rev` 乐观锁，`updated_by`/`change_log.actor` 为 `ai`，一次性 Token 仅确认响应返回）；对话与待确认操作保存在 SQLite，随备份一起保存，运行期不加密存储。平台知识问答通过只读工具 `search_platform_docs` 在内存中检索随程序发布的平台文档（中文二元组 + ASCII 分词 BM25），返回章节片段并要求引用来源，不新增数据库表或迁移。对话过程通过 `POST /api/admin/ai/chat/stream` 以 NDJSON 推送模型轮次与工具调用事件（独立工作线程执行领域逻辑、约每 10 秒心跳），助手消息完成后把 `tool_steps` / `duration_ms` 写入现有 `ai_messages.meta_json`（无新表/迁移，完整原始结果不落库）；前端 `AiProcessTrace.vue` 实时展示并支持历史回看。AI 能力与工具边界见 `docs/ai-capabilities.md`。
-- **静态托管与来源隔离**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）。管理台、管理 API 与 AI API 只挂载在主端口（`server.port`，默认 8654）；`/apps/*`、`/sdk/*` 与 `/api/v1/*` 还单独挂载在专属托管应用端口（`server.apps_port`，默认 8655），该来源不挂载任何管理/管理 API/AI 路由，托管页面 JS 与管理台不同源，无法读取管理台 Cookie、CSRF 或调用管理 API；主端口旧 `/apps/...` 地址 302 跳转到托管应用来源。仍需为每个应用分配受限 Token，并建议只放置可信页面。管理台「创建应用」通过 `POST /api/admin/apps`（管理员会话 + CSRF）上传单页面 HTML 或 ZIP：HTML 校验 UTF-8/非空并写入 `index.html`；ZIP 在临时目录校验路径、隐藏项、符号链接、加密与压缩方式后按白名单扩展名流式解压，并限制文件数（1000）、单文件（64 MiB）与总计（128 MiB）解压大小，校验 `index.html`/`app.json` 后原子重命名为 `apps/<name>/`；临时目录位于 `apps_dir` 下（前缀 `.upload-`，隐藏且不参与应用扫描，目录权限 `0700`、文件权限 `0600`），正常与失败路径都在 `finally` 中清理，服务启动时还会兜底清理异常退出遗留的 `.upload-*` 目录；已存在应用返回 409 `app_exists`；更新已有应用通过 `PUT /api/admin/apps/{name}` 执行同样的上传校验后，先备份旧目录再整体替换（失败恢复旧目录，遗留 `.replace-*` 备份在启动时清理/恢复），并由 `overwrite_metadata` 决定保留现有 `app.json` 或使用上传包元数据。托管应用元数据 `apps/<name>/app.json` 的在线编辑需管理员会话 + CSRF，仅写入合法应用目录内文件（拒绝符号链接/越界路径），校验通过后原子替换并保留已有未知字段，不修改应用 HTML；重命名通过 `POST /api/admin/apps/{name}/rename` 在同级目录内原子移动并校验目标不存在，删除通过 `DELETE /api/admin/apps/{name}` 移除合法应用目录，两者均拒绝符号链接、非法名称与越界路径。
+- **AI 助手（配置与数据边界）**：管理台 `/api/admin/ai/*` 全部需要管理员会话，写操作需 CSRF；模型渠道在管理台配置（`ai_settings` 保存单个渠道、多模型、默认模型），API Key 不返回明文，仅返回脱敏掩码；上游 OpenAI 兼容请求只使用标准库 `urllib.request` / `ssl`，不引入新依赖；HTTPS 证书校验由 `[ai]` 配置控制（`tls_verify` 默认 `false` 以兼容自签内网模型，设为 `true` 使用系统 CA，配置 `ca_file` 使用私有 CA 并启用校验），设置页显示当前校验状态与数据外发提示；启用 AI 后对话内容与工具结果会发送到配置的模型服务，未配置/未使用时完全离线；对话与待确认操作保存在 SQLite，随备份一起保存，运行期不加密存储。
+- **AI 助手（写入确认、知识问答与流式过程）**：写入类工具绝不直接执行，而是写入 `ai_pending_actions`，经管理员在界面确认后才调用领域写入函数（记录写入使用 `base_rev` 乐观锁，`updated_by`/`change_log.actor` 为 `ai`，一次性 Token 仅确认响应返回）。平台知识问答通过只读工具 `search_platform_docs` 在内存中检索随程序发布的平台文档（中文二元组 + ASCII 分词 BM25），返回章节片段并要求引用来源，不新增数据库表或迁移。对话过程通过 `POST /api/admin/ai/chat/stream` 以 NDJSON 推送模型轮次与工具调用事件（独立工作线程执行领域逻辑、约每 10 秒心跳），助手消息完成后把 `tool_steps` / `duration_ms` 写入现有 `ai_messages.meta_json`（无新表/迁移，完整原始结果不落库）；前端 `AiProcessTrace.vue` 实时展示并支持历史回看。AI 能力与工具边界见 `docs/ai-capabilities.md`。
+- **静态托管与来源隔离**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）。管理台、管理 API 与 AI API 只挂载在主端口（`server.port`，默认 8654）；`/apps/*`、`/sdk/*`、`/api/v1/*` 与公开 `/api/branding` 还单独挂载在专属托管应用端口（`server.apps_port`，默认 8655），该来源不挂载任何管理/管理 API/AI 路由，托管页面 JS 与管理台不同源，无法读取管理台 Cookie、CSRF 或调用管理 API；主端口旧 `/apps/...` 地址 302 跳转到托管应用来源。仍需为每个应用分配受限 Token，并建议只放置可信页面。
+  - **创建与更新**：`POST /api/admin/apps`（管理员会话 + CSRF）上传单页面 HTML 或 ZIP：HTML 校验 UTF-8/非空并写入 `index.html`；ZIP 在临时目录校验路径、隐藏项、符号链接、加密与压缩方式后按白名单扩展名流式解压，并限制文件数（1000）、单文件（64 MiB）与总计（128 MiB）解压大小，校验 `index.html`/`app.json` 后原子重命名为 `apps/<name>/`。临时目录位于 `apps_dir` 下（前缀 `.upload-`，隐藏且不参与应用扫描，目录权限 `0700`、文件权限 `0600`），正常与失败路径都在 `finally` 中清理，服务启动时还会兜底清理异常退出遗留的 `.upload-*` 目录；已存在应用返回 409 `app_exists`。更新通过 `PUT /api/admin/apps/{name}` 执行同样校验后，先备份旧目录再整体替换（失败恢复旧目录，遗留 `.replace-*` 备份在启动时清理/恢复），并由 `overwrite_metadata` 决定保留现有 `app.json` 或使用上传包元数据。
+  - **元数据、重命名与删除**：`app.json` 在线编辑（`PUT /api/admin/apps/{name}/metadata`）需管理员会话 + CSRF，仅写入合法应用目录内文件（拒绝符号链接/越界路径），校验通过后原子替换并保留已有未知字段，不修改应用 HTML。重命名（`POST /api/admin/apps/{name}/rename`）在同级目录内原子移动并校验目标不存在；删除（`DELETE /api/admin/apps/{name}`）移除合法应用目录；两者均需 CSRF，拒绝符号链接、非法名称与越界路径。
 - **不加密存储**：门禁排除了 `cryptography` 等二进制依赖；依赖主机账户权限、磁盘加密与备份访问控制。
 - **日志与错误**：控制台与 `logs/dataroost.log`（UTC 毫秒时间戳，5 MiB × 5 份轮转，文件权限 `0600`）；请求日志记录方法/路径/状态码/耗时/request_id/client_id/remote/error_code，5xx `DomainError`/HTTP 异常记录错误码、消息与截断详情，未处理异常记录完整 traceback 且 500 响应保留 `X-Request-ID` 与安全响应头；AI 对话完成摘要/工具失败/流式失败、同步批量数据库异常、维护与自动备份、托管应用与知识文档读取异常均记录上下文与 traceback；不记录 Token 明文、密码、Cookie、API Key、请求体、对话内容与工具参数/结果原文；错误响应不泄露堆栈。
 
 ## 8. 前端管理台
 
-- **技术栈**：Vue 3 + TypeScript + Vite + Element Plus + Pinia（UI/会话/主题偏好/平台标识）+ Vue Router（history 模式，基路径 `/admin/`）+ `@tanstack/vue-query`（所有服务端数据）+ CodeMirror 6（JSON 编辑与 `@codemirror/merge` diff，按路由/异步组件懒加载）。
+- **技术栈**：Vue 3 + TypeScript + Vite + Element Plus + Pinia（UI/会话/主题偏好/平台标识）+ Vue Router（history 模式，基路径 `/admin/`）+ `@tanstack/vue-query`（主要业务查询缓存）+ CodeMirror 6（JSON 编辑与 `@codemirror/merge` diff，按路由/异步组件懒加载）；审计日志页采用组件内游标增量加载。
 - **与初始方案的差异**：初始方案建议基于 `pure-admin-thin` 模板删改。实现选择按相同页面清单与交互规格构建一个干净、自包含的管理台（保留参考模板的“深色侧边栏 + 顶栏 + 卡片式内容区”布局风格），原因是模板包含大量本项目不需要的示例/国际化/权限/在线资源与较重依赖，从零实现更易通过纯文本/无外链门禁、更小更可控，同时完整使用方案指定的技术栈与页面能力。
-- **数据流**：`src/api/` 按资源拆分（`http.ts`、`admin.ts`、`apps.ts`、`collections.ts`、`records.ts`、`clients.ts`、`backups.ts`、`ai.ts`、`audit.ts`），统一 `ApiError` 归一化、401 跳登录、CSRF 头注入、409 携带 `current`；AI 对话通过 `apiFetchStreaming` 读取 NDJSON 事件流并实时更新过程卡片。Query key 约定 `['overview']`、`['hostedApps']`、`['collections']`、`['records', name, {q,deleted,offset,limit}]`、`['record', name, id]`、`['versions', name, id]`、`['clients']`、`['backups']`、`['settings']`；写操作成功后只失效相关 key。管理台「托管应用」页与概览快捷入口通过 `GET /api/admin/apps` 扫描 `apps_dir`（`domain/hosted_apps.py`，仅列出合法名称且包含 `index.html` 的直接子目录；支持可选 `app.json` 覆盖标题/描述并扩展分类、标签、图标、强调色、徽标、精选与排序，校验失败时回退 HTML 元数据并返回 `metadata_error`），不提供免登录入口；提供分类与标签筛选、20 色（2×10）预设强调色选择器、创建应用（上传单页 HTML / 合规 ZIP）、更新应用（`PUT /api/admin/apps/{name}`，上传新包并选择是否覆盖元数据）、重命名/删除应用与按应用在线编辑元数据（`PUT /api/admin/apps/{name}/metadata`）。集合管理页支持按集合导出 JSON/NDJSON 与选择文件合并导入（自动识别格式与目标集合名）；新增「审计日志」页（`/admin/audit`）读取 `GET /api/admin/audit` 展示操作时间线并支持集合/操作/操作者筛选与游标加载更早记录。
+- **数据流**：`src/api/` 按资源拆分（`http.ts`、`admin.ts`、`apps.ts`、`collections.ts`、`records.ts`、`clients.ts`、`backups.ts`、`ai.ts`、`audit.ts`），统一 `ApiError` 归一化、401 跳登录、CSRF 头注入、409 携带 `current`；AI 对话通过 `apiFetchStreaming` 读取 NDJSON 事件流并实时更新过程卡片。Query key 约定 `['overview']`、`['hostedApps']`、`['collections']`、`['records', name, {q,deleted,offset,limit}]`、`['record', name, id]`、`['versions', name, id]`、`['clients']`、`['backups']`、`['settings']`；写操作成功后只失效相关 key。
+- **托管应用页**：与概览快捷入口通过 `GET /api/admin/apps` 扫描 `apps_dir`（`domain/hosted_apps.py`，仅列出合法名称且包含 `index.html` 的直接子目录；支持可选 `app.json` 覆盖标题/描述并扩展分类、标签、图标、强调色、徽标、精选与排序，校验失败时回退 HTML 元数据并返回 `metadata_error`），不提供免登录入口；提供分类与标签筛选、20 色（2×10）预设强调色选择器、创建应用（上传单页 HTML / 合规 ZIP）、更新应用（`PUT /api/admin/apps/{name}`，上传新包并选择是否覆盖元数据）、重命名/删除应用与按应用在线编辑元数据（`PUT /api/admin/apps/{name}/metadata`）。
+- **集合与审计**：集合管理页支持按集合导出 JSON/NDJSON 与选择文件合并导入（自动识别格式与目标集合名）；「审计日志」页（`/admin/audit`）读取 `GET /api/admin/audit` 展示操作时间线并支持集合/操作/操作者筛选与游标加载更早记录。
 - **平台标识**：启动时在挂载路由前请求公开 `GET /api/branding`（`stores/branding.ts`），动态应用到登录页、侧边栏、浏览器标题与只读设置页；请求失败时回退默认 `DataRoost / 本地数据中枢`。配置修改通过 `[branding]` 并重启服务生效。
 - **表单与幂等**：保存/删除/恢复前本地校验 JSON 语法；同一逻辑提交使用稳定 `mutation_id` 防重复提交，成功后重置；网络错误保留 id 供重试重放。保存/删除/恢复遇到 409 显示「记录已被其他客户端修改」并提供加载最新、diff 对比、基于最新 `rev` 重新保存（或恢复）的明确入口。
 - **主题与资源**：提供三种主题模式——**浅色 / 深色 / 跟随系统**，通过顶栏主题下拉菜单切换并持久化到 `localStorage`（`dataroost.ui.theme`）；“跟随系统”监听 `prefers-color-scheme` 变化自动切换，主题实际通过 CSS 变量与 `html.dark` 生效；系统字体栈、内联 SVG 图标（`@element-plus/icons-vue`）、无在线字体/CDN/远程 source map；Vite `build.target = 'es2018'`，无 legacy 插件（如目标浏览器内核过旧可在开发期添加 `@vitejs/plugin-legacy` 重新构建，产物仍为纯文本）。
@@ -141,14 +147,14 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 | 前端产物扫描 | `tools/scan_release.py` | 扫描 `.html/.css/.js/.mjs/.cjs`：拒绝外部脚本/样式/URL 资源、`@font-face`、字体文件引用、内嵌字体、`WebAssembly`、`sourceMappingURL`、远程 `import`/`importScripts`、已知 CDN 域名；`.svg` 拒绝脚本与 CDN 域名 |
 | 运行期模块追踪 | `tools/runtime_gate.py` | 启动最小 Starlette + Uvicorn 锁定配置服务并通过真实 HTTP 验证 JSON GET/POST 与静态文件；随后检查 `sys.modules`：非标准库模块必须来自 `.py` 源文件，且不得加载 `subprocess/ctypes/cffi/uvloop/httptools/websockets/wsproto/watchfiles` |
 | 核心能力验证 | `tools/runtime_gate.py` | `sqlite3` WAL + `Connection.backup()`、`hashlib.scrypt`、`ssl` 可用性 |
-| 发布组装 | `tools/build_release.py`（仅开发期） | 只复制白名单文本文件、统一权限 `0644/0755`、调用扫描器、生成可复现 `tar.gz` 并解包复检 |
+| 发布组装 | `tools/build_release.py`（仅开发期） | 只复制白名单文本文件、统一权限 `0644/0755`、调用扫描器、生成可复现 `tar.gz` 与 `SHA256SUMS` 并解包复检 |
 
 ## 11. 已知边界与待实测项
 
 - **环境验收**：开发环境（macOS + Python 3.12.14 + 同版本 Starlette/Uvicorn）已通过全部自动化测试、发布扫描与 `runtime_gate.py`；目标零安装 Python 3.12 环境（已预装固定版本 Starlette/Uvicorn）中的浏览器内核版本、MV3/MV2 扩展 API 与实机验收需按 `docs/runbook.md` 执行并留存报告。
 - **Starlette/Uvicorn 依赖版本**：运行环境固定为 `starlette==1.10.0`、`uvicorn==0.58.0`；开发期测试与门禁均基于此版本。若在目标环境发现异常原生依赖，按门禁降级路径将 HTTP 层替换为纯标准库服务器，领域层/存储/协议/管理 API 语义/前端/SDK 不变。
-- **单进程内存态**：CSRF 会话、登录退避计数与同步互斥均为单进程内状态，与服务单 worker 部署一致；不支持多 worker 横向扩展。
-- **托管应用来源隔离与剩余边界**：`/apps/` 与 `/sdk/`、`/api/v1/` 托管在独立端口 `server.apps_port`（默认 8655），与主端口管理台/管理 API 不同源，且该来源不挂载 `/admin`、`/api/admin` 或 AI 路由；主端口旧 `/apps/...` 链接自动跳转。Cookie 不按端口隔离，但跨来源请求受浏览器同源策略与 CORS/CSRF 限制，托管页面无法读取管理 API 响应或携带 CSRF 执行写操作。反代/端口映射场景可配置 `server.apps_public_url` 供管理台生成正确访问地址；仍需为每个应用/扩展分配受限 Token。
-- **SSE 实时通知**：第一版通过主动/定时/变更触发同步，不提供 SSE（保留为后续增强，不引入 WebSocket 库）。
-- **托管应用管理范围**：`/apps/` 只把一层直接子目录识别为应用（入口 `apps/<name>/index.html`，内部静态资源可任意嵌套）；除管理台「创建应用」/「更新应用」上传单页 HTML 或合规 ZIP 外，也仍可手工放入数据目录。管理台不提供应用删除或在线编辑 HTML 内容。
+- **单进程约束**：登录退避计数与同步互斥为单进程内存态；管理员会话与 CSRF Token 持久化在 SQLite（`admin_sessions`）。整体按单 worker 部署设计，不支持多 worker 横向扩展。
+- **托管应用来源隔离与剩余边界**：`/apps/` 与 `/sdk/`、`/api/v1/` 及公开 `/api/branding` 托管在独立端口 `server.apps_port`（默认 8655），与主端口管理台/管理 API 不同源，且该来源不挂载 `/admin`、`/api/admin` 或 AI 路由；主端口旧 `/apps/...` 链接自动跳转。Cookie 不按端口隔离，但跨来源请求受浏览器同源策略与 CORS/CSRF 限制，托管页面无法读取管理 API 响应或携带 CSRF 执行写操作。反代/端口映射场景可配置 `server.apps_public_url` 供管理台生成正确访问地址；仍需为每个应用/扩展分配受限 Token。
+- **SSE 实时通知**：当前通过主动/定时/变更触发同步，不提供 SSE（保留为后续增强，不引入 WebSocket 库）。
+- **托管应用管理范围**：`/apps/` 只把一层直接子目录识别为应用（入口 `apps/<name>/index.html`，内部静态资源可任意嵌套）；除管理台「创建应用」/「更新应用」上传单页 HTML 或合规 ZIP 外，也仍可手工放入数据目录。管理台支持创建、更新、重命名与删除应用，不提供在线编辑 HTML 内容。
 - **第三方扩展数据**：无法自动读取其他扩展的 `chrome.storage`，只能通过导出/导入或自行改代码接入。

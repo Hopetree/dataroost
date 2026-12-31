@@ -22,12 +22,15 @@ dataroost-0.6.0/
 ├── deploy/
 │   └── systemd/          # dataroost.service 与 config.example.toml
 ├── config.example.toml
+├── README.md
 ├── RUNBOOK.md
 ├── DEPLOYMENT.md
 ├── PROTOCOL.md
+├── ARCHITECTURE.md
+├── AI_CAPABILITIES.md
+├── DEVELOPMENT.md
 ├── INTEGRATION_EXTENSION.md
 ├── INTEGRATION_HTML.md
-├── README.md
 ├── CHANGELOG.md
 └── LICENSE.txt
 ```
@@ -90,9 +93,9 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
    - 运行期模块追踪中所有非标准库模块来自 `.py` 源文件，未加载 `uvloop/httptools/websockets/watchfiles/ctypes/subprocess` 等。
 3. `python3.12 -B -m dataroost init` → `python3.12 -B -m dataroost check`（预期退出码 0）。
 4. `python3.12 -B -m dataroost serve`，在浏览器中完成：
-   - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建带有效期的 Token / 修改有效期 / 轮换 / 吊销后删除、创建/下载备份；只读设置页应显示当前平台名称/描述与其他生效配置；
-   - 把 `examples/single-html` 的 `index.html` 与 `app.json`（仓库内提供，后者为可选展示元数据）放到 `~/.local/share/dataroost/apps/todo/`，访问 `http://127.0.0.1:8655/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
-   - 打开管理台「托管应用」页与概览快捷入口，确认自动识别 `todo`（标题/分类/标签/图标等元数据），测试搜索、分类/标签筛选与编辑元数据保存；
+   - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、集合导出与导入、审计日志筛选、创建带有效期的 Token / 修改有效期 / 轮换 / 吊销后删除、创建/下载备份；只读设置页应显示当前平台名称/描述、托管应用来源与 AI TLS 状态；
+   - 把 `frontend/examples/single-html/` 的 `index.html` 与 `app.json`（后者为可选展示元数据）放到 `~/.local/share/dataroost/apps/todo/`，访问 `http://127.0.0.1:8655/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
+   - 打开管理台「托管应用」页与概览快捷入口，确认自动识别 `todo`（标题/分类/标签/图标等元数据），测试搜索、分类/标签筛选、编辑元数据、重命名与删除；
    - 如目标浏览器支持 MV3 扩展，加载扩展示例并验证 `chromeStorage` 适配器同步（见 §9）。
 5. 验收后检查：发布目录中**没有新增 `.pyc`**、没有 `__pycache__`、没有非白名单文件（可再次运行 `python3.12 -B tools/scan_release.py --root .`；若存在本地新增文件请先移出）。
 6. 留存 `runtime-gate-report.txt` 与 `dataroost check` 输出。
@@ -113,6 +116,7 @@ python3.12 -B -m dataroost serve --port 9000
 python3.12 -B -m dataroost --config /etc/dataroost/config.toml --data-dir /var/lib/dataroost serve
 ```
 
+- `--host`/`--port` 覆盖主服务监听；`server.apps_port` 未显式配置时默认跟随为 `port + 1`，若配置文件中显式写了 `apps_port` 则不会随 `--port` 改变（需自行确保二者不同）。
 - 启动前会检查数据库是否存在且 schema 可迁移、管理员是否初始化；未初始化时以退出码 2 结束并提示运行 `init`。
 - 启动时如数据库非空且需要迁移，会先在 `backups/` 生成 `pre-migrate-YYYYMMDDTHHMMSSZ.db` 再迁移。
 - 服务单进程运行；`Ctrl+C` / `SIGTERM` 优雅退出。
@@ -170,7 +174,7 @@ tls_keyfile = "/home/user/.config/dataroost/tls/key.pem"
 
 ### 5.2 托管应用独立来源与 AI 上游 TLS
 
-托管应用（`/apps/*`、`/sdk/*` 及同源 `/api/v1/*`）运行在独立端口，避免与管理台共享来源导致托管页面读取管理台会话/调用管理 API：
+托管应用（`/apps/*`、`/sdk/*`、同源 `/api/v1/*` 与公开 `/api/branding`）运行在独立端口，避免与管理台共享来源导致托管页面读取管理台会话/调用管理 API：
 
 ```toml
 [server]
@@ -200,7 +204,7 @@ tls_verify = false                  # 设为 true 时使用系统 CA 严格校�
 
 ### 6.1 备份
 
-- 自动备份：服务启动时若距 `last_backup_at` 超过或等于 24 小时则执行一次，之后由维护循环每 24 小时检查；服务未运行时在下次启动补做。
+- 自动备份：启动时及之后每次维护循环检查 `last_backup_at`，距上次成功备份 ≥24 小时则执行一次（与 `maintenance_interval_hours` 的循环间隔独立）；服务未运行时在下次启动补做。
 - 手动备份：
   ```bash
   python3.12 -B -m dataroost backup
@@ -280,7 +284,7 @@ python3.12 -B -m dataroost serve
 - **脱敏约定**：**不记录** Token 明文、密码、Cookie、API Key、请求体/上传内容、对话消息以及工具参数/结果原文；只记录必要的元数据、错误码与截断后的错误详情。
 - **审计日志**：管理台「审计日志」页（`/admin/audit`）读取 `change_log` 展示全局操作时间线（时间、seq、操作、集合、记录 ID、rev、操作者），支持按集合、操作与操作者精确筛选与游标加载更早记录；审计行按 `retention.change_log_retention_days`（默认 30 天）清理，清理不影响 `seq` 递增与客户端增量拉取。
 - 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.6.0"}`。
-- `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载（含监听端口 `port` / `apps_port` 与 AI 上游 TLS 校验状态/CA 文件）、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
+- `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载（含监听端口 `port` / `apps_port` 与 AI 上游 TLS 校验状态/CA 文件）、数据目录存在且可写、备份目录与应用目录存在、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
 
 ## 8. 升级
 
@@ -300,9 +304,9 @@ python3.12 -B -m dataroost serve
 - **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
   - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8655/apps/<name>/` 访问（旧主端口 `http://127.0.0.1:8654/apps/<name>/` 会自动 302 跳转）；
-  - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中；也可在管理台「托管应用」页点击「创建应用」上传单页面 `.html`/`.htm` 或合规 `.zip` 包，或在已有应用卡片点击「更新应用」重新上传新包（同样支持单 HTML/ZIP，可选择是否覆盖现有元数据），也可在卡片上「重命名」（原子修改目录名与访问地址）或「删除」（确认后永久移除应用目录）（ZIP 需根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许常见静态资源扩展名，禁止路径穿越、隐藏项、符号链接、加密与可执行脚本，最多 1000 文件 / 单文件 64 MiB / 解压总计 128 MiB，受 `limits.max_app_upload_bytes` 限制，默认 50 MiB）；可在应用目录放置可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺省回退 `<title>` / `<meta name="description">`）；
+  - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中。管理台可上传创建/更新（单页面 `.html`/`.htm` 或合规 `.zip`，更新时可选择是否覆盖现有元数据）、重命名（原子修改目录名与访问地址）或删除应用；ZIP 需根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许常见静态资源扩展名，禁止路径穿越、隐藏项、符号链接、加密与可执行脚本，最多 1000 文件 / 单文件 64 MiB / 解压总计 128 MiB，受 `limits.max_app_upload_bytes` 限制（默认 50 MiB）；可在应用目录放置可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺省回退 `<title>` / `<meta name="description">`）；
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
-  - 示例：`examples/single-html/index.html` 与 `app.json`（Roost Todo）复制为 `apps/todo/index.html` 与 `apps/todo/app.json`。
+  - 示例：仓库内 `frontend/examples/single-html/index.html` 与 `app.json`（Roost Todo）复制为 `apps/todo/index.html` 与 `apps/todo/app.json`。
   - 自有来源部署（非 `/apps/`）需在 `server.cors_allowed_origins` 配置确切来源，且不要用 `file://` 直接调用同步 API。
 - **自有浏览器扩展**：
   - 将 `frontend/sync-sdk` 构建出的 `dataroost-sync.esm.js` 打包进扩展（示例目录 `frontend/examples/single-extension/`，构建脚本会复制到 `vendor/`）；
@@ -319,7 +323,7 @@ python3.12 -B -m dataroost serve
 | --- | --- |
 | `serve` 退出码 2，提示尚未初始化 | 先运行 `python3.12 -B -m dataroost init`（或检查 `--data-dir`/`XDG_DATA_HOME` 是否指向同一数据目录） |
 | 管理 API 返回 503 `not_initialized` | 管理员尚未初始化；在服务所在机器执行 `init` 后重试（服务无需重启，中间件每次查询数据库） |
-| 启动报端口占用 / 数据库不可写 | 换端口（配置 `server.port` / `--port`；`server.apps_port` 默认跟随 `port + 1`）；检查数据目录属主与 `0700`/`0600` 权限；确认没有另一个 `serve` 在运行；托管应用端口被占用时启动会失败并提示 `托管应用端口 ... 启动失败` |
+| 启动报端口占用 / 数据库不可写 | 换端口（配置 `server.port` / `--port`；`server.apps_port` 未显式配置时默认跟随 `port + 1`）；检查数据目录属主与 `0700`/`0600` 权限；确认没有另一个 `serve` 在运行；托管应用端口被占用时启动会失败并提示 `托管应用端口 ... 启动失败` |
 | 旧 `/apps/...` 地址跳转失败或托管应用打不开 | 确认已开放 `server.apps_port`（默认 8655）；反向代理/端口映射与外部地址不一致时配置 `server.apps_public_url`；确认浏览器访问的 Host 在 `allowed_hosts` 中；管理台「托管应用」页生成的链接应指向托管应用来源 |
 | `check` 报 `apps_port` 与 `port` 相同或越界 | 修改配置使 `server.apps_port` 为 1-65535 且不等于 `server.port`（显式写 8655 或删除该项使用默认 `port + 1`）；`port=65535` 时无法自动推导，必须显式配置 `apps_port` |
 | 集合导入返回 404 / 409 / 413 / 400 | 404：目标集合不存在且未勾选自动创建（`create=true`）；409 `collection_mode_mismatch`：导入文件模式与目标集合模式不一致；413：超过 `limits.max_import_bytes`（默认 50 MiB）或单条 payload 超过 `limits.max_payload_bytes`；400：文件格式非法、重复记录 ID、包含墓碑记录或载荷校验失败 |
@@ -346,7 +350,7 @@ python3.12 -B -m dataroost serve
 | systemd 启动失败并提示尚未初始化 | 使用 `dataroost` 用户与 `--config /etc/dataroost/config.toml` 先执行 `init`；查看 `journalctl -u dataroost`；确认 `/var/lib/dataroost` 属主为 `dataroost` |
 | Docker 容器反复重启 / unhealthy | `docker compose logs dataroost`：确认已执行 `docker compose run --rm dataroost init`、`deploy/docker/config/config.toml` 对 UID 10001 可读、端口映射（8654 与 8655）与 `allowed_hosts` 一致；`docker compose exec -T dataroost python3 -B -m dataroost check` 自检 |
 | Docker 构建拉取基础镜像或 pip 失败 | 检查宿主机到镜像仓库/PyPI 的网络；可用 `PIP_INDEX_URL=<可用 PyPI 镜像> docker compose build`，或配置 Docker registry mirror 后重试 |
-| AI 助手提示 `ai_not_configured` | 在管理台「AI 助手 → 模型配置」填写 OpenAI 兼容 `API Base URL`、模型列表和默认模型；保存后重试对话 |
+| AI 助手提示 `ai_not_configured` | 在管理台「AI 管理 → 模型配置」填写 OpenAI 兼容 `API Base URL`、模型列表和默认模型；保存后重试对话 |
 | AI 助手返回 `502 ai_upstream_error` | 检查模型服务地址/端口、模型名是否正确，以及上游是否支持 OpenAI Chat Completions 的 `tools`/`tool_calls`；HTTPS 证书校验由 `[ai] tls_verify` / `ca_file` 控制，默认不校验，若开启校验或指定 CA 请确保证书链/主机名正确。详细错误消息会显示上游状态与返回信息 |
 | AI 助手返回 `500 ai_tls_config_error` | `[ai] ca_file` 指向的 CA 文件不存在/不可读或不是合法 PEM；检查路径、文件权限（systemd 服务用户 `dataroost` 需可读）与配置后重启 |
 | AI 助手长时间显示「处理中 / 分析中」 | 管理台会通过流式过程卡片实时显示模型分析轮次与工具调用状态、耗时，并约每 10 秒接收服务端心跳；单次上游模型请求超时为 120 秒（多轮工具调用可能依次超过该时长），超时或错误会显示失败提示并保留用户消息。请检查模型服务响应速度、网络连通性，以及日志中对应请求的错误 |

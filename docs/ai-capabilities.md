@@ -28,7 +28,7 @@
 | 资源 | 读取能力（只读工具） | 增删改能力（写入工具，确认后执行） | 说明与边界 |
 | --- | --- | --- | --- |
 | 平台概览 | `get_overview` | — | 版本、数据库/WAL 大小、集合/记录/墓碑/客户端数量、`head`、墓碑水位线、备份数量、最近备份、实例信息 |
-| 平台设置 | `get_settings` | — | 只读生效配置（网络/目录/限制/保留期/平台标识）；配置修改需编辑 `config.toml` 并重启 |
+| 平台设置 | `get_settings` | — | 只读生效配置（网络/托管应用端口/目录/限制/保留期/平台标识/AI TLS 状态）；配置修改需编辑 `config.toml` 并重启 |
 | 平台知识文档 | `search_platform_docs`（`query` 最长 500 字符，`limit` 默认 5、范围 1-8） | — | 只读检索随程序发布的文档章节，返回 `{source, section, content, score}`；用于平台概念/配置/机制/部署/排障/接入/安全规则问答并引用来源；当前实时状态与生效配置需配合 `get_overview` / `get_settings` 等工具；检索不到时说明文档未覆盖 |
 | 集合 | `list_collections`（含记录数、墓碑数与数据大小）、`get_collection` | `create_collection`（增）、`update_collection`（改 `schema_version`）、`delete_collection`（删除集合及其全部记录/历史/审计/关联幂等结果） | 集合名须匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`；模式 `kv`/`doc` 创建后不可修改；创建已存在集合同样返回冲突；删除集合不可恢复且需管理员确认 |
 | 记录 | `list_records`、`get_record`、`list_record_versions`、`get_record_version` | `put_record`（新增/修改/复活墓碑）、`delete_record`（生成墓碑）、`restore_record_version`（恢复历史版本） | 列表按最近更新倒序返回，只支持记录 ID 前缀 `q` 与墓碑筛选，**不支持按 payload 全文搜索**；`put/delete/restore` 必须携带正确 `base_rev`；payload 遵循平台 `limits.max_payload_bytes` 等 JSON 校验；删除为墓碑而非物理删除；恢复历史版本生成新 `rev` 且不能选择删除态版本 |
@@ -68,8 +68,8 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/admin/ai/settings` | 读取脱敏后的模型配置 |
-| `PUT` | `/api/admin/ai/settings` | 保存模型配置（需 CSRF）：`{base_url, models, default_model, api_key?}`；`api_key` 缺省保持原值、空字符串清除 |
+| `GET` | `/api/admin/ai/settings` | 读取脱敏后的模型配置与 TLS 状态（`settings` + `tls:{verify,tls_verify,ca_file}`） |
+| `PUT` | `/api/admin/ai/settings` | 保存模型配置（需 CSRF）：`{base_url, models, default_model, api_key?}`；`api_key` 缺省保持原值、空字符串清除；返回脱敏配置与 `tls` 状态 |
 | `GET` | `/api/admin/ai/conversations` | 对话列表与分页：`page`(默认 1) / `page_size`(默认 20，最大 100) / `q`(标题关键词) / `model` / `date_field=created\|updated` / `date_from` / `date_to`(日期或 ISO 时间，含边界) / `pending=true\|false`；返回 `{conversations, total, page, page_size, pages, models}`，每条含 `message_count`、`pending_count` |
 | `GET` | `/api/admin/ai/conversations/{id}` | 对话详情：消息与待确认操作列表 |
 | `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话及级联数据（需 CSRF） |

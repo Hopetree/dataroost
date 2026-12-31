@@ -24,7 +24,7 @@ cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展�
 # 浏览器打开 http://127.0.0.1:8655/apps/myapp/（默认托管应用独立来源端口；旧 8654 地址会自动跳转）
 ```
 
-- 托管应用运行在独立来源（默认 `http://127.0.0.1:8655`，由 `server.apps_port` 配置），与主端口管理台（默认 `8654`）不同源；该来源提供 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不提供管理台或管理 API；
+- 托管应用运行在独立来源（默认 `http://127.0.0.1:8655`，由 `server.apps_port` 配置），与主端口管理台（默认 `8654`）不同源；该来源提供 `/apps/*`、`/sdk/*`、`/api/v1/*` 与公开 `/api/branding`，不提供管理台或管理 API；
 - 在托管来源内部仍可同源使用 `/sdk/dataroost-sync.iife.js` 或 `/sdk/dataroost-sync.esm.js`；
 - `createClient({ baseUrl: '' })` 即当前托管来源，无需配置 CORS；
 - 页面无需任何外部 CDN/远程资源，离线缓存也更容易；
@@ -68,7 +68,7 @@ cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展�
 - `title` / `description` 优先级：`app.json` → HTML 元数据 → 目录名 / 空；其余字段缺省为 `category=""`、`tags=[]`、`icon=""`、`accent=""`、`badge=""`、`featured=false`、`order=1000`；
 - **未知字段会被忽略**，便于后续扩展元数据模型而保持向后兼容；
 - `app.json` 会被 `/apps/<name>/app.json` 静态可访问，**不要写入敏感信息**；
-- 管理台「托管应用」页支持「创建应用」上传 HTML/ZIP，已有应用卡片提供「更新应用」可重新上传单页面 HTML 或合规 ZIP 包（校验规则与创建一致）：更新会整体替换 `apps/<name>/` 文件并移除旧包中不在新包里的文件；弹窗中「覆盖现有元数据」复选框控制 `app.json`——不勾选时保留现有 `app.json`（若当前没有 `app.json`，则使用上传包中的 `app.json` 或新页面 HTML 元数据），勾选时使用上传包中的 `app.json`（若上传包不含 `app.json`，例如单 HTML，则移除现有 `app.json` 并改用新页面 HTML 元数据）。每个应用卡片仍提供「编辑元数据」按钮：弹窗会预填当前元数据，实时预览并保存，后端原子写入 `apps/<name>/app.json`（保留已有未知字段）；
+- 管理台「托管应用」页支持「创建应用」上传 HTML/ZIP，已有应用卡片提供「更新应用」（重新上传单页面 HTML 或合规 ZIP，校验规则与创建一致，整体替换 `apps/<name>/` 并移除旧包中不在新包里的文件）与「重命名」（原子修改目录名与访问地址）和「删除」（永久移除应用目录）；更新弹窗中「覆盖现有元数据」复选框控制 `app.json`——不勾选时保留现有 `app.json`（若当前没有 `app.json`，则使用上传包中的 `app.json` 或新页面 HTML 元数据），勾选时使用上传包中的 `app.json`（若上传包不含 `app.json`，例如单 HTML，则移除现有 `app.json` 并改用新页面 HTML 元数据）。每个应用卡片仍提供「编辑元数据」按钮：弹窗会预填当前元数据，实时预览并保存，后端原子写入 `apps/<name>/app.json`（保留已有未知字段）；
 - 若 `app.json` 不是合法 JSON、不是对象或个别字段类型/长度/格式错误：管理台会显示「app.json 元数据有误」提示（悬停可看具体原因），合法字段仍生效，其余回退到 HTML 元数据；单个文件上限 64 KiB、UTF-8、拒绝重复键；
 - 支持同目录中文/emoji 等 UTF-8 内容；`app.json` 或 `index.html` 修改时间变化都会刷新卡片的更新时间。
 
@@ -296,7 +296,7 @@ SDK 本地记录 / 墓碑：13 / 1
 | 同步状态 | 当前同步生命周期，回答「现在数据是否已同步、是否需要用户操作」。推荐状态：`已同步` / `同步中` / `待初始化` / `未配置` / `同步异常`（可另加 `离线`）。 | 配置完整性、最近 `synced` / `error` / `conflict` 事件；两次同步之间可显示 `等待同步`。 | 页面关闭后不会后台同步，不要把「已同步」理解为服务端实时推送；有新本地修改或收到事件后及时刷新状态。 |
 | 初始化 | 集合是否已完成首次接入，推荐：`已完成` / `待初始化` / `未完成`。 | SDK `collection.stats().initialized` 或初始化流程结果。 | 首次接入两侧都有数据时必须让用户选择 `merge` / `server-wins`；未初始化时调用 `sync()` 会抛 `not_initialized`，页面应显示引导而不是普通错误。 |
 | 服务地址 | 当前连接的 DataRoost 地址（`baseUrl`）与访问方式，推荐标明 `同源托管` 或 `CORS 已配置` / `CORS 未配置`。 | 客户端配置的 `baseUrl`（托管时默认取当前托管来源，默认端口 8655）、页面部署方式（`/apps/` 托管来源同源或外部 HTTP 来源）与浏览器是否出现 CORS 错误。 | 不显示 Token；`network_error` / CORS 错误时优先提示检查服务地址、部署方式与 `cors_allowed_origins`。 |
-| 集合 | 当前应用实际使用的集合名与模式（`doc` / `kv`），多个集合用 ` · ` 分隔。 | 应用配置/`createClient({ collections })` 声明；可辅助显示服务端 `meta` 中的集合信息。 | 集合名与模式必须与实际配置、服务端一致；模式创建后不可修改，出现 `collection_mode_mismatch` 时优先核对这一行。 |
+| 集合 | 当前应用实际使用的集合名与模式（`doc` / `kv`），多个集合用 ` · ` 分隔。 | 应用配置/`createClient({ collections })` 声明；如需展示服务端集合列表，可调用 `GET /api/v1/collections`（需 Token）。 | 集合名与模式必须与实际配置、服务端一致；模式创建后不可修改，出现 `collection_mode_mismatch` 时优先核对这一行。 |
 | 最近同步 | 最近一次**成功完成**同步的本地时间及触发方式（`手动同步` / `自动同步` / 首次加载 / `online` 恢复 / 页面可见性恢复等）；尚未同步显示 `尚未同步`。 | SDK `synced` 事件时间 / `sync()` 完成记录；触发方式由页面调用入口传入。 | 统一本地时间格式 `YYYY-MM-DD HH:mm:ss`；`最近同步` 是数据同步完成时间，不是页面刷新时间。 |
 | 定时同步 | 单 HTML 页面不具备后台定时同步能力，推荐不展示或显示 `不适用（页面关闭后不后台运行）`。 | 固定说明 | 如果业务要求页面关闭后继续定时同步，应改用浏览器扩展对接流程，不要在 HTML 中依赖 `setInterval` 或保持页面常驻。 |
 | 本地队列 | 回答「本地还有没有没同步完的内容、是否需要用户处理」：`待同步` = outbox 中尚未被服务端确认的修改数（含离线修改）；`失败` = 标记为 failed、不会自动重试的修改数（如 `invalid_payload` / `payload_too_large`）；`冲突` = 最近一轮同步/冲突事件产生的冲突数量。 | SDK `stats()` 的 `pendingCount` / `failedCount`；冲突数来自 `synced` 事件的 `conflicts` 或 `conflict` 事件统计。 | 多集合可汇总或按集合分行；待同步大于 0 时可列出待同步记录 ID；`失败` 应引导用户编辑记录或调用 `retryFailed()`；界面空间有限时冲突数也可只在「最近同步结果」出现，但两处口径必须一致。 |

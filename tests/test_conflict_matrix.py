@@ -1,4 +1,4 @@
-"""Conflict matrix truth table (protocol section 6.6), exercised via the batch API."""
+"""Conflict matrix truth table (protocol section 5), exercised via the batch API."""
 
 from __future__ import annotations
 

@@ -5,7 +5,7 @@
 [server]
 host = "127.0.0.1"
 port = 8654
-apps_port = 8655                   # Dedicated origin/port for hosted apps (/apps/*, /sdk/*, /api/v1/*); must differ from port.
+apps_port = 8655                   # Dedicated origin/port for hosted apps (/apps/*, /sdk/*, /api/v1/*, /api/branding); default is port + 1 when omitted; must differ from port.
 # apps_public_url = "http://192.168.1.50:8655"   # Optional advertised apps origin (reverse proxy / port mapping); default derives from request host + apps_port.
 allowed_hosts = ["127.0.0.1", "localhost"]
 # cors_allowed_origins = []          # External origins allowed to call /api/v1/* only; never the admin API. "*" is rejected.

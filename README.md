@@ -10,19 +10,17 @@
 
 - **纯文本发布包**：仅使用 Python 3.12 标准库 + 目标环境预装的 `starlette==1.10.0` + `uvicorn==0.58.0`（发布包不包含依赖包，无需安装 DataRoost 自身），无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
 - **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
-- **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码（顶部管理员菜单）、概览、集合（含 JSON/NDJSON 导出与合并式导入）、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、审计日志时间线（按集合/操作/操作者筛选），客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用创建/更新/重命名/删除（上传单页面 HTML / 合规 ZIP，更新时可选择是否覆盖元数据）与 `app.json` 元数据在线编辑。
-- **AI 助手**：管理台可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；AI 通过工具调用读取和操作集合、记录、托管应用元数据、客户端 Token、备份等平台资源，并可通过平台文档检索回答配置、机制、部署、排障、接入与安全规则等平台使用问题（带文档来源引用，不依赖外部向量库或数据库迁移）；对话过程实时展示模型分析与工具调用（成功/失败/待确认、耗时、截断参数与结果预览），完成后随消息保存可回看；写入类操作先生成待确认项，管理员确认后才执行（记录写入遵循 `base_rev` 乐观锁）；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
+- **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码、概览、集合（含 JSON/NDJSON 导出与合并式导入）、记录与版本历史、审计日志时间线、客户端 Token 生命周期、备份、只读配置、可配置平台标识、托管应用创建/更新/重命名/删除与 `app.json` 元数据在线编辑。
+- **AI 助手**：可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；通过工具调用读写平台资源并可检索随包平台文档回答使用问题（带来源引用，不依赖向量库或数据库迁移）；过程实时展示并随消息保存；写入类操作需管理员确认后执行；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
-
-> **AI 数据外发提示**：启用并配置模型后，对话消息、上下文与工具返回结果（可能包含集合记录数据）会发送到你配置的 OpenAI 兼容模型服务；未配置或未使用 AI 时完全离线。API Key 与对话记录明文保存在本地 SQLite 数据库及备份中，请保护数据目录与备份文件。
-
-> **托管应用隔离**：`/apps/` 托管页面运行在独立端口/来源（默认 `8655`），与管理台（默认 `8654`）不同源，不能读取管理台登录态或调用管理 API；但仍建议只上传或放置可信自有页面。
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
-- **单机部署模板**：提供 systemd 系统服务单元（专用系统用户、`StateDirectory`、`ProtectSystem` 加固）与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
+- **单机部署模板**：systemd 系统服务单元与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
 
-> 第一版面向“单个本机、单用户、单进程”的个人场景：万级以内记录、KB 级 JSON、最终一致。不做大文件、CRDT、多人协作、多租户、全文检索。
+> **AI 数据外发提示**：启用并配置模型后，对话消息、上下文与工具返回结果（可能包含集合记录数据）会发送到配置的 OpenAI 兼容模型服务；未配置或未使用 AI 时完全离线。API Key 与对话记录明文保存在本地 SQLite 数据库及备份中，请保护数据目录与备份文件。
 
-> 代码仓库：<https://github.com/Hopetree/dataroost>
+> **托管应用隔离**：`/apps/` 运行在独立端口来源（默认 `8655`），与管理台（默认 `8654`）不同源，不能读取管理台登录态或调用管理 API；仍建议只放置可信自有页面。
+
+> 面向“单个本机、单用户、单进程”的个人场景：万级以内记录、KB 级 JSON、最终一致。不做大文件、CRDT、多人协作、多租户、全文检索。代码仓库：<https://github.com/Hopetree/dataroost>
 
 ## 界面预览
 
@@ -54,7 +52,7 @@
 ```text
 浏览器扩展（内嵌 DataRoost sync SDK） ─┐
 单 HTML 应用（DataRoost Web SDK）     ─┼─ HTTP JSON API /api/v1/* ─→ Starlette (Uvicorn + h11)
-用户自有 HTML 应用（/apps/，独立来源） ─┘  /apps/* + /sdk/* + /api/v1/*（默认 :8655）    │
+用户自有 HTML 应用（/apps/，独立来源） ─┘  /apps/* + /sdk/* + /api/v1/* + /api/branding（默认 :8655）│
 管理台（Vue 静态 SPA，/admin/） ───── 同源 Cookie + CSRF（默认 :8654）───────────────┤
                                                                         ▼
                                                     领域层：同步 / 冲突 / 历史 / 令牌 / 备份
@@ -71,7 +69,7 @@
 | 鉴权 | 客户端 Bearer Token（SHA-256 存储）；管理员 scrypt + 随机会话 Cookie + CSRF |
 | 管理台 | Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router + TanStack Query + CodeMirror 6 |
 | 同步 SDK | 无框架 TypeScript；ESM + IIFE；ES2018 目标 |
-| 测试 | pytest、Vitest、fake-indexeddb、真实服务集成测试 |
+| 测试 | pytest、Vitest、fake-indexeddb、真实服务集成测试、Playwright E2E |
 
 详细设计、门禁说明与设计取舍见 [docs/architecture.md](docs/architecture.md)。
 
@@ -101,7 +99,7 @@ python3.12 -B -m dataroost check
 python3.12 -B -m dataroost serve
 ```
 
-浏览器打开 `http://127.0.0.1:8654/admin/` 登录管理台。首次启动会在数据目录下创建：
+浏览器打开 `http://127.0.0.1:8654/admin/` 登录管理台；托管应用独立来源默认 `http://127.0.0.1:8655`。首次启动会在数据目录下创建：
 
 ```text
 ~/.local/share/dataroost/
@@ -186,7 +184,7 @@ curl http://127.0.0.1:8654/api/v1/health
 [server]
 host = "127.0.0.1"
 port = 8654                         # 管理台 / 管理 API / 同步 API
-apps_port = 8655                    # 托管应用独立来源（/apps/*、/sdk/*、/api/v1/*），不得与 port 相同
+apps_port = 8655                    # 托管应用独立来源（/apps/*、/sdk/*、/api/v1/*、/api/branding），不得与 port 相同
 # apps_public_url = "http://192.168.1.50:8655"  # 可选：反代/端口映射时对外公布的托管应用来源
 allowed_hosts = ["127.0.0.1", "localhost"]
 # cors_allowed_origins = []          # 仅同步 API 的外部来源白名单；默认关闭；管理 API 永不跨域
@@ -227,7 +225,7 @@ tls_verify = false                  # 默认兼容自签内网模型；设为 tr
 ```
 
 - 配置校验严格：未知配置项、非法类型/范围、`apps_port` 与 `port` 冲突、`cors_allowed_origins = ["*"]`、只配置 TLS 证书或私钥之一等都会直接报错。
-- 托管应用固定运行在 `server.apps_port`（默认 `8654 + 1 = 8655`）：该来源只挂载 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不挂载管理台或管理 API；旧主端口 `/apps/...` 链接会自动 302 跳转到托管应用来源。
+- 托管应用运行在 `server.apps_port`（未显式配置时默认为 `port + 1`，默认即 8655）：该来源只挂载 `/apps/*`、`/sdk/*`、`/api/v1/*` 与公开 `/api/branding`，不挂载管理台、管理 API 或 AI API；旧主端口 `/apps/...` 链接会自动 302 跳转到托管应用来源。
 - `[ai]` 控制 AI 上游 HTTPS 证书校验：默认 `tls_verify = false` 保持对自签内网模型的兼容，但存在中间人风险；设置 `tls_verify = true` 使用系统 CA，或配置 `ca_file` 使用私有 CA（配置 `ca_file` 会启用校验）。AI 设置页会显示当前状态与风险提示。
 - `[branding]` 控制管理台登录页、侧边栏、浏览器标题与设置页显示的平台名称和描述；修改后需重启服务生效。未配置时默认 `DataRoost` / `本地数据中枢`。
 - 默认仅监听 `127.0.0.1`。局域网访问需要显式修改 `host` 与 `allowed_hosts`，同时开放两个端口，建议配置 TLS；详见 [docs/runbook.md](docs/runbook.md)。
@@ -248,11 +246,11 @@ tls_verify = false                  # 默认兼容自签内网模型；设为 tr
 - **客户端**：创建（一次性显示明文 Token + 复制）、按集合白名单授权、设置有效期（永不过期 / 1·7·30·90 天 / 自定义时间，可在列表中修改）、到期自动失效、轮换（旧 Token 立即失效）、吊销、删除已吊销客户端。
 - **AI 管理 / AI 助手**：左侧「AI 管理」页面用于模型配置（单渠道、多模型、默认模型、API Key 脱敏）、会话管理（标题/模型/日期范围/快捷日期/待确认过滤、分页、批量删除）与常用提示词管理（标题/内容/启用状态，启用后显示在对话页提示词区域）；任意页面可通过顶栏「AI 助手」打开右侧对话抽屉，支持安全 Markdown 渲染、一键复制、流式执行过程展示（模型分析轮次、工具调用状态/耗时/参数与结果详情，随消息保存可回看）、工具调用（含常用提示词增删改查，写入类操作待确认）、记录写入乐观锁与一次性 Token 展示；能力边界见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **备份**：列表、立即备份、下载；恢复需停服后通过 CLI 执行。
-- **设置（只读）**：生效的平台标识（名称/描述）、网络/目录/限制/保留期/会话配置。
+- **设置（只读）**：生效的平台标识、监听端口/托管应用来源、AI 上游 TLS 校验状态、目录、限制、保留期与会话配置。
 
 ## 同步 SDK
 
-源码在 `frontend/sync-sdk/`，构建产物由后端在 `/sdk/` 同源提供：
+源码在 `frontend/sync-sdk/`，构建产物由后端在 `/sdk/` 提供（主端口与托管应用独立来源均可用）：
 
 - `/sdk/dataroost-sync.iife.js` → 全局变量 `window.Dataroost`
 - `/sdk/dataroost-sync.esm.js` → ESM 导入
@@ -336,7 +334,7 @@ controller.start()
 ## 单 HTML 应用与浏览器扩展
 
 - **对接文档**：[浏览器扩展对接指南](docs/integration-extension.md) · [单 HTML 应用对接指南](docs/integration-html.md)
-- **单 HTML 示例**：`frontend/examples/single-html/index.html`（Roost Todo，doc 模式 `demo.todo`，离线队列、手动同步、首次接入策略选择、冲突提示）。复制到数据目录即可同源访问：
+- **单 HTML 示例**：`frontend/examples/single-html/index.html`（Roost Todo，doc 模式 `demo.todo`，离线队列、手动同步、首次接入策略选择、冲突提示）。复制到数据目录后经托管应用独立来源访问：
 
   ```bash
   mkdir -p ~/.local/share/dataroost/apps/todo
@@ -381,7 +379,7 @@ python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
 dataroost/
 ├── server/dataroost/            # 纯 Python 后端包（仅 stdlib + starlette + uvicorn）
 │   ├── __main__.py cli.py config.py app.py logging_setup.py maintenance.py gatecheck.py
-│   ├── domain/                  # 领域逻辑：集合、记录/冲突矩阵、令牌、管理员会话、AI 助手、JSON 校验
+│   ├── domain/                  # 领域逻辑：集合/导入导出、记录/冲突矩阵、托管应用、令牌、管理员会话、审计、AI 助手、JSON 校验
 │   ├── storage/                 # SQLite 连接/迁移（0001_init.sql ~ 0004_ai_prompts.sql）、备份
 │   ├── http/                    # 同步 API、管理 API、安全中间件、静态托管
 │   └── web/                     # 构建产物：admin/（Vue SPA）与 sdk/（ESM + IIFE）

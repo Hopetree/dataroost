@@ -468,7 +468,7 @@
 
       <p class="footer-note">
         示例集合：<code>demo.todo</code>（doc 模式，记录 <code>board</code>）<br />
-        SDK 版本 <span id="sdk-version">-</span> · 页面通过 <code>/apps/todo/</code> 同源托管，无任何外部网络请求
+        SDK 版本 <span id="sdk-version">-</span> · 页面通过托管应用独立来源 <code>/apps/todo/</code> 同源访问，无任何外部网络请求
       </p>
     </div>
     <div id="toast" class="toast" role="status"></div>
@@ -836,7 +836,7 @@
               showSetupError('Token 无效或已吊销，请重新输入。')
               localStorage.removeItem(TOKEN_KEY)
             } else if (error && error.code === 'network_error') {
-              showSetupError('无法连接本地 DataRoost 服务，请确认服务已启动（默认 http://127.0.0.1:8654）。')
+              showSetupError('无法连接 DataRoost 服务，请确认服务已启动且页面从托管应用来源打开（默认 http://127.0.0.1:8655/apps/todo/）。')
             } else {
               showSetupError('连接失败：' + (error && error.message ? error.message : String(error)))
             }
