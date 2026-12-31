@@ -5,10 +5,11 @@ services:
       dockerfile: Dockerfile
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
-    image: dataroost:${DATAROOST_VERSION:-0.4.0}
+    image: dataroost:${DATAROOST_VERSION:-0.5.0}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${DATAROOST_PORT:-8654}:8654"
+      - "127.0.0.1:${DATAROOST_APPS_PORT:-8655}:8655"
     volumes:
       - dataroost-data:/data
       - ${DATAROOST_CONFIG_DIR:-./deploy/docker/config}:/config/dataroost:ro

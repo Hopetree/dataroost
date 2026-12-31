@@ -2,6 +2,9 @@ import { createServer } from 'node:http'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 const PASSWORD = 'e2e-password-123'
+const PORT = Number(process.env.E2E_PORT || 8899)
+const APPS_PORT = Number(process.env.E2E_APPS_PORT || PORT + 1)
+const APPS_ORIGIN = `http://127.0.0.1:${APPS_PORT}`
 
 async function loginViaApi(request: APIRequestContext): Promise<string> {
   const response = await request.post('/api/admin/login', { data: { password: PASSWORD } })
@@ -88,7 +91,7 @@ test('托管应用菜单：概览入口、列表、搜索与新标签打开', as
   const overviewPanel = page.locator('.hosted-panel')
   await expect(overviewPanel).toContainText('共 1 个 · 1 个分类')
   const quickLink = overviewPanel.getByRole('link', { name: /Roost Todo/ })
-  await expect(quickLink).toHaveAttribute('href', '/apps/todo/')
+  await expect(quickLink).toHaveAttribute('href', `${APPS_ORIGIN}/apps/todo/`)
   await expect(quickLink).toContainText('示例 · /apps/todo/')
 
   await page
@@ -455,7 +458,9 @@ test('单 HTML 托管示例：首次接入、离线编辑、冲突副本与恢�
   expect(created.status()).toBe(201)
   const { token } = (await created.json()) as { token: string }
 
+  // Legacy main-origin URL redirects to the isolated apps origin.
   await page.goto('/apps/todo/')
+  await expect(page).toHaveURL(`${APPS_ORIGIN}/apps/todo/`)
   await expect(page.getByRole('heading', { name: 'Roost Todo' })).toBeVisible()
   await page.locator('#token-input').fill(token)
   await page.getByRole('button', { name: '保存并连接' }).click()

@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -82,12 +82,21 @@ export async function startTestServer(): Promise<TestServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'dataroost-sdk-test-'))
   initServerData(dataDir)
   const port = await getFreePort()
+  const appsPort = await getFreePort()
+  const configPath = join(dataDir, 'config.toml')
+  writeFileSync(
+    configPath,
+    `[server]\nhost = "127.0.0.1"\nport = ${port}\napps_port = ${appsPort}\n`,
+    'utf8',
+  )
   const child: ChildProcess = spawn(
     PYTHON_BIN,
     [
       '-B',
       '-m',
       'dataroost',
+      '--config',
+      configPath,
       '--data-dir',
       dataDir,
       'serve',

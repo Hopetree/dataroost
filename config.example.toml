@@ -5,6 +5,8 @@
 [server]
 host = "127.0.0.1"
 port = 8654
+apps_port = 8655                   # Dedicated origin/port for hosted apps (/apps/*, /sdk/*, /api/v1/*); must differ from port.
+# apps_public_url = "http://192.168.1.50:8655"   # Optional advertised apps origin (reverse proxy / port mapping); default derives from request host + apps_port.
 allowed_hosts = ["127.0.0.1", "localhost"]
 # cors_allowed_origins = []          # External origins allowed to call /api/v1/* only; never the admin API. "*" is rejected.
 # tls_certfile = "/path/cert.pem"    # Optional; enable HTTPS when both cert and key are provided.
@@ -41,3 +43,12 @@ admin_session_ttl_hours = 24
 # Both are single-line text; name <= 32 chars, description <= 80 chars.
 name = "DataRoost"
 description = "本地数据中枢"
+
+[ai]
+# AI upstream HTTPS certificate verification.
+# Default false keeps compatibility with self-signed internal model endpoints,
+# but exposes HTTPS traffic to MITM risk; set true for strict verification, or
+# configure ca_file to verify against a private CA bundle (setting ca_file
+# implies verification even when tls_verify = false).
+tls_verify = false
+# ca_file = "/path/to/private-ca.pem"

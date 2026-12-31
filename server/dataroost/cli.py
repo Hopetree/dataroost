@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import logging
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
 from . import __version__
-from .app import create_app
-from .config import AppConfig, ConfigError, load_config, with_overrides
+from .app import create_app, create_apps_app
+from .config import AppConfig, ConfigError, load_config, validate_server_ports, with_overrides
 from .domain.admin import (
     is_admin_initialized,
     set_admin_password,
@@ -167,6 +170,71 @@ def _cmd_init(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+class _AppsServerStartError(RuntimeError):
+    """Raised when the isolated hosted-apps listener cannot start."""
+
+
+def _start_apps_server(
+    config: AppConfig, logger: logging.Logger
+) -> tuple[object, threading.Thread]:
+    """Start the hosted-apps origin on a background event-loop thread."""
+    import uvicorn
+
+    apps_app = create_apps_app(config, logger=logger)
+    kwargs: dict[str, object] = {
+        "app": apps_app,
+        "host": config.server.host,
+        "port": config.server.effective_apps_port,
+        "loop": "asyncio",
+        "http": "h11",
+        "ws": "none",
+        "workers": 1,
+        "reload": False,
+        "log_config": None,
+        "access_log": False,
+        "server_header": False,
+    }
+    if config.server.tls_enabled:
+        kwargs["ssl_certfile"] = str(Path(config.server.tls_certfile or "").expanduser())
+        kwargs["ssl_keyfile"] = str(Path(config.server.tls_keyfile or "").expanduser())
+    server = uvicorn.Server(uvicorn.Config(**kwargs))
+    thread = threading.Thread(target=server.run, name="dataroost-apps-server", daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10.0
+    while not server.started and thread.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    if not server.started:
+        server.should_exit = True
+        thread.join(timeout=2.0)
+        raise _AppsServerStartError(
+            f"托管应用端口 {config.server.effective_apps_port} 启动失败，请检查端口是否被占用"
+        )
+    return server, thread
+
+
+def _stop_apps_server(handle: tuple[object, threading.Thread] | None) -> None:
+    if handle is None:
+        return
+    server, thread = handle
+    server.should_exit = True  # type: ignore[attr-defined]
+    thread.join(timeout=5.0)
+
+
+def _warn_if_ai_tls_insecure(db: Database, config: AppConfig, logger: logging.Logger) -> None:
+    if config.ai.ssl_verify_enabled:
+        return
+    try:
+        with db.read() as conn:
+            row = conn.execute("SELECT base_url FROM ai_settings WHERE id = 1").fetchone()
+    except Exception:  # pragma: no cover - diagnostic warning must not block startup
+        return
+    if row is not None and str(row["base_url"]).lower().startswith("https://"):
+        logger.warning(
+            "AI 上游 HTTPS 证书校验未开启（ai.tls_verify=false 且未配置 ai.ca_file），"
+            "存在中间人风险；如模型接口使用 HTTPS，请启用 ai.tls_verify 或配置 ai.ca_file"
+        )
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -177,6 +245,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         if not 1 <= port <= 65535:
             return _fatal("端口必须在 1-65535 之间")
         config = replace(config, server=replace(config.server, host=host, port=port))
+    validate_server_ports(config.server)
 
     paths = config.paths
     if not paths.database_path.exists():
@@ -218,6 +287,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                 message = f"server.{label} 指向的证书/密钥文件不存在: {value}"
                 logger.error("启动检查失败: %s", message)
                 return _fatal(message)
+    if config.ai.ca_file:
+        ca_path = Path(config.ai.ca_file).expanduser()
+        if not ca_path.is_file():
+            message = f"ai.ca_file 指向的 CA 证书文件不存在: {config.ai.ca_file}"
+            logger.error("启动检查失败: %s", message)
+            return _fatal(message)
 
     if init_result["applied"]:
         logger.info(
@@ -226,28 +301,37 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             init_result["schema_version"],
             init_result["applied"],
         )
+    _warn_if_ai_tls_insecure(db, config, logger)
     app = create_app(config, logger=logger, run_maintenance=True)
     scheme = "https" if config.server.tls_enabled else "http"
     logger.info(
-        "DataRoost %s 启动中: %s://%s:%s (data_dir=%s, database=%s, schema_version=%d, "
-        "migrations_applied=%d, tls=%s, allowed_hosts=%s, log_file=%s)",
+        "DataRoost %s 启动中: %s://%s:%s (apps_origin=%s://%s:%s, data_dir=%s, database=%s, "
+        "schema_version=%d, migrations_applied=%d, tls=%s, allowed_hosts=%s, "
+        "ai_tls_verify=%s, ai_ca_file_configured=%s, log_file=%s)",
         __version__,
         scheme,
         config.server.host,
         config.server.port,
+        scheme,
+        config.server.host,
+        config.server.effective_apps_port,
         paths.data_dir,
         paths.database_path,
         init_result["schema_version"],
         init_result["applied"],
         config.server.tls_enabled,
         ",".join(config.server.allowed_hosts),
+        config.ai.ssl_verify_enabled,
+        bool(config.ai.ca_file),
         paths.logs_dir / "dataroost.log",
     )
     run_kwargs: dict[str, object] = {}
     if config.server.tls_enabled:
         run_kwargs["ssl_certfile"] = str(Path(config.server.tls_certfile or "").expanduser())
         run_kwargs["ssl_keyfile"] = str(Path(config.server.tls_keyfile or "").expanduser())
+    apps_handle: tuple[object, threading.Thread] | None = None
     try:
+        apps_handle = _start_apps_server(config, logger)
         uvicorn.run(
             app,
             host=config.server.host,
@@ -262,12 +346,17 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             server_header=False,
             **run_kwargs,
         )
+    except _AppsServerStartError as exc:
+        logger.error("服务启动失败: %s", exc)
+        return _fatal(f"服务启动失败: {exc}")
     except OSError as exc:
         logger.error("服务启动失败: %s", exc)
         return _fatal(f"服务启动失败: {exc}")
     except Exception:
         logger.exception("服务运行失败")
         return _fatal("服务运行失败，详细错误已写入日志")
+    finally:
+        _stop_apps_server(apps_handle)
     logger.info("DataRoost 服务已停止")
     return EXIT_OK
 
@@ -421,6 +510,20 @@ def _cmd_check(args: argparse.Namespace) -> int:
         "配置",
         str(config.config_path) if config.config_file_exists else "使用默认配置",
     )
+    report(
+        True,
+        "监听端口",
+        f"管理/同步 {config.server.port}，托管应用 {config.server.effective_apps_port}"
+        + (f"（{config.server.apps_public_url}）" if config.server.apps_public_url else ""),
+    )
+    report(
+        True,
+        "AI 上游 TLS 证书校验",
+        "开启" if config.ai.ssl_verify_enabled else "关闭（默认兼容自签内网模型；可配置 [ai] tls_verify / ca_file）",
+    )
+    if config.ai.ca_file:
+        ca_path = Path(config.ai.ca_file).expanduser()
+        report(ca_path.is_file(), "AI 上游 CA 证书文件", str(ca_path))
 
     paths = config.paths
     dir_exists = paths.data_dir.is_dir()

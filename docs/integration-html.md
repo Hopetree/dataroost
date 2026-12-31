@@ -13,7 +13,7 @@
 
 ## 1. 两种部署方式
 
-### 方式 A：由 DataRoost 托管（推荐，同源免 CORS）
+### 方式 A：由 DataRoost 托管（推荐，托管来源同源免 CORS）
 
 把页面放到数据目录的 `apps/<name>/index.html`（默认数据目录 `~/.local/share/dataroost`，请以管理台「设置」中显示的路径为准）：
 
@@ -21,14 +21,15 @@
 mkdir -p ~/.local/share/dataroost/apps/myapp
 cp myapp.html ~/.local/share/dataroost/apps/myapp/index.html
 cp myapp.app.json ~/.local/share/dataroost/apps/myapp/app.json  # 可选：展示元数据
-# 浏览器打开 http://127.0.0.1:8654/apps/myapp/
+# 浏览器打开 http://127.0.0.1:8655/apps/myapp/（默认托管应用独立来源端口；旧 8654 地址会自动跳转）
 ```
 
-- 直接通过 `/sdk/dataroost-sync.iife.js` 或 `/sdk/dataroost-sync.esm.js` 加载同源 SDK；
-- `createClient({ baseUrl: '' })` 即当前服务，无需配置 CORS；
+- 托管应用运行在独立来源（默认 `http://127.0.0.1:8655`，由 `server.apps_port` 配置），与主端口管理台（默认 `8654`）不同源；该来源提供 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不提供管理台或管理 API；
+- 在托管来源内部仍可同源使用 `/sdk/dataroost-sync.iife.js` 或 `/sdk/dataroost-sync.esm.js`；
+- `createClient({ baseUrl: '' })` 即当前托管来源，无需配置 CORS；
 - 页面无需任何外部 CDN/远程资源，离线缓存也更容易；
 - **自动进入管理台导航**：放到 `apps/<name>/index.html` 后，管理台「托管应用」页与「概览」页会自动列出入口，无需注册；默认标题取自页面 `<title>`，描述取自 `<meta name="description" content="...">`（缺失时标题回退为目录名、描述显示为暂无）；可再用 `app.json` 扩展分类、标签等展示元数据（见下）；
-- **安全边界**：`/apps/` 与管理台 `/admin/` 同源，只应上传或放置你完全信任的自有页面，不要托管第三方不可信 HTML。
+- **安全边界**：托管来源与主端口管理台/管理 API 不同源，托管页面无法读取管理台会话或调用管理 API；仍建议只上传或放置可信自有页面，避免页面自身的 XSS 泄露该应用 Token 或同源同步数据。
 - **管理台上传创建**：也可在管理台「托管应用」页点击「创建应用」，填写应用目录名（`^[a-z0-9][a-z0-9._-]{0,63}$`）并上传单个 `.html`/`.htm` 页面（保存为 `index.html`）或 `.zip` 应用包。ZIP 合规要求：根目录或唯一顶层目录下必须包含 UTF-8 `index.html`；只允许静态资源扩展名 `.html/.htm/.css/.js/.mjs/.json/.webmanifest/.txt/.xml/.map/.svg/.png/.jpg/.jpeg/.gif/.webp/.avif/.ico/.bmp/.woff/.woff2/.ttf/.otf`；禁止绝对路径、`..`、反斜杠、隐藏项、符号链接、加密条目与可执行/服务端脚本（自动忽略 `__MACOSX`、`.DS_Store`、`Thumbs.db`）；最多 1000 个文件、单文件 ≤ 64 MiB、解压后总计 ≤ 128 MiB；请求体受 `limits.max_app_upload_bytes` 限制（默认 50 MiB）；若 ZIP 内含 `app.json` 必须符合下述元数据格式。
 
 ### 1.1 可选：应用元数据 `app.json`
@@ -112,7 +113,7 @@ cors_allowed_origins = ["http://127.0.0.1:3000"]
 
 ## 3. 引入 SDK 与初始化客户端
 
-同源方式（`/apps/` 托管）：
+托管方式（`/apps/`，在托管应用独立来源内同源）：
 
 ```html
 <!-- IIFE：全局变量 window.Dataroost -->
@@ -128,7 +129,7 @@ cors_allowed_origins = ["http://127.0.0.1:3000"]
 
 ```js
 const client = await window.Dataroost.createClient({
-  baseUrl: '', // /apps/ 同源；方式 B 填 'http://127.0.0.1:8654'
+  baseUrl: '', // 托管来源内同源（默认 http://127.0.0.1:8655）；方式 B 填 'http://127.0.0.1:8654'
   token: storedToken,
   storage: window.Dataroost.adapters.indexedDB({ name: 'myapp' }),
   collections: { 'app.myapp.notes': 'doc' },
@@ -261,7 +262,7 @@ async function ensureInitialized(collection) {
 
 ## 7. 验证清单
 
-1. 把页面放到 `apps/<name>/index.html`，访问 `http://127.0.0.1:8654/apps/<name>/`（或按方式 B 配置 CORS 后访问）。
+1. 把页面放到 `apps/<name>/index.html`，访问 `http://127.0.0.1:8655/apps/<name>/`（或按方式 B 配置 CORS 后访问；主端口 8654 的旧 `/apps/` 地址会自动跳转）。
 2. 创建集合并粘贴 Token：首次接入应成功拉取服务器已有数据；若两侧都有数据，应弹出策略选择且不静默覆盖。
 3. 添加/修改一条数据：刷新页面后数据仍在；管理台对应集合出现记录或新版本。
 4. 断网（DevTools Offline 或停掉服务）后继续编辑：页面正常保存；恢复后点击同步或触发 online 同步，outbox 补齐到服务端。
@@ -277,7 +278,7 @@ async function ensureInitialized(collection) {
 
 ```text
 同步状态：已同步 · 初始化：已完成
-服务地址：http://127.0.0.1:8654（访问方式：同源托管）
+服务地址：http://127.0.0.1:8655（访问方式：同源托管）
 集合：ext.sidepad.data（doc） · ext-work-todo.settings（kv）
 最近同步：2026-12-27 19:47:45（自动同步）
 本地队列：待同步 0 条 · 失败 0 条 · 冲突 0 个
@@ -294,7 +295,7 @@ SDK 本地记录 / 墓碑：13 / 1
 | --- | --- | --- | --- |
 | 同步状态 | 当前同步生命周期，回答「现在数据是否已同步、是否需要用户操作」。推荐状态：`已同步` / `同步中` / `待初始化` / `未配置` / `同步异常`（可另加 `离线`）。 | 配置完整性、最近 `synced` / `error` / `conflict` 事件；两次同步之间可显示 `等待同步`。 | 页面关闭后不会后台同步，不要把「已同步」理解为服务端实时推送；有新本地修改或收到事件后及时刷新状态。 |
 | 初始化 | 集合是否已完成首次接入，推荐：`已完成` / `待初始化` / `未完成`。 | SDK `collection.stats().initialized` 或初始化流程结果。 | 首次接入两侧都有数据时必须让用户选择 `merge` / `server-wins`；未初始化时调用 `sync()` 会抛 `not_initialized`，页面应显示引导而不是普通错误。 |
-| 服务地址 | 当前连接的 DataRoost 地址（`baseUrl`）与访问方式，推荐标明 `同源托管` 或 `CORS 已配置` / `CORS 未配置`。 | 客户端配置的 `baseUrl`、页面部署方式（`/apps/` 同源或外部 HTTP 来源）与浏览器是否出现 CORS 错误。 | 不显示 Token；`network_error` / CORS 错误时优先提示检查服务地址、部署方式与 `cors_allowed_origins`。 |
+| 服务地址 | 当前连接的 DataRoost 地址（`baseUrl`）与访问方式，推荐标明 `同源托管` 或 `CORS 已配置` / `CORS 未配置`。 | 客户端配置的 `baseUrl`（托管时默认取当前托管来源，默认端口 8655）、页面部署方式（`/apps/` 托管来源同源或外部 HTTP 来源）与浏览器是否出现 CORS 错误。 | 不显示 Token；`network_error` / CORS 错误时优先提示检查服务地址、部署方式与 `cors_allowed_origins`。 |
 | 集合 | 当前应用实际使用的集合名与模式（`doc` / `kv`），多个集合用 ` · ` 分隔。 | 应用配置/`createClient({ collections })` 声明；可辅助显示服务端 `meta` 中的集合信息。 | 集合名与模式必须与实际配置、服务端一致；模式创建后不可修改，出现 `collection_mode_mismatch` 时优先核对这一行。 |
 | 最近同步 | 最近一次**成功完成**同步的本地时间及触发方式（`手动同步` / `自动同步` / 首次加载 / `online` 恢复 / 页面可见性恢复等）；尚未同步显示 `尚未同步`。 | SDK `synced` 事件时间 / `sync()` 完成记录；触发方式由页面调用入口传入。 | 统一本地时间格式 `YYYY-MM-DD HH:mm:ss`；`最近同步` 是数据同步完成时间，不是页面刷新时间。 |
 | 定时同步 | 单 HTML 页面不具备后台定时同步能力，推荐不展示或显示 `不适用（页面关闭后不后台运行）`。 | 固定说明 | 如果业务要求页面关闭后继续定时同步，应改用浏览器扩展对接流程，不要在 HTML 中依赖 `setInterval` 或保持页面常驻。 |
@@ -317,7 +318,7 @@ SDK 本地记录 / 墓碑：13 / 1
 
 ## 9. 安全与能力边界
 
-- `/apps/` 与管理台同源：只放可信自有代码；不要把用户输入直接拼进 `innerHTML`，避免 XSS 读取 Token 或同源接口。
+- 托管应用运行在独立来源端口（默认 8655），与主端口管理台（默认 8654）不同源且无法调用管理 API；仍建议只放可信自有代码，不要把用户输入直接拼进 `innerHTML`，避免 XSS 读取该应用的 Token 或同源同步接口。
 - 每个应用使用独立 Token 并限制集合白名单；Token 不要写入仓库、日志或 URL；泄露后在管理台轮换/吊销。
 - DataRoost 为单 HTML 提供的是**通用 JSON 数据存储与同步后台**，不执行自定义服务端代码、不提供任意 REST 路由、复杂查询/联表、大文件/对象存储、多用户权限体系；业务逻辑仍在页面内。
 - 备份文件包含完整数据，请妥善保管；页面本身请保持纯文本静态资源，不依赖外部 CDN/字体/脚本。

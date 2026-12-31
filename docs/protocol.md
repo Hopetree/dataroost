@@ -1,8 +1,8 @@
 # DataRoost 同步协议与 API 契约
 
-- 协议版本：`protocol_version = 1`（SDK 版本 `0.4.0`）
-- 适用服务版本：`0.4.0`
-- 所有接口均为同源相对路径；默认地址 `http://127.0.0.1:8654`
+- 协议版本：`protocol_version = 1`（SDK 版本 `0.5.0`）
+- 适用服务版本：`0.5.0`
+- 管理台、管理 API 与同步 API 默认地址 `http://127.0.0.1:8654`；托管应用独立来源默认 `http://127.0.0.1:8655`（`server.apps_port`），提供 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不挂载 `/api/admin/*` 或 `/admin/*`
 
 ## 1. 通用约定
 
@@ -50,6 +50,7 @@
 | `client_not_revoked` | 409 | 删除尚未吊销的客户端（需先吊销） |
 | `ai_not_configured` | 400 | 尚未配置 AI 模型渠道、模型列表或默认模型 |
 | `ai_upstream_error` | 502 | 上游 OpenAI 兼容模型接口连接失败、返回非 2xx、超时或响应格式非法 |
+| `ai_tls_config_error` | 500 | `ai.ca_file` 指向的 CA 证书无法加载 |
 | `ai_action_not_pending` | 409 | AI 待确认操作已执行/已取消/已失败，不能重复确认或取消 |
 | `payload_too_large` | 413 | 请求体或 payload 超过大小上限（批量单条超限时返回该条 `error`，HTTP 仍为 200） |
 | `rate_limited` | 429 | 管理员登录失败次数过多，响应头 `Retry-After` |
@@ -100,13 +101,13 @@
 - 吊销、轮换、过期或删除后旧 Token 立即返回 `401 unauthorized`（过期时错误消息为“访问令牌已过期”）。
 - 客户端可选集合白名单：`collections = null` 表示全部集合，或集合名数组。**白名单检查先于集合存在性检查**，白名单外的任何集合操作（含 `changes`、`batch` 的单条）一律返回 `403 forbidden`，不泄露集合是否存在。
 - `last_seen_at` 在鉴权请求时限频更新（最多每 60 秒一次）。
-- SDK 每个请求附带 `X-Dataroost-SDK: 0.4.0`，便于服务端排查。
+- SDK 每个请求附带 `X-Dataroost-SDK: 0.5.0`，便于服务端排查。
 
 ## 4. 同步 API `/api/v1`
 
 ### 4.1 `GET /api/v1/health`
 
-无需鉴权，仅返回 `{"status":"ok","version":"0.4.0"}`。不暴露数据库路径、Token 或内部配置。
+无需鉴权，仅返回 `{"status":"ok","version":"0.5.0"}`。不暴露数据库路径、Token 或内部配置。
 
 ### 4.2 `GET /api/v1/meta`
 
@@ -115,7 +116,7 @@ Bearer 鉴权。
 ```json
 {
   "protocol_version": 1,
-  "server_version": "0.4.0",
+  "server_version": "0.5.0",
   "head": 42,
   "tombstone_watermark": 0,
   "limits": {
@@ -399,8 +400,8 @@ meta = { editSeq }
 | --- | --- | --- |
 | `POST` | `/api/admin/password` | 修改管理员密码（需 CSRF）：`{current_password, new_password}`；校验当前密码，新密码 8-1024 字符且不得与当前密码相同；成功返回 `{ok:true}`，当前会话保留、其他管理会话失效 |
 | `GET` | `/api/admin/overview` | 服务/数据库/集合/记录/墓碑/客户端/head/水位线/备份/uptime |
-| `GET` | `/api/admin/settings` | 只读生效配置（`branding`/`server`/`paths`/`limits`/`retention`/`auth`），不含密码/Token |
-| `GET` | `/api/admin/apps` | 托管应用列表 `{apps:[{name,title,description,category,tags,icon,accent,badge,featured,order,url,updated_at,metadata_error}]}`：扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接）；可选 `app.json` 覆盖/补充展示元数据，缺省回退页面 `<title>`/`<meta name="description">` 与目录名；按 `featured` 优先、`order` 升序、`name` 升序排列；`metadata_error` 在 `app.json` 非法时给出提示并回退 |
+| `GET` | `/api/admin/settings` | 只读生效配置（`branding`/`server`/`paths`/`limits`/`retention`/`auth`/`ai`），含 `server.apps_port`、`server.apps_public_url` 与 `ai.tls_verify`/`ai.ca_file`/`ai.ssl_verify_enabled`，不含密码/Token/API Key |
+| `GET` | `/api/admin/apps` | 托管应用列表 `{apps_origin, apps:[{name,title,description,category,tags,icon,accent,badge,featured,order,url,updated_at,metadata_error}]}`：`apps_origin` 为当前请求对应的托管应用来源（`server.apps_public_url` 或由请求 scheme/host + `server.apps_port` 推导），`url` 保持相对路径 `/apps/<name>/`；扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接）；可选 `app.json` 覆盖/补充展示元数据，缺省回退页面 `<title>`/`<meta name="description">` 与目录名；按 `featured` 优先、`order` 升序、`name` 升序排列；`metadata_error` 在 `app.json` 非法时给出提示并回退 |
 | `POST` | `/api/admin/apps` | 创建托管应用（需 CSRF）：查询参数 `name`（目录名匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`）与 `filename`（仅 `.html`/`.htm`/`.zip`），请求体为文件原始字节（受 `limits.max_app_upload_bytes` 限制，默认 50 MiB，Content-Length 与实际读取双重校验）；HTML 单页保存为 `index.html`；ZIP 必须合规：根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许静态资源扩展名（`.html/.htm/.css/.js/.mjs/.json/.webmanifest/.txt/.xml/.map/.svg/.png/.jpg/.jpeg/.gif/.webp/.avif/.ico/.bmp/.woff/.woff2/.ttf/.otf`），禁止绝对路径、`..`、反斜杠、隐藏项、符号链接、加密条目及非 STORED/DEFLATED 压缩，自动忽略 `__MACOSX/`、`.DS_Store` 与 `Thumbs.db`，最多 1000 个文件、单文件 ≤ 64 MiB、解压总计 ≤ 128 MiB，`app.json` 若存在必须合法；临时目录原子落盘到 `apps/<name>/`，返回 201 `{app}`；已存在 → 409 `app_exists`；不合规 → 400；超限 → 413 |
 | `PUT` | `/api/admin/apps/{name}` | 更新已有托管应用（需 CSRF）：查询参数 `filename`（仅 `.html`/`.htm`/`.zip`）与 `overwrite_metadata`（`true`/`false`，默认 `false`），请求体为文件原始字节（受 `limits.max_app_upload_bytes` 限制，默认 50 MiB，Content-Length 与实际读取双重校验）；HTML/ZIP 校验、扩展名白名单、大小/数量限制与 `app.json` 校验均与 `POST /api/admin/apps` 一致；新包先写入 `.upload-*` 临时目录完整校验，再备份旧应用目录并整体替换 `apps/<name>/`（旧包中不在新包里的文件会被移除，失败时恢复旧目录并清理临时目录）；`overwrite_metadata=false` 时若现有应用存在合法 `app.json` 则保留原文件（忽略上传包中的 `app.json`），`overwrite_metadata=true` 时使用上传包中的 `app.json`（上传包不含 `app.json` 时会移除现有 `app.json` 并回退到新页面 HTML 元数据）；返回 200 `{app}`；应用不存在/名称非法 → 404；不合规或参数非法 → 400；超限 → 413 |
 | `PUT` | `/api/admin/apps/{name}/metadata` | 更新应用元数据：请求体为 `app.json` 字段对象（需 CSRF）；按 `app.json` 规则校验，失败 400 且不修改原文件；校验通过后原子写入 `apps/<name>/app.json`（清理空值/默认值并保留已有未知字段），返回 `{app}`（与列表项同结构）；应用不存在或名称非法 → 404 |
@@ -446,8 +447,8 @@ meta = { editSeq }
 
 | 方法 | 路径 | 请求/响应 |
 | --- | --- | --- |
-| `GET` | `/api/admin/ai/settings` | 返回脱敏模型配置：`{settings:{configured, base_url, api_key_configured, api_key_masked, models, default_model, updated_at}}`；不返回 API Key 明文 |
-| `PUT` | `/api/admin/ai/settings` | `{base_url, models, default_model, api_key?}`；`base_url` 仅支持 `http/https`；`models` 非空、去重、最多 100 个；`default_model` 必须在 `models` 中；`api_key` 省略保持原值，空字符串清除；返回更新后的脱敏配置 |
+| `GET` | `/api/admin/ai/settings` | 返回脱敏模型配置与 TLS 状态：`{settings:{configured, base_url, api_key_configured, api_key_masked, models, default_model, updated_at}, tls:{verify, tls_verify, ca_file}}`；不返回 API Key 明文 |
+| `PUT` | `/api/admin/ai/settings` | `{base_url, models, default_model, api_key?}`；`base_url` 仅支持 `http/https`；`models` 非空、去重、最多 100 个；`default_model` 必须在 `models` 中；`api_key` 省略保持原值，空字符串清除；返回更新后的脱敏配置与 `tls` 状态 |
 | `GET` | `/api/admin/ai/conversations` | 对话列表与分页：查询参数 `page`(默认 1)、`page_size`(默认 20，1–100)、`q`(标题关键词，最长 200)、`model`(精确匹配)、`date_field=created\|updated`(默认 updated)、`date_from`/`date_to`(日期 `YYYY-MM-DD` 或 ISO-8601，含边界；`date_from` 不能晚于 `date_to`)、`pending=true\|false`（仅看/排除有待确认操作的会话）；返回 `{conversations:[{id,title,model,created_at,updated_at,message_count,pending_count}], total, page, page_size, pages, models:[...]}`，按最近更新倒序 |
 | `GET` | `/api/admin/ai/conversations/{id}` | `{conversation, messages:[{id,role,content,model,created_at,meta?}], pending_actions:[{id,tool_name,arguments,summary,status,result,error,created_at,resolved_at}]}`；助手消息 `meta` 可包含 `pending_action_ids`、`tool_steps`（工具调用摘要/状态/耗时/截断参数与结果预览/错误）与 `duration_ms` |
 | `DELETE` | `/api/admin/ai/conversations/{id}` | 删除对话并级联删除消息与待确认操作，返回 `{ok:true, conversation_id}` |
@@ -461,7 +462,7 @@ meta = { editSeq }
 | `PATCH` | `/api/admin/ai/prompts/{id}` | 更新提示词（需 CSRF）：`title` / `content` / `enabled` 至少提供一项且不允许未知字段；返回 `{prompt}`；不存在 → 404 |
 | `DELETE` | `/api/admin/ai/prompts/{id}` | 删除提示词（需 CSRF），返回 `{ok:true, prompt_id}`；不存在 → 404 |
 
-- 模型请求发往 `<base_url>/chat/completions`（也兼容直接填完整 `/chat/completions` 地址），请求体包含 `model`、`messages`、`tools`、`tool_choice:"auto"`、`stream:false`；HTTPS 不校验上游证书。
+- 模型请求发往 `<base_url>/chat/completions`（也兼容直接填完整 `/chat/completions` 地址），请求体包含 `model`、`messages`、`tools`、`tool_choice:"auto"`、`stream:false`。HTTPS 证书校验由配置 `[ai] tls_verify`（默认 `false`）与 `ca_file` 控制：`tls_verify=true` 使用系统 CA，配置 `ca_file` 使用私有 CA 并启用校验；配置 `ca_file` 不存在/无法加载时返回 `500 ai_tls_config_error`。管理台 AI 设置页会展示当前校验状态与数据外发提示。
 - 只读工具直接执行并返回给模型；写入类工具只创建 `pending` 待确认操作，管理员确认后才通过领域写入函数执行，记录 `updated_by`/`change_log.actor` 为 `ai`。
 - 平台知识问答：只读工具 `search_platform_docs` 在内存中检索随程序发布的平台文档（中文二元组 + ASCII 分词的 BM25），返回匹配章节片段、来源与章节路径；不读写数据库、不访问任意文件路径、不需要数据库迁移或额外依赖。
 - 执行过程追踪：管理台默认使用 `/api/admin/ai/chat/stream`；服务端在独立工作线程执行对话编排并通过 NDJSON 实时推送模型轮次与工具调用事件（`tool_end` 含 `success` / `error` / `pending_confirmation` 状态、耗时、截断参数/结果预览与错误）；助手消息完成后将 `tool_steps` 与 `duration_ms` 写入现有 `ai_messages.meta_json`，不新增表结构或迁移；完整工具原始结果不持久化，一次性 Token 不写入事件或过程记录。
@@ -469,18 +470,21 @@ meta = { editSeq }
 
 ## 8. 静态托管与安全
 
-| 路径 | 行为 |
+| 路径（来源） | 行为 |
 | --- | --- |
-| `/api/branding` | 公开只读平台标识：`{"name":"...","description":"..."}`（来自配置 `[branding]`，`Cache-Control: no-store`，无需鉴权，用于管理台登录页与侧边栏） |
-| `/` | 302 → `/admin/` |
-| `/admin`、`/admin/`、`/admin/<spa-route>` | 管理台 SPA；`/admin/*` 非文件路径回退 `index.html`；看起来像缺失文件（最后一段含 `.`）返回 404；`assets/*` 长缓存（immutable），`index.html` `no-cache` + CSP |
-| `/sdk/{filename}` | 仅允许 `dataroost-sync.esm.js`、`dataroost-sync.iife.js`；`Cache-Control: no-cache`、`Access-Control-Allow-Origin: *` |
-| `/apps/<name>/...` | 数据目录 `apps/<name>/` 下的自有 HTML 应用；`/apps/<name>` → 302 加斜杠；禁止路径穿越、`..`、反斜杠与 NUL；目录默认 `index.html`；`Cache-Control: no-cache` |
+| 主端口 `/api/branding` | 公开只读平台标识：`{"name":"...","description":"..."}`（来自配置 `[branding]`，`Cache-Control: no-store`，无需鉴权，用于管理台登录页与侧边栏） |
+| 主端口 `/` | 302 → `/admin/` |
+| 主端口 `/admin`、`/admin/`、`/admin/<spa-route>` | 管理台 SPA；`/admin/*` 非文件路径回退 `index.html`；看起来像缺失文件（最后一段含 `.`）返回 404；`assets/*` 长缓存（immutable），`index.html` `no-cache` + CSP |
+| 主端口与托管应用端口 `/sdk/{filename}` | 仅允许 `dataroost-sync.esm.js`、`dataroost-sync.iife.js`；`Cache-Control: no-cache`、`Access-Control-Allow-Origin: *` |
+| 主端口 `/apps/<name>...` | 302 跳转到托管应用来源（`server.apps_public_url` 或请求 host + `server.apps_port`），不直接提供应用文件 |
+| 托管应用端口 `/apps/<name>/...` | 数据目录 `apps/<name>/` 下的自有 HTML 应用；`/apps/<name>` → 302 加斜杠；禁止路径穿越、`..`、反斜杠与 NUL；目录默认 `index.html`；`Cache-Control: no-cache` |
+| 托管应用端口其他路径 | 仅挂载 `/apps/*`、`/sdk/*`、`/api/v1/*`（与主端口共用同步 API）；`/admin/*`、`/api/admin/*` 及 AI 路由返回 404，不挂载 |
 
 安全中间件与响应头：
 
 - **Host 校验**：`TrustedHostMiddleware` 只允许配置的 `allowed_hosts`（默认 `127.0.0.1`、`localhost`，自动忽略端口）；非法 Host 返回 400，防止 DNS rebinding。
 - **CORS**：默认关闭；仅当配置 `server.cors_allowed_origins`（不允许 `*`）时，对 `/api/v1/*` 生效（简单请求与 OPTIONS 预检）；**管理 API 永不返回 CORS 头**；不使用 Cookie 跨域。
+- **来源隔离**：托管应用运行在独立端口 `server.apps_port`（默认 8655），该来源只挂载 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不挂载管理台、管理 API 或 AI 路由；托管页面 JS 无法读取管理台会话响应或 CSRF，也不能跨来源调用管理 API。
 - **安全头**：所有响应带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`X-Request-ID`。
 - **管理台 CSP**：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。
 - **请求日志**：记录方法、路径、状态码、耗时、request_id、client_id、remote（来源 IP）与错误请求的 error_code；5xx 以 ERROR 级别记录错误码/消息/截断详情，未处理异常记录完整 traceback，500 响应保留 `X-Request-ID` 与安全响应头；不记录 Token 明文、密码、Cookie 值、API Key、请求体、对话内容或工具参数/结果原文。

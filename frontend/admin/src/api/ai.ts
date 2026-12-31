@@ -8,10 +8,16 @@ import type {
   AiConversationListResponse,
   AiPrompt,
   AiSettings,
+  AiTlsInfo,
 } from './types'
 
-export function getAiSettings(signal?: AbortSignal): Promise<{ settings: AiSettings }> {
-  return apiFetch<{ settings: AiSettings }>('/api/admin/ai/settings', { signal })
+export interface AiSettingsResponse {
+  settings: AiSettings
+  tls: AiTlsInfo
+}
+
+export function getAiSettings(signal?: AbortSignal): Promise<AiSettingsResponse> {
+  return apiFetch<AiSettingsResponse>('/api/admin/ai/settings', { signal })
 }
 
 export function updateAiSettings(input: {
@@ -19,8 +25,8 @@ export function updateAiSettings(input: {
   api_key?: string
   models: string[]
   default_model: string
-}): Promise<{ settings: AiSettings }> {
-  return apiFetch<{ settings: AiSettings }>('/api/admin/ai/settings', {
+}): Promise<AiSettingsResponse> {
+  return apiFetch<AiSettingsResponse>('/api/admin/ai/settings', {
     method: 'PUT',
     body: input,
   })

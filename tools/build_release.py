@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import io
 import os
 import re
@@ -214,10 +215,21 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
     finally:
         shutil.rmtree(verify_dir, ignore_errors=True)
 
+    digest = hashlib.sha256()
+    with archive_path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    checksum_path = out_dir / "SHA256SUMS"
+    checksum_path.write_text(
+        f"{digest.hexdigest()}  {archive_path.name}\n", encoding="utf-8"
+    )
+
     print(f"发布目录: {release_dir} ({copied} 个文件)")
     print(f"发布归档: {archive_path} ({archive_path.stat().st_size} 字节)")
+    print(f"发布校验和: {checksum_path} ({digest.hexdigest()})")
     print("发布目录扫描: 通过")
     print("下一步（在目标机器上）:")
+    print("  sha256sum -c SHA256SUMS")
     print(f"  tar -xzf {archive_path.name}")
     print(f"  cd dataroost-{version}")
     print("  python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt")

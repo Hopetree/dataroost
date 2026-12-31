@@ -6,6 +6,26 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+
+- 托管应用改为独立来源端口托管，消除同源管理员凭据暴露风险：新增配置 `server.apps_port`（默认 `server.port + 1`，即 8655）与可选 `server.apps_public_url`；独立来源只挂载 `/apps/*`、`/sdk/*` 与同源 `/api/v1/*`，不挂载管理台、管理 API 或 AI API；主端口旧 `/apps/...` 链接自动 302 跳转到托管应用来源。管理台「托管应用」接口返回 `apps_origin`，托管应用卡片与概览快捷入口/复制链接均指向独立来源；Docker Compose 同步映射 8654/8655 两个端口。
+- 新增 AI 上游 HTTPS 证书校验配置 `[ai] tls_verify`（默认 `false`，兼容自签内网模型）与 `ai.ca_file`（指定私有 CA 时自动启用校验）；`GET/PUT /api/admin/ai/settings` 返回 `tls` 状态，管理台 AI 设置页展示 HTTPS 校验状态、风险提示与 AI 数据外发/明文存储提示，启动日志记录 TLS 状态并在已配置 HTTPS 上游但未开启校验时输出 WARNING。
+- 发布归档同步生成 `SHA256SUMS` 校验文件并在 GitHub Release 中上传；新增 `.github/dependabot.yml`（GitHub Actions、pip、前端 npm 与 Docker 生态）；GitHub Actions 全部固定到 commit SHA。
+- 同步 SDK SHA-256 测试新增 FIPS 180-4 / NIST 固定测试向量（空串、`abc`、448/896 位消息与 1,000,000 个 `a`）。
+
+### Changed
+
+- 修正“零安装”文档口径：README、架构与运维文档明确目标 Python 3.12 环境需预装 `starlette==1.10.0` 与 `uvicorn==0.58.0`（发布包不包含依赖包，无需安装 DataRoost 自身）；文档补充 `SHA256SUMS` 校验与两个端口的配置/部署/排障说明。
+- 管理台托管应用页说明来源隔离；README 与 AI 功能文档新增 AI 数据外发提示（对话内容与工具结果会发送到配置的模型服务，未配置/未使用时不外发）；`SECURITY.md` 支持版本更新为 `0.5.x` 并补充来源隔离、AI TLS 与发布校验和说明。
+
+### Fixed
+
+- 同步批量 `process_batch` 改为捕获全部 `sqlite3.Error`：`OperationalError` 仍按数据库暂时不可用返回 `internal_error, retryable=true`，其他数据库错误返回 `internal_error, retryable=false`（不再冒泡为整批 500），日志补充 `error_type`。
+- AI 流式接口不再从工作线程直接修改 ASGI `request.state`：错误码通过 NDJSON `error` 事件回到事件循环后统一写入请求状态与请求日志。
+- 托管应用测试、SDK 集成测试与 Playwright E2E 适配独立来源端口，补充主端口跳转、独立来源不挂载管理/AI 路由、AI TLS 配置模式与 CA 错误、非 Operational 数据库错误等回归测试。
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
@@ -131,7 +151,8 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.0

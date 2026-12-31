@@ -141,7 +141,7 @@
                 :key="app.name"
                 class="hosted-link"
                 :style="hostedLinkStyle(app)"
-                :href="app.url"
+                :href="hostedAppLink(app)"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -191,7 +191,7 @@ import { listHostedApps } from '@/api/apps'
 import { errorMessage } from '@/api/http'
 import type { HostedAppInfo } from '@/api/types'
 import { formatBytes, formatDateTime, formatDuration, formatNumber } from '@/utils/format'
-import { hostedAppAccent, hostedAppInitial } from '@/utils/hostedApps'
+import { hostedAppAccent, hostedAppHref, hostedAppInitial } from '@/utils/hostedApps'
 
 interface StatCard {
   label: string
@@ -222,6 +222,10 @@ const hostedCategoryCount = computed(
 
 function hostedLinkStyle(app: HostedAppInfo): Record<string, string> {
   return { '--app-accent': hostedAppAccent(app) }
+}
+
+function hostedAppLink(app: HostedAppInfo): string {
+  return hostedAppHref(app, hostedAppsData.value?.apps_origin)
 }
 
 const cards = computed<StatCard[]>(() => {

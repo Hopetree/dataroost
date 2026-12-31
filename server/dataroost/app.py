@@ -116,29 +116,31 @@ async def _unhandled_exception_handler(request: Request, __: Exception) -> JSONR
     )
 
 
-def create_app(
+def _build_app(
     config: AppConfig,
     *,
-    logger: logging.Logger | None = None,
-    run_maintenance: bool = True,
+    logger: logging.Logger | None,
+    run_maintenance: bool,
+    surface: str,
 ) -> Starlette:
-    """Build the Starlette application for ``config``."""
     app_logger = logger or get_logger("dataroost.app")
     ctx = AppContext(config=config, db=Database(config.paths.database_path), logger=app_logger)
+    is_admin_surface = surface == "admin"
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
         app.state.started_at_iso = now_iso()
-        try:
-            removed = cleanup_stale_upload_dirs(config.paths.apps_dir)
-            if removed:
-                app_logger.info("已清理遗留上传临时目录 %s 个", removed)
-        except Exception:  # pragma: no cover - cleanup must never block startup
-            app_logger.exception("清理上传临时目录失败")
         stop_event = None
         thread = None
-        if run_maintenance:
-            thread, stop_event = start_maintenance_thread(config, app_logger)
+        if is_admin_surface:
+            try:
+                removed = cleanup_stale_upload_dirs(config.paths.apps_dir)
+                if removed:
+                    app_logger.info("已清理遗留上传临时目录 %s 个", removed)
+            except Exception:  # pragma: no cover - cleanup must never block startup
+                app_logger.exception("清理上传临时目录失败")
+            if run_maintenance:
+                thread, stop_event = start_maintenance_thread(config, app_logger)
         try:
             yield
         finally:
@@ -152,10 +154,14 @@ def create_app(
         Middleware(TrustedHostMiddleware, allowed_hosts=list(config.server.allowed_hosts)),
         Middleware(SyncCorsMiddleware, allowed_origins=config.server.cors_allowed_origins),
         Middleware(BodyLimitMiddleware),
-        Middleware(AdminGuardMiddleware),
     ]
+    if is_admin_surface:
+        middleware.append(Middleware(AdminGuardMiddleware))
 
-    routes = [*sync_routes(), *admin_routes(), *ai_routes(), *static_routes()]
+    if is_admin_surface:
+        routes = [*sync_routes(), *admin_routes(), *ai_routes(), *static_routes("admin")]
+    else:
+        routes = [*sync_routes(), *static_routes("apps")]
     exception_handlers = {
         DomainError: _domain_error_handler,
         StarletteHTTPException: _http_exception_handler,
@@ -172,3 +178,31 @@ def create_app(
     app.state.ctx = ctx
     app.state.started_at_iso = now_iso()
     return app
+
+
+def create_app(
+    config: AppConfig,
+    *,
+    logger: logging.Logger | None = None,
+    run_maintenance: bool = True,
+) -> Starlette:
+    """Build the admin + sync Starlette application for ``config``."""
+    return _build_app(
+        config,
+        logger=logger,
+        run_maintenance=run_maintenance,
+        surface="admin",
+    )
+
+
+def create_apps_app(
+    config: AppConfig,
+    *,
+    logger: logging.Logger | None = None,
+) -> Starlette:
+    """Build the isolated hosted-apps + sync application served on ``server.apps_port``.
+
+    It exposes ``/apps/*``, ``/sdk/*`` and ``/api/v1/*`` only; admin and AI
+    routes are never mounted on this origin.
+    """
+    return _build_app(config, logger=logger, run_maintenance=False, surface="apps")

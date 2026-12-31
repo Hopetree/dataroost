@@ -31,7 +31,7 @@ COPY --chown=0:0 LICENSE /opt/dataroost/LICENSE
 RUN chmod -R a+rX /opt/dataroost
 
 VOLUME ["/data"]
-EXPOSE 8654
+EXPOSE 8654 8655
 USER dataroost
 STOPSIGNAL SIGTERM
 

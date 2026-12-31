@@ -29,8 +29,8 @@ sudo useradd --system --user-group --home-dir /var/lib/dataroost \
   --no-create-home --shell /usr/sbin/nologin dataroost
 
 # 2) 解压发布包并建立稳定入口 /opt/dataroost
-sudo tar -xzf dataroost-0.4.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.4.0 /opt/dataroost
+sudo tar -xzf dataroost-0.5.0.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.5.0 /opt/dataroost
 
 # 3) 准备数据目录、配置目录与配置模板
 sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
@@ -52,11 +52,12 @@ sudo -u dataroost env PYTHONPATH=/opt/dataroost \
 sudo systemctl enable --now dataroost
 sudo systemctl status dataroost --no-pager
 
-# 7) 验证
+# 7) 验证（主端口与托管应用端口）
 curl http://127.0.0.1:8654/api/v1/health
+curl http://127.0.0.1:8655/api/v1/health
 ```
 
-浏览器打开 `http://127.0.0.1:8654/admin/` 登录管理台。
+浏览器打开 `http://127.0.0.1:8654/admin/` 登录管理台；托管应用通过 `http://127.0.0.1:8655/apps/<name>/` 访问（旧主端口 `/apps/...` 地址会自动跳转）。
 
 > 如果使用代码仓库而不是发布包，请把 `/opt/dataroost/deploy/systemd/...` 替换为仓库内的 `deploy/systemd/...` 路径。
 > 自动初始化（例如脚本环境）可在上述 `init` 命令后追加 `--password-stdin` 并通过标准输入传入密码：
@@ -124,12 +125,16 @@ systemd 配置模板默认只监听 `127.0.0.1:8654` 且只信任 `127.0.0.1` / 
 [server]
 host = "0.0.0.0"
 port = 8654
+apps_port = 8655                    # 托管应用独立来源端口，需与 port 不同并同步放行/映射
+# apps_public_url = "http://192.168.1.50:8655"  # 反代或外部端口映射时公布的实际托管应用来源
 allowed_hosts = ["127.0.0.1", "localhost", "192.168.1.50", "dataroost.lan"]
 tls_certfile = "/etc/dataroost/tls/cert.pem"
 tls_keyfile = "/etc/dataroost/tls/key.pem"
 ```
 
 - `allowed_hosts` 必须包含客户端实际访问使用的 IP / 域名，否则返回 400 `Invalid host header`。
+- 需要同时开放 `port`（管理台/管理 API/同步 API）与 `apps_port`（`/apps/*`、`/sdk/*`、同源 `/api/v1/*`，默认 8655）两个端口；TLS 证书对两个端口同时生效。
+- AI 上游证书校验可在 `[ai]` 配置：`tls_verify = true` 使用系统 CA，或 `ca_file = "/etc/dataroost/private-ca.pem"` 使用私有 CA（配置后即启用校验）；默认 `false` 兼容自签内网模型但存在中间人风险。
 - 证书与私钥需自行准备；私钥建议 `0640 root:dataroost`，并确保所在目录可被 `dataroost` 用户遍历读取。
 - 修改配置后执行 `sudo systemctl restart dataroost`。启用 TLS 后管理台使用 `https://` 访问。
 
@@ -138,8 +143,8 @@ tls_keyfile = "/etc/dataroost/tls/key.pem"
 ```bash
 # 升级（保留 /etc/dataroost 与 /var/lib/dataroost）
 sudo systemctl stop dataroost
-sudo tar -xzf dataroost-0.4.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.4.0 /opt/dataroost
+sudo tar -xzf dataroost-0.5.0.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.5.0 /opt/dataroost
 # 可按需运行新版本门禁与 check；启动时若 schema 需要迁移会自动生成 pre-migrate-* 备份
 sudo systemctl start dataroost
 curl http://127.0.0.1:8654/api/v1/health
@@ -151,7 +156,7 @@ sudo systemctl disable --now dataroost
 sudo rm -f /etc/systemd/system/dataroost.service
 sudo systemctl daemon-reload
 # 确认不再需要后，可再删除：
-# sudo rm -rf /etc/dataroost /var/lib/dataroost /opt/dataroost-0.4.0 /opt/dataroost
+# sudo rm -rf /etc/dataroost /var/lib/dataroost /opt/dataroost-0.5.0 /opt/dataroost
 # sudo userdel dataroost; sudo groupdel dataroost
 ```
 
@@ -197,11 +202,12 @@ docker compose up -d
 docker compose ps
 docker compose logs --tail=50 dataroost
 
-# 验证
+# 验证（主端口与托管应用端口）
 curl http://127.0.0.1:8654/api/v1/health
+curl http://127.0.0.1:8655/api/v1/health
 ```
 
-浏览器打开 `http://127.0.0.1:8654/admin/` 登录管理台。
+浏览器打开 `http://127.0.0.1:8654/admin/` 登录管理台；托管应用通过 `http://127.0.0.1:8655/apps/<name>/` 访问。
 
 - 自动化初始化：
   ```bash
@@ -209,7 +215,7 @@ curl http://127.0.0.1:8654/api/v1/health
   ```
 - 容器内进程以非 root 用户 `dataroost`（UID/GID 10001）运行；镜像只包含 Python 3.12、固定依赖、DataRoost 包与构建后的静态资源。
 - 镜像内置 `HEALTHCHECK`，每 30 秒访问容器内 `http://127.0.0.1:8654/api/v1/health`。
-- 默认端口映射只绑定宿主机回环地址 `127.0.0.1:8654`，不会自动暴露到局域网。
+- 默认端口映射只绑定宿主机回环地址 `127.0.0.1:8654` 与 `127.0.0.1:8655`，不会自动暴露到局域网。
 
 ### 2.4 配置变量（可选）
 
@@ -217,8 +223,9 @@ curl http://127.0.0.1:8654/api/v1/health
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `DATAROOST_VERSION` | `0.4.0` | 镜像标签 `dataroost:<version>` |
+| `DATAROOST_VERSION` | `0.5.0` | 镜像标签 `dataroost:<version>` |
 | `DATAROOST_PORT` | `8654` | 宿主机回环映射端口（容器内始终监听 8654） |
+| `DATAROOST_APPS_PORT` | `8655` | 托管应用来源宿主机映射端口（容器内始终监听 8655；与主端口不同源） |
 | `DATAROOST_CONFIG_DIR` | `./deploy/docker/config` | 宿主机配置目录，挂载到 `/config/dataroost:ro` |
 | `DATAROOST_VOLUME_NAME` | `dataroost-data` | 持久化数据卷名 |
 | `PIP_INDEX_URL` | `https://pypi.org/simple` | 构建镜像时传给 pip 的索引地址 |
@@ -267,11 +274,11 @@ docker compose cp dataroost:/data/dataroost/backups ./backup-copy
 
 默认仅发布到宿主 `127.0.0.1`。需要局域网访问时：
 
-1. 修改 `docker-compose.yml` 的端口映射为 `"8654:8654"`（或绑定明确的内网 IP，例如 `"192.168.1.50:8654:8654"`）。
+1. 修改 `docker-compose.yml` 的端口映射为 `"8654:8654"` 与 `"8655:8655"`（或绑定明确的内网 IP，例如 `"192.168.1.50:8654:8654"`、`"192.168.1.50:8655:8655"`）。
 2. 在 `deploy/docker/config/config.toml` 的 `allowed_hosts` 加入客户端实际使用的 IP / 域名。
-3. 按需配置 TLS：推荐由宿主机反向代理终止 TLS 后转发到 `127.0.0.1:8654`；如使用 DataRoost 内置 TLS，需要把证书/私钥放入 `deploy/docker/config/tls/` 并确保容器内 UID 10001 可读，同时按 `config.toml` 注释配置 `tls_certfile` / `tls_keyfile`。启用内置 TLS 后，镜像默认的 HTTP 健康检查会失败，请在 Compose 中覆盖 `healthcheck`，或优先使用反向代理方案。
+3. 按需配置 TLS：推荐由宿主机反向代理终止 TLS 后转发到 `127.0.0.1:8654`（管理台/同步 API）与 `127.0.0.1:8655`（托管应用来源）；通过反向代理或非默认外部端口访问时，可在配置中设置 `server.apps_public_url` 为实际外部托管应用来源。如使用 DataRoost 内置 TLS，需要把证书/私钥放入 `deploy/docker/config/tls/` 并确保容器内 UID 10001 可读，同时按 `config.toml` 注释配置 `tls_certfile` / `tls_keyfile`。启用内置 TLS 后，镜像默认的 HTTP 健康检查会失败，请在 Compose 中覆盖 `healthcheck`，或优先使用反向代理方案。
 
-> 管理 API 与管理台永远同源、不开启 CORS；需要外部来源的单 HTML 应用调用同步 API 时，仅在 `[server].cors_allowed_origins` 中列出确切来源。不要把未加 TLS 与 `allowed_hosts` 限制的端口直接暴露到不可信网络。
+> 管理 API 与管理台永远同源、不开启 CORS；托管应用来源（默认 8655）与主端口不同源且不挂载管理 API；需要外部来源的单 HTML 应用调用同步 API 时，仅在 `[server].cors_allowed_origins` 中列出确切来源。不要把未加 TLS 与 `allowed_hosts` 限制的端口直接暴露到不可信网络。
 
 ### 2.7 升级、停止与清理
 
@@ -295,7 +302,8 @@ docker compose down -v
 ## 3. 两种部署方式共同注意事项
 
 - 服务为单进程模型，不要在同一个数据目录上同时启动两个 `serve` 进程（包括 systemd 与 Docker 指向同一数据目录）。
-- 管理台与 `/apps/` 同源，`/apps/` 仅应放置可信自有 HTML 应用；使用 HTTPS 时 Cookie 自动带 `Secure`。
+- 托管应用运行在独立来源端口 `server.apps_port`（默认 8655），与主端口管理台（默认 8654）不同源且不挂载管理 API/AI API；仍建议只放置可信自有 HTML 应用；使用 HTTPS 时 Cookie 自动带 `Secure`。
+- AI 上游 HTTPS 校验由 `[ai] tls_verify` / `ca_file` 控制，默认关闭（兼容自签内网模型）；跨网络或生产模型服务建议启用校验或配置私有 CA。
 - 默认只监听/发布 `127.0.0.1` 且只信任 `127.0.0.1`/`localhost` 的 Host 头；任何局域网或反代访问都必须同步配置 `allowed_hosts`。
 - 数据库与备份默认不加密，请依赖专用系统用户/容器用户、目录权限、磁盘加密与备份访问控制保护数据。
 - 常用运维命令（备份、恢复、Token、密码重置、升级）的通用行为见 `docs/runbook.md`（发布包内为 `RUNBOOK.md`）。

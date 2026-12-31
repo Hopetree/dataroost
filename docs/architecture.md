@@ -5,32 +5,36 @@
 ## 1. 目标与约束
 
 - **场景**：纯内网、本地自用、单用户、单进程的个人 JSON 数据中枢；为浏览器扩展与单 HTML 应用提供本地持久化与双向同步，并提供管理后台与可选外部模型驱动的 AI 助手（OpenAI 兼容接口，工具调用操作平台资源）。
-- **最高优先级约束（二进制门禁）**：发布物必须在零安装 Python 3.12 环境中直接运行；运行期只允许标准库（含 Python 自带 stdlib 扩展模块）+ `starlette` + `uvicorn` 及其纯 Python 传递依赖；不加载第三方原生扩展、不启动外部进程、不调用外部二进制；前端产物只能是纯文本静态资源，无 CDN / 在线字体 / 在线图标 / WASM。
+- **最高优先级约束（二进制门禁）**：发布物必须在已预装 `starlette==1.10.0` / `uvicorn==0.58.0` 的零安装 Python 3.12 环境中直接运行（发布包不包含依赖包）；运行期只允许标准库（含 Python 自带 stdlib 扩展模块）+ `starlette` + `uvicorn` 及其纯 Python 传递依赖；不加载第三方原生扩展、不启动外部进程、不调用外部二进制；前端产物只能是纯文本静态资源，无 CDN / 在线字体 / 在线图标 / WASM。
 - **开发环境无约束**：开发期可使用 Node、pnpm、Vitest、pytest、Playwright 等工具，但产物必须满足门禁。
 - **规模假设**：万级以内记录、KB 级 JSON；不针对高并发或大数据量设计；最终一致，不要求亚秒级实时。
 
 ## 2. 组件与请求流
 
 ```text
-浏览器扩展 / 单 HTML 应用 / 其它 HTTP 客户端
-        │  Bearer Token (/api/v1/*)
-        ▼
-管理台 Vue SPA (/admin/, 同源 Cookie + CSRF)
+管理台（Vue SPA /admin/，同源 Cookie + CSRF，默认 :8654）
+浏览器扩展 / 其它 HTTP 客户端（Bearer Token，/api/v1/*，默认 :8654）
         │
         ▼
-Starlette 应用（Uvicorn: loop=asyncio, http=h11, ws=none, workers=1, reload=False）
+管理端 Starlette 应用（Uvicorn: loop=asyncio, http=h11, ws=none, workers=1, reload=False）
   ├─ RequestContextMiddleware   request_id、安全头、结构化请求日志
   ├─ TrustedHostMiddleware      Host 白名单（防 DNS rebinding）
   ├─ SyncCorsMiddleware         仅 /api/v1/* 的可选 CORS（默认关闭）
   ├─ BodyLimitMiddleware        Content-Length 早拒绝（413）
   ├─ AdminGuardMiddleware       /api/admin/* 未初始化 → 503 not_initialized
   ├─ 路由与异常映射             DomainError / HTTPException / 500 JSON
-  ├─ 静态路由                   /admin/*（SPA fallback + CSP）、/sdk/*、/apps/*、/ → /admin/
+  ├─ 静态路由                   /admin/*（SPA fallback + CSP）、/sdk/*、/ → /admin/、
+  │                             /apps/* → 302 跳转到托管应用独立来源（默认 :8655）
   ├─ 公开信息                   GET /api/branding（平台名称/描述）
   ├─ 同步 API /api/v1/*         health、meta、collections、changes、batch
   ├─ 管理 API /api/admin/*      login/session/logout、overview、collections、records、versions、
-  │                             restore、clients、backups、settings
+  │                             restore、clients、backups、settings、ai/*
   └─ 领域层 + 存储层             纯 Python 同步；同步函数经 Starlette 线程池执行
+
+托管应用 Starlette 应用（独立来源，默认 :8655；只挂载以下路由，不含管理台/AI）
+  ├─ 同步 API /api/v1/*         同源调用，无需 CORS
+  ├─ /sdk/*                     SDK 静态文件
+  └─ /apps/*                    数据目录 apps/<name>/ 下的静态 HTML/资源
         │
         ▼
 SQLite（单文件、WAL）+ backups/ + apps/ + logs/
@@ -103,8 +107,8 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
   - **与初始方案的差异**：初始方案写的是数据库只存 `csrf_hash`，但又要求 `GET /api/admin/session` 在页面刷新后返回 `csrf_token`。仅存哈希无法反推出 Token，因此实现改为在 `admin_sessions` 保存随机 `csrf_token` 原文（它不是认证凭据；认证仍依赖 HttpOnly Cookie 对应的会话哈希）。这样刷新页面后管理台可以通过已认证的同源 `GET /session` 取回 CSRF Token，同时保持“不持久化在浏览器存储、只放内存”的设计。
 - **登录退避**：单进程内存态，连续失败 5 次锁定 30 秒，返回 429 与 `Retry-After`；成功登录清零。
 - **网络边界**：默认仅回环监听 + Host 白名单；CORS 默认关闭且仅作用于同步 API；管理台与 API 带安全头，管理台额外 CSP（脚本仅同源、样式允许构建所需内联样式、`frame-ancestors 'none'`）。
-- **AI 助手**：管理台 `/api/admin/ai/*` 全部需要管理员会话，写操作需 CSRF；模型渠道在管理台配置（`ai_settings` 保存单个渠道、多模型、默认模型），API Key 不返回明文，仅返回脱敏掩码；上游 OpenAI 兼容请求只使用标准库 `urllib.request` / `ssl`，不引入新依赖（HTTPS 上游按内部模型要求不校验证书）；AI 写入类工具绝不直接执行，而是写入 `ai_pending_actions`，经管理员在界面确认后才调用领域写入函数（记录写入使用 `base_rev` 乐观锁，`updated_by`/`change_log.actor` 为 `ai`，一次性 Token 仅确认响应返回）；对话与待确认操作保存在 SQLite，随备份一起保存，运行期不加密存储。平台知识问答通过只读工具 `search_platform_docs` 在内存中检索随程序发布的平台文档（中文二元组 + ASCII 分词 BM25），返回章节片段并要求引用来源，不新增数据库表或迁移。对话过程通过 `POST /api/admin/ai/chat/stream` 以 NDJSON 推送模型轮次与工具调用事件（独立工作线程执行领域逻辑、约每 10 秒心跳），助手消息完成后把 `tool_steps` / `duration_ms` 写入现有 `ai_messages.meta_json`（无新表/迁移，完整原始结果不落库）；前端 `AiProcessTrace.vue` 实时展示并支持历史回看。AI 能力与工具边界见 `docs/ai-capabilities.md`。
-- **静态托管**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）；`/apps/` 与管理员同源，必须只放置可信自有代码。管理台「创建应用」通过 `POST /api/admin/apps`（管理员会话 + CSRF）上传单页面 HTML 或 ZIP：HTML 校验 UTF-8/非空并写入 `index.html`；ZIP 在临时目录校验路径、隐藏项、符号链接、加密与压缩方式后按白名单扩展名流式解压，并限制文件数（1000）、单文件（64 MiB）与总计（128 MiB）解压大小，校验 `index.html`/`app.json` 后原子重命名为 `apps/<name>/`；临时目录位于 `apps_dir` 下（前缀 `.upload-`，隐藏且不参与应用扫描，目录权限 `0700`、文件权限 `0600`），正常与失败路径都在 `finally` 中清理，服务启动时还会兜底清理异常退出遗留的 `.upload-*` 目录；已存在应用返回 409 `app_exists`；更新已有应用通过 `PUT /api/admin/apps/{name}` 执行同样的上传校验后，先备份旧目录再整体替换（失败恢复旧目录，遗留 `.replace-*` 备份在启动时清理/恢复），并由 `overwrite_metadata` 决定保留现有 `app.json` 或使用上传包元数据。托管应用元数据 `apps/<name>/app.json` 的在线编辑需管理员会话 + CSRF，仅写入合法应用目录内文件（拒绝符号链接/越界路径），校验通过后原子替换并保留已有未知字段，不修改应用 HTML。
+- **AI 助手**：管理台 `/api/admin/ai/*` 全部需要管理员会话，写操作需 CSRF；模型渠道在管理台配置（`ai_settings` 保存单个渠道、多模型、默认模型），API Key 不返回明文，仅返回脱敏掩码；上游 OpenAI 兼容请求只使用标准库 `urllib.request` / `ssl`，不引入新依赖；HTTPS 证书校验由 `[ai]` 配置控制（`tls_verify` 默认 `false` 以兼容自签内网模型，设为 `true` 使用系统 CA，配置 `ca_file` 使用私有 CA 并启用校验），设置页显示当前校验状态与数据外发提示；启用 AI 后对话内容与工具结果会发送到配置的模型服务，未配置/未使用时完全离线；AI 写入类工具绝不直接执行，而是写入 `ai_pending_actions`，经管理员在界面确认后才调用领域写入函数（记录写入使用 `base_rev` 乐观锁，`updated_by`/`change_log.actor` 为 `ai`，一次性 Token 仅确认响应返回）；对话与待确认操作保存在 SQLite，随备份一起保存，运行期不加密存储。平台知识问答通过只读工具 `search_platform_docs` 在内存中检索随程序发布的平台文档（中文二元组 + ASCII 分词 BM25），返回章节片段并要求引用来源，不新增数据库表或迁移。对话过程通过 `POST /api/admin/ai/chat/stream` 以 NDJSON 推送模型轮次与工具调用事件（独立工作线程执行领域逻辑、约每 10 秒心跳），助手消息完成后把 `tool_steps` / `duration_ms` 写入现有 `ai_messages.meta_json`（无新表/迁移，完整原始结果不落库）；前端 `AiProcessTrace.vue` 实时展示并支持历史回看。AI 能力与工具边界见 `docs/ai-capabilities.md`。
+- **静态托管与来源隔离**：`/admin/*` 与 `/apps/*` 均做路径解析与根目录约束校验（拒绝 `..`、反斜杠、NUL、符号链接逃逸）。管理台、管理 API 与 AI API 只挂载在主端口（`server.port`，默认 8654）；`/apps/*`、`/sdk/*` 与 `/api/v1/*` 还单独挂载在专属托管应用端口（`server.apps_port`，默认 8655），该来源不挂载任何管理/管理 API/AI 路由，托管页面 JS 与管理台不同源，无法读取管理台 Cookie、CSRF 或调用管理 API；主端口旧 `/apps/...` 地址 302 跳转到托管应用来源。仍需为每个应用分配受限 Token，并建议只放置可信页面。管理台「创建应用」通过 `POST /api/admin/apps`（管理员会话 + CSRF）上传单页面 HTML 或 ZIP：HTML 校验 UTF-8/非空并写入 `index.html`；ZIP 在临时目录校验路径、隐藏项、符号链接、加密与压缩方式后按白名单扩展名流式解压，并限制文件数（1000）、单文件（64 MiB）与总计（128 MiB）解压大小，校验 `index.html`/`app.json` 后原子重命名为 `apps/<name>/`；临时目录位于 `apps_dir` 下（前缀 `.upload-`，隐藏且不参与应用扫描，目录权限 `0700`、文件权限 `0600`），正常与失败路径都在 `finally` 中清理，服务启动时还会兜底清理异常退出遗留的 `.upload-*` 目录；已存在应用返回 409 `app_exists`；更新已有应用通过 `PUT /api/admin/apps/{name}` 执行同样的上传校验后，先备份旧目录再整体替换（失败恢复旧目录，遗留 `.replace-*` 备份在启动时清理/恢复），并由 `overwrite_metadata` 决定保留现有 `app.json` 或使用上传包元数据。托管应用元数据 `apps/<name>/app.json` 的在线编辑需管理员会话 + CSRF，仅写入合法应用目录内文件（拒绝符号链接/越界路径），校验通过后原子替换并保留已有未知字段，不修改应用 HTML。
 - **不加密存储**：门禁排除了 `cryptography` 等二进制依赖；依赖主机账户权限、磁盘加密与备份访问控制。
 - **日志与错误**：控制台与 `logs/dataroost.log`（UTC 毫秒时间戳，5 MiB × 5 份轮转，文件权限 `0600`）；请求日志记录方法/路径/状态码/耗时/request_id/client_id/remote/error_code，5xx `DomainError`/HTTP 异常记录错误码、消息与截断详情，未处理异常记录完整 traceback 且 500 响应保留 `X-Request-ID` 与安全响应头；AI 对话完成摘要/工具失败/流式失败、同步批量数据库异常、维护与自动备份、托管应用与知识文档读取异常均记录上下文与 traceback；不记录 Token 明文、密码、Cookie、API Key、请求体、对话内容与工具参数/结果原文；错误响应不泄露堆栈。
 
@@ -139,10 +143,10 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 
 ## 11. 已知边界与待实测项
 
-- **环境验收**：开发环境（macOS + Python 3.12.14 + 同版本 Starlette/Uvicorn）已通过全部自动化测试、发布扫描与 `runtime_gate.py`；目标零安装 Python 3.12 环境中的浏览器内核版本、MV3/MV2 扩展 API 与实机验收需按 `docs/runbook.md` 执行并留存报告。
+- **环境验收**：开发环境（macOS + Python 3.12.14 + 同版本 Starlette/Uvicorn）已通过全部自动化测试、发布扫描与 `runtime_gate.py`；目标零安装 Python 3.12 环境（已预装固定版本 Starlette/Uvicorn）中的浏览器内核版本、MV3/MV2 扩展 API 与实机验收需按 `docs/runbook.md` 执行并留存报告。
 - **Starlette/Uvicorn 依赖版本**：运行环境固定为 `starlette==1.10.0`、`uvicorn==0.58.0`；开发期测试与门禁均基于此版本。若在目标环境发现异常原生依赖，按门禁降级路径将 HTTP 层替换为纯标准库服务器，领域层/存储/协议/管理 API 语义/前端/SDK 不变。
 - **单进程内存态**：CSRF 会话、登录退避计数与同步互斥均为单进程内状态，与服务单 worker 部署一致；不支持多 worker 横向扩展。
-- **管理台与 `/apps/` 同源风险**：`/apps/` 页面与管理员同源，能读取同源资源（虽然会话 Cookie 为 HttpOnly）；因此只应放置可信自有应用，并为每个应用/扩展分配受限 Token。
+- **托管应用来源隔离与剩余边界**：`/apps/` 与 `/sdk/`、`/api/v1/` 托管在独立端口 `server.apps_port`（默认 8655），与主端口管理台/管理 API 不同源，且该来源不挂载 `/admin`、`/api/admin` 或 AI 路由；主端口旧 `/apps/...` 链接自动跳转。Cookie 不按端口隔离，但跨来源请求受浏览器同源策略与 CORS/CSRF 限制，托管页面无法读取管理 API 响应或携带 CSRF 执行写操作。反代/端口映射场景可配置 `server.apps_public_url` 供管理台生成正确访问地址；仍需为每个应用/扩展分配受限 Token。
 - **SSE 实时通知**：第一版通过主动/定时/变更触发同步，不提供 SSE（保留为后续增强，不引入 WebSocket 库）。
-- **托管应用管理范围**：`/apps/` 只把一层直接子目录识别为应用（入口 `apps/<name>/index.html`，内部静态资源可任意嵌套）；除管理台「创建应用」/「更新应用」上传单页 HTML 或合规 ZIP 外，也仍可手工放入数据目录。管理台不提供应用删除或在线编辑 HTML 内容；上传的页面与管理员同源，必须为可信自有代码。
+- **托管应用管理范围**：`/apps/` 只把一层直接子目录识别为应用（入口 `apps/<name>/index.html`，内部静态资源可任意嵌套）；除管理台「创建应用」/「更新应用」上传单页 HTML 或合规 ZIP 外，也仍可手工放入数据目录。管理台不提供应用删除或在线编辑 HTML 内容。
 - **第三方扩展数据**：无法自动读取其他扩展的 `chrome.storage`，只能通过导出/导入或自行改代码接入。

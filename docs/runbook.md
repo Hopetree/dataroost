@@ -9,12 +9,12 @@
 - **不能**安装任何新包，**不能**加载第三方二进制扩展，**没有权限**运行第三方二进制程序；不要调用 `sqlite3` CLI、`openssl`、`curl`、`pip` 处理运行期事务。
 - 不需要 Node.js / pnpm（仅开发期构建管理台与 SDK 时需要）。
 
-## 2. 发布包安装与首次启动（零安装）
+## 2. 发布包安装与首次启动（需目标环境预装 Starlette/Uvicorn）
 
-发布包命名 `dataroost-<version>.tar.gz`，解压后的目录只包含白名单文本文件：
+发布包命名 `dataroost-<version>.tar.gz`，只包含白名单文本文件，**不包含** `starlette`/`uvicorn` 依赖包；目标 Python 3.12 环境必须已预装 `starlette==1.10.0` 与 `uvicorn==0.58.0`（及其纯 Python 依赖）。发布归档旁提供 `SHA256SUMS` 校验文件。解压后的目录结构：
 
 ```text
-dataroost-0.4.0/
+dataroost-0.5.0/
 ├── dataroost/            # Python 包（含 web/admin 与 web/sdk 静态文本产物）
 ├── tools/
 │   ├── runtime_gate.py
@@ -33,8 +33,14 @@ dataroost-0.4.0/
 ```
 
 ```bash
-tar -xzf dataroost-0.4.0.tar.gz
-cd dataroost-0.4.0
+# 可选：校验发布归档（与 tar.gz、SHA256SUMS 位于同一目录）
+sha256sum -c SHA256SUMS
+
+# 前提检查：目标环境已预装固定版本依赖
+python3.12 -c "import starlette, uvicorn; print(starlette.__version__, uvicorn.__version__)"
+
+tar -xzf dataroost-0.5.0.tar.gz
+cd dataroost-0.5.0
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report-$(date +%Y%m%d).txt
@@ -45,7 +51,7 @@ python3.12 -B -m dataroost init
 # 3) 自检
 python3.12 -B -m dataroost check
 
-# 4) 启动（默认 127.0.0.1:8654）
+# 4) 启动（管理台/同步 API 默认 127.0.0.1:8654；托管应用默认 127.0.0.1:8655）
 python3.12 -B -m dataroost serve
 ```
 
@@ -85,7 +91,7 @@ python3.12 -B -m dataroost create-token --name demo --kind app --collection todo
 3. `python3.12 -B -m dataroost init` → `python3.12 -B -m dataroost check`（预期退出码 0）。
 4. `python3.12 -B -m dataroost serve`，在浏览器中完成：
    - 管理台登录、概览、新建集合、详情编辑、版本对比/恢复、创建带有效期的 Token / 修改有效期 / 轮换 / 吊销后删除、创建/下载备份；只读设置页应显示当前平台名称/描述与其他生效配置；
-   - 把 `examples/single-html` 的 `index.html` 与 `app.json`（仓库内提供，后者为可选展示元数据）放到 `~/.local/share/dataroost/apps/todo/`，访问 `http://127.0.0.1:8654/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
+   - 把 `examples/single-html` 的 `index.html` 与 `app.json`（仓库内提供，后者为可选展示元数据）放到 `~/.local/share/dataroost/apps/todo/`，访问 `http://127.0.0.1:8655/apps/todo/`，验证离线编辑、恢复同步、首次接入策略选择、冲突副本；
    - 打开管理台「托管应用」页与概览快捷入口，确认自动识别 `todo`（标题/分类/标签/图标等元数据），测试搜索、分类/标签筛选与编辑元数据保存；
    - 如目标浏览器支持 MV3 扩展，加载扩展示例并验证 `chromeStorage` 适配器同步（见 §9）。
 5. 验收后检查：发布目录中**没有新增 `.pyc`**、没有 `__pycache__`、没有非白名单文件（可再次运行 `python3.12 -B tools/scan_release.py --root .`；若存在本地新增文件请先移出）。
@@ -159,8 +165,36 @@ tls_keyfile = "/home/user/.config/dataroost/tls/key.pem"
   ```toml
   cors_allowed_origins = ["http://192.168.1.20:8080"]
   ```
-  只影响 `/api/v1/*`，**管理 API 永不跨域**；不支持 `*`。最推荐的方式仍是把页面放到数据目录 `apps/<name>/` 下经 `/apps/<name>/` 同源访问（无需 CORS）。
+  只影响 `/api/v1/*`，**管理 API 永不跨域**；不支持 `*`。最推荐的方式仍是把页面放到数据目录 `apps/<name>/` 下，经独立托管应用来源（默认 `http://<host>:8655/apps/<name>/`）同源访问（无需 CORS）。
 - 局域网多设备访问仍为单用户共享管理员密码模式；请评估网络边界并仅授权可信设备。
+
+### 5.2 托管应用独立来源与 AI 上游 TLS
+
+托管应用（`/apps/*`、`/sdk/*` 及同源 `/api/v1/*`）运行在独立端口，避免与管理台共享来源导致托管页面读取管理台会话/调用管理 API：
+
+```toml
+[server]
+port = 8654
+apps_port = 8655                    # 必须与 port 不同；未配置时默认为 port + 1
+# apps_public_url = "http://192.168.1.50:8655"  # 反向代理或外部端口映射时用于生成/跳转托管应用地址
+```
+
+- 主端口 `/apps/...` 旧地址会自动 302 跳转到托管应用来源；管理台「托管应用」页与概览快捷入口会生成正确的托管应用来源地址。
+- 局域网访问时需同时开放两个端口并确保 `allowed_hosts` 包含访问使用的主机名/IP；TLS 证书对两个端口同时生效。
+- 如果使用反向代理或 Docker 端口映射导致外部可见地址与请求 host/`apps_port` 不一致，设置 `server.apps_public_url` 为实际外部来源（仅 `http(s)://host[:port]`，不含路径）。
+- `apps_port` 与 `port` 相同、端口越界或 `apps_public_url` 格式非法时，`check`/`serve` 会报配置错误。
+
+AI 上游 HTTPS 证书校验可配置（默认关闭以兼容内网自签模型，但存在中间人风险）：
+
+```toml
+[ai]
+tls_verify = false                  # 设为 true 时使用系统 CA 严格校验上游 HTTPS 证书
+# ca_file = "/etc/dataroost/private-ca.pem"  # 指定私有 CA 证书（配置后即启用校验）
+```
+
+- 配置 `ca_file` 时即启用基于该 CA 的校验（即使 `tls_verify = false`）；`ca_file` 不存在时 `serve` 启动检查失败，运行期加载失败返回 `ai_tls_config_error`。
+- 启用 AI 后，对话消息、上下文与工具结果（可能包含集合记录）会发送到配置的模型服务；AI 管理页显示数据外发提示与当前 TLS 校验状态，`logs/dataroost.log` 启动日志会记录 `ai_tls_verify` / `ai_ca_file_configured`，若已配置 HTTPS 上游但未开启校验还会输出 WARNING 风险提示。
+- 未配置 AI 或未使用对话时不会向模型服务发送数据。
 
 ## 6. 备份与恢复
 
@@ -233,10 +267,10 @@ python3.12 -B -m dataroost serve
   - 未处理异常记录 `unhandled error` 与完整 traceback（含 `request_id`、方法、路径、客户端与来源 IP）；500 响应也返回 `X-Request-ID` 与安全响应头；
   - 管理台登录失败/限流、登录成功、登出、修改密码以及 AI 待确认操作执行/取消记录 `WARNING` / `INFO`。
 - **AI 日志**：`dataroost.ai` 记录对话完成摘要（`conversation_id`、模型、轮次、工具数、工具失败数、待确认数、耗时）、工具调用失败（工具名/错误码/消息）与达到最大工具轮次；流式接口的后台失败记录 `AI chat stream failed`（含 `request_id`、`conversation_id`、模型、错误码与详情）；不记录用户对话内容、工具参数或结果原文。
-- **同步与后台日志**：同步批量写入中单条 mutation 遇到数据库 `OperationalError` 时，HTTP 仍返回 200 与逐条 `internal_error`，但会记录 `sync batch database error`（含 `request_id`、`client_id`、`mutation_id`、集合/记录 ID 与 traceback）；维护清理/自动备份、托管应用扫描与临时目录清理、知识文档读取失败、启动迁移与关闭也会记录摘要或警告（自动备份失败带 traceback）。
+- **同步与后台日志**：同步批量写入中单条 mutation 遇到任意 `sqlite3.Error` 时，HTTP 仍返回 200 与逐条 `internal_error`，但会记录 `sync batch database error`（含 `request_id`、`client_id`、`mutation_id`、集合/记录 ID、`error_type` 与 traceback）；其中 `OperationalError` 标记 `retryable=true`（数据库暂时不可用/锁冲突），其他数据库错误标记 `retryable=false`（数据库操作失败）。维护清理/自动备份、托管应用扫描与临时目录清理、知识文档读取失败、启动迁移与关闭也会记录摘要或警告（自动备份失败带 traceback）。
 - **脱敏约定**：**不记录** Token 明文、密码、Cookie、API Key、请求体/上传内容、对话消息以及工具参数/结果原文；只记录必要的元数据、错误码与截断后的错误详情。
-- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.4.0"}`。
-- `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
+- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.5.0"}`。
+- `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载（含监听端口 `port` / `apps_port` 与 AI 上游 TLS 校验状态/CA 文件）、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
 
 ## 8. 升级
 
@@ -255,7 +289,7 @@ python3.12 -B -m dataroost serve
 - 管理台「客户端」为每个扩展/应用创建独立 Token，建议按需设置集合白名单与有效期；过期或吊销的 Token 无法调用同步 API，已吊销客户端可在列表中永久删除。
 - **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
-  - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8654/apps/<name>/` 访问；
+  - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8655/apps/<name>/` 访问（旧主端口 `http://127.0.0.1:8654/apps/<name>/` 会自动 302 跳转）；
   - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中；也可在管理台「托管应用」页点击「创建应用」上传单页面 `.html`/`.htm` 或合规 `.zip` 包，或在已有应用卡片点击「更新应用」重新上传新包（同样支持单 HTML/ZIP，可选择是否覆盖现有元数据）（ZIP 需根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许常见静态资源扩展名，禁止路径穿越、隐藏项、符号链接、加密与可执行脚本，最多 1000 文件 / 单文件 64 MiB / 解压总计 128 MiB，受 `limits.max_app_upload_bytes` 限制，默认 50 MiB）；可在应用目录放置可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺省回退 `<title>` / `<meta name="description">`）；
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
   - 示例：`examples/single-html/index.html` 与 `app.json`（Roost Todo）复制为 `apps/todo/index.html` 与 `apps/todo/app.json`。
@@ -267,7 +301,7 @@ python3.12 -B -m dataroost serve
   - Token 由用户在扩展选项页填写并保存在 `chrome.storage.local`；
   - 首次接入如本地与服务器都有数据，选项页必须让用户显式选择「合并」或「以服务器为准」，不静默覆盖。
 - **第三方扩展**：浏览器安全模型不允许读取其它扩展的 `chrome.storage`；请使用扩展自带导出/导入，或将数据整理为集合后经 SDK/API 导入。本项目不假设能自动接管第三方扩展存储。
-- `/apps/` 下的页面与管理员同源，必须视为**可信自有代码**；不要放置不可信的第三方 HTML。每个客户端使用独立 Token 并限制集合范围。
+- `/apps/` 下的页面运行在与管理台不同的独立来源端口（默认 `8655`），不共享管理台登录态也无法调用管理 API；但仍建议只放置可信自有页面，且每个客户端使用独立 Token 并限制集合范围。
 
 ## 10. 常见故障排查
 
@@ -275,7 +309,9 @@ python3.12 -B -m dataroost serve
 | --- | --- |
 | `serve` 退出码 2，提示尚未初始化 | 先运行 `python3.12 -B -m dataroost init`（或检查 `--data-dir`/`XDG_DATA_HOME` 是否指向同一数据目录） |
 | 管理 API 返回 503 `not_initialized` | 管理员尚未初始化；在服务所在机器执行 `init` 后重试（服务无需重启，中间件每次查询数据库） |
-| 启动报端口占用 / 数据库不可写 | 换端口（配置或 `--port`）；检查数据目录属主与 `0700`/`0600` 权限；确认没有另一个 `serve` 在运行 |
+| 启动报端口占用 / 数据库不可写 | 换端口（配置 `server.port` / `--port`；`server.apps_port` 默认跟随 `port + 1`）；检查数据目录属主与 `0700`/`0600` 权限；确认没有另一个 `serve` 在运行；托管应用端口被占用时启动会失败并提示 `托管应用端口 ... 启动失败` |
+| 旧 `/apps/...` 地址跳转失败或托管应用打不开 | 确认已开放 `server.apps_port`（默认 8655）；反向代理/端口映射与外部地址不一致时配置 `server.apps_public_url`；确认浏览器访问的 Host 在 `allowed_hosts` 中；管理台「托管应用」页生成的链接应指向托管应用来源 |
+| `check` 报 `apps_port` 与 `port` 相同或越界 | 修改配置使 `server.apps_port` 为 1-65535 且不等于 `server.port`（显式写 8655 或删除该项使用默认 `port + 1`）；`port=65535` 时无法自动推导，必须显式配置 `apps_port` |
 | 管理台提示「无法连接本地服务」 | 确认 `serve` 在运行、访问的是正确地址与端口、浏览器未阻止本地请求；查看 `logs/dataroost.log` |
 | 浏览器 400 `Invalid host header` | 访问使用的 Host 不在 `server.allowed_hosts`；把实际 IP/主机名加入配置并重启 |
 | 登录 429 | 连续失败 5 次被锁定 30 秒；等待后重试；成功登录会清零计数 |
@@ -295,16 +331,18 @@ python3.12 -B -m dataroost serve
 | 目标环境 `runtime_gate.py` 失败 | 停止验收；保留完整报告；按架构文档的门禁降级路径评估（纯标准库 HTTP 降级），切勿安装或复制第三方包绕过门禁 |
 | 日志出现 `无法写入日志文件` | 日志目录不可写；服务仍以控制台日志运行，修正数据目录权限后重启 |
 | systemd 启动失败并提示尚未初始化 | 使用 `dataroost` 用户与 `--config /etc/dataroost/config.toml` 先执行 `init`；查看 `journalctl -u dataroost`；确认 `/var/lib/dataroost` 属主为 `dataroost` |
-| Docker 容器反复重启 / unhealthy | `docker compose logs dataroost`：确认已执行 `docker compose run --rm dataroost init`、`deploy/docker/config/config.toml` 对 UID 10001 可读、端口映射与 `allowed_hosts` 一致；`docker compose exec -T dataroost python3 -B -m dataroost check` 自检 |
+| Docker 容器反复重启 / unhealthy | `docker compose logs dataroost`：确认已执行 `docker compose run --rm dataroost init`、`deploy/docker/config/config.toml` 对 UID 10001 可读、端口映射（8654 与 8655）与 `allowed_hosts` 一致；`docker compose exec -T dataroost python3 -B -m dataroost check` 自检 |
 | Docker 构建拉取基础镜像或 pip 失败 | 检查宿主机到镜像仓库/PyPI 的网络；可用 `PIP_INDEX_URL=<可用 PyPI 镜像> docker compose build`，或配置 Docker registry mirror 后重试 |
 | AI 助手提示 `ai_not_configured` | 在管理台「AI 助手 → 模型配置」填写 OpenAI 兼容 `API Base URL`、模型列表和默认模型；保存后重试对话 |
-| AI 助手返回 `502 ai_upstream_error` | 检查模型服务地址/端口、模型名是否正确，以及上游是否支持 OpenAI Chat Completions 的 `tools`/`tool_calls`；HTTPS 上游不校验证书。详细错误消息会显示上游状态与返回信息 |
+| AI 助手返回 `502 ai_upstream_error` | 检查模型服务地址/端口、模型名是否正确，以及上游是否支持 OpenAI Chat Completions 的 `tools`/`tool_calls`；HTTPS 证书校验由 `[ai] tls_verify` / `ca_file` 控制，默认不校验，若开启校验或指定 CA 请确保证书链/主机名正确。详细错误消息会显示上游状态与返回信息 |
+| AI 助手返回 `500 ai_tls_config_error` | `[ai] ca_file` 指向的 CA 文件不存在/不可读或不是合法 PEM；检查路径、文件权限（systemd 服务用户 `dataroost` 需可读）与配置后重启 |
 | AI 助手长时间显示「处理中 / 分析中」 | 管理台会通过流式过程卡片实时显示模型分析轮次与工具调用状态、耗时，并约每 10 秒接收服务端心跳；单次上游模型请求超时为 120 秒（多轮工具调用可能依次超过该时长），超时或错误会显示失败提示并保留用户消息。请检查模型服务响应速度、网络连通性，以及日志中对应请求的错误 |
 | AI 写入操作未生效 | 写入类工具只生成待确认操作，需在对话中点击「确认执行」；若 `base_rev` 已变化会返回 `409 rev_mismatch` 并标记操作失败，重新让 AI 读取最新记录后再操作 |
 
 ## 11. 安全提示
 
 - 数据默认不加密：保护依赖主机账户权限（数据目录 `0700`、数据库/备份 `0600`）、磁盘加密与备份访问控制。
-- 不要将管理台或 `/apps/` 暴露给不可信网络/用户；管理员密码请使用强口令并定期轮换 Token；不再使用的客户端先吊销再删除，临时接入可使用有效期限制暴露时间。
+- 不要将管理台或 `/apps/` 暴露给不可信网络/用户；管理员密码请使用强口令并定期轮换 Token；不再使用的客户端先吊销再删除，临时接入可使用有效期限制暴露时间。托管应用虽运行在独立来源端口，仍建议只放置可信页面并限制 Token 集合白名单。
+- 启用 AI 前请评估模型服务的数据外发范围（对话与工具结果可能包含记录数据）及 HTTPS 证书校验配置；默认 `ai.tls_verify=false` 不校验上游证书，生产或跨网络场景建议启用校验或配置私有 CA。
 - 默认不开启 CORS；确需跨域时只列出确切来源，且管理 API 永不跨域。
 - 备份文件包含完整数据（含明文 Token 哈希、客户端配置与有效期等，但不含 Token 明文与管理员密码明文），请妥善保管下载后的备份文件。

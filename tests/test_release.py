@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -18,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from tools import build_release, scan_release  # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 
 def _free_port() -> int:
@@ -37,6 +38,12 @@ def test_build_release_archive_and_scan(tmp_path):
     assert release_dir.name == f"dataroost-{VERSION}"
     assert archive.is_file()
     assert release_dir.is_dir()
+
+    checksum_file = archive.parent / "SHA256SUMS"
+    expected_line = (
+        hashlib.sha256(archive.read_bytes()).hexdigest() + f"  {archive.name}\n"
+    )
+    assert checksum_file.read_text(encoding="utf-8") == expected_line
 
     # Required files.
     for relative in (
@@ -155,8 +162,30 @@ def test_release_runtime_gate_cli_and_serve_smoke(tmp_path):
     assert "检查结果: 通过" in check.stdout
 
     port = _free_port()
+    apps_port = _free_port()
+    while apps_port == port:
+        apps_port = _free_port()
+    demo_dir = tmp_path / "xdg-data" / "dataroost" / "apps" / "demo"
+    demo_dir.mkdir(parents=True, exist_ok=True)
+    (demo_dir / "index.html").write_text("<h1>release hosted demo</h1>", encoding="utf-8")
+    serve_config = tmp_path / "release-config.toml"
+    serve_config.write_text(
+        f"[server]\nport = {port}\napps_port = {apps_port}\n", encoding="utf-8"
+    )
     server = subprocess.Popen(
-        [sys.executable, "-B", "-m", "dataroost", "serve", "--host", "127.0.0.1", "--port", str(port)],
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "dataroost",
+            "--config",
+            str(serve_config),
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
         cwd=app_dir,
         env=env,
         stdout=subprocess.PIPE,
@@ -165,6 +194,7 @@ def test_release_runtime_gate_cli_and_serve_smoke(tmp_path):
     )
     try:
         base = f"http://127.0.0.1:{port}"
+        apps_base = f"http://127.0.0.1:{apps_port}"
         deadline = time.time() + 20
         while time.time() < deadline:
             if server.poll() is not None:
@@ -172,7 +202,8 @@ def test_release_runtime_gate_cli_and_serve_smoke(tmp_path):
                 raise AssertionError(f"serve exited early: {out}\n{err}")
             try:
                 status, body = _http_get(f"{base}/api/v1/health")
-                if status == 200:
+                apps_status, _ = _http_get(f"{apps_base}/api/v1/health")
+                if status == 200 and apps_status == 200:
                     break
             except Exception:
                 time.sleep(0.1)
@@ -186,6 +217,19 @@ def test_release_runtime_gate_cli_and_serve_smoke(tmp_path):
         assert status == 200 and b"DataRoost" in admin_html
         status, sdk_js = _http_get(f"{base}/sdk/dataroost-sync.iife.js")
         assert status == 200 and b"Dataroost" in sdk_js and b"createClient" in sdk_js
+        status, apps_sdk = _http_get(f"{apps_base}/sdk/dataroost-sync.iife.js")
+        assert status == 200 and b"createClient" in apps_sdk
+        status, demo_html = _http_get(f"{apps_base}/apps/demo/")
+        assert status == 200 and b"release hosted demo" in demo_html
+        # Legacy main-origin /apps URL redirects to the isolated apps origin.
+        status, redirected_demo = _http_get(f"{base}/apps/demo/")
+        assert status == 200 and b"release hosted demo" in redirected_demo
+        # Admin API is never mounted on the apps origin.
+        try:
+            _http_get(f"{apps_base}/api/admin/session")
+            raise AssertionError("expected 404 on apps origin")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
         # Unauthenticated admin API returns JSON 401 after init.
         try:
             _http_get(f"{base}/api/admin/session")

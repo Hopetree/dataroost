@@ -6,10 +6,12 @@ import io
 import json
 import ssl
 import urllib.error
+from dataclasses import replace
 
 import pytest
 
 import dataroost.domain.ai as ai
+from dataroost.config import AiConfig
 from dataroost.domain.errors import DomainError
 
 BASE_URL = "http://model.local/v1"
@@ -52,10 +54,11 @@ class FakeModel:
         self.responses = list(responses)
         self.calls: list[dict] = []
 
-    def __call__(self, settings, model, messages, tools):
+    def __call__(self, settings, model, messages, tools, config=None):
         self.calls.append(
             {
                 "settings": dict(settings),
+                "config": config,
                 "model": model,
                 "messages": json.loads(json.dumps(messages)),
                 "tools": tools,
@@ -924,6 +927,7 @@ def test_upstream_request_payload_ssl_and_error_handling(env, monkeypatch):
         "model-a",
         [{"role": "user", "content": "hi"}],
         ai.TOOLS,
+        config=env.config,
     )
     assert message["content"] == "HTTP 模型回复"
     assert captured["url"] == "https://model.local/v1/chat/completions"
@@ -972,6 +976,52 @@ def test_upstream_request_payload_ssl_and_error_handling(env, monkeypatch):
         )
     assert exc_info.value.code == "ai_upstream_error"
     assert "无法连接模型接口" in exc_info.value.message
+
+
+def test_ai_tls_configuration_modes_and_settings_exposure(env, make_env, monkeypatch, tmp_path):
+    default_response = env.client.get("/api/admin/ai/settings", headers=env.admin_client())
+    assert default_response.status_code == 200
+    assert default_response.json()["tls"] == {
+        "verify": False,
+        "tls_verify": False,
+        "ca_file": None,
+    }
+
+    strict = replace(env.config, ai=AiConfig(tls_verify=True))
+    strict_ctx = ai._ai_ssl_context(strict)
+    assert strict_ctx.verify_mode == ssl.CERT_REQUIRED
+    assert strict_ctx.check_hostname is True
+
+    captured: dict[str, object] = {}
+    original_create = ai.ssl.create_default_context
+
+    def fake_create(*args, **kwargs):
+        captured.update(kwargs)
+        return original_create()
+
+    monkeypatch.setattr(ai.ssl, "create_default_context", fake_create)
+    ca_config = replace(env.config, ai=AiConfig(tls_verify=False, ca_file="~/private-ca.pem"))
+    ca_ctx = ai._ai_ssl_context(ca_config)
+    assert ca_ctx.verify_mode == ssl.CERT_REQUIRED
+    assert str(captured["cafile"]).endswith("/private-ca.pem")
+    monkeypatch.setattr(ai.ssl, "create_default_context", original_create)
+
+    missing = replace(env.config, ai=AiConfig(tls_verify=True, ca_file=str(tmp_path / "missing.pem")))
+    with pytest.raises(DomainError) as exc_info:
+        ai._ai_ssl_context(missing)
+    assert exc_info.value.code == "ai_tls_config_error"
+
+    # `/api/admin/ai/settings` reports the effective config for the settings page.
+    strict_env = make_env(ai={"tls_verify": True, "ca_file": "~/private-ca.pem"})
+    response = strict_env.client.get(
+        "/api/admin/ai/settings", headers=strict_env.admin_client()
+    )
+    assert response.status_code == 200
+    assert response.json()["tls"] == {
+        "verify": True,
+        "tls_verify": True,
+        "ca_file": "~/private-ca.pem",
+    }
 
 
 def test_chat_upstream_failure_returns_502_and_keeps_user_message(env, monkeypatch):

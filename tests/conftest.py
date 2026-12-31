@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from dataroost.app import create_app
+from dataroost.app import create_app, create_apps_app
 from dataroost.config import (
     AppConfig,
     default_config,
@@ -21,6 +21,7 @@ from dataroost.storage.db import Database, ensure_data_dirs, init_database
 
 ADMIN_PASSWORD = "admin-password-123"
 BASE_URL = "http://127.0.0.1:8654"
+APPS_BASE_URL = "http://127.0.0.1:8655"
 _counter = itertools.count()
 
 
@@ -32,6 +33,7 @@ def build_config(
     retention: dict[str, Any] | None = None,
     auth: dict[str, Any] | None = None,
     branding: dict[str, Any] | None = None,
+    ai: dict[str, Any] | None = None,
 ) -> AppConfig:
     base = default_config(root / "data")
     return replace(
@@ -41,14 +43,25 @@ def build_config(
         retention=replace(base.retention, **retention) if retention else base.retention,
         auth=replace(base.auth, **auth) if auth else base.auth,
         branding=replace(base.branding, **branding) if branding else base.branding,
+        ai=replace(base.ai, **ai) if ai else base.ai,
     )
 
 
 class Env:
-    def __init__(self, config: AppConfig, app: Any, client: TestClient, init_admin: bool) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        app: Any,
+        client: TestClient,
+        apps_app: Any,
+        apps_client: TestClient,
+        init_admin: bool,
+    ) -> None:
         self.config = config
         self.app = app
         self.client = client
+        self.apps_app = apps_app
+        self.apps_client = apps_client
         self.db = Database(config.paths.database_path)
         self.admin_headers: dict[str, str] = {}
         self.init_admin = init_admin
@@ -176,6 +189,7 @@ def make_env(tmp_path: Path):
         retention: dict[str, Any] | None = None,
         auth: dict[str, Any] | None = None,
         branding: dict[str, Any] | None = None,
+        ai: dict[str, Any] | None = None,
         init_admin: bool = True,
         run_maintenance: bool = False,
         password: str = ADMIN_PASSWORD,
@@ -187,6 +201,7 @@ def make_env(tmp_path: Path):
             retention=retention,
             auth=auth,
             branding=branding,
+            ai=ai,
         )
         paths = config.paths
         ensure_data_dirs(paths.data_dir, paths.backups_dir, paths.apps_dir, paths.logs_dir)
@@ -196,7 +211,10 @@ def make_env(tmp_path: Path):
             set_admin_password(db, password)
         app = create_app(config, run_maintenance=run_maintenance)
         client = stack.enter_context(TestClient(app, base_url=BASE_URL))
-        return Env(config, app, client, init_admin)
+        apps_app = create_apps_app(config)
+        apps_base_url = f"http://127.0.0.1:{config.server.effective_apps_port}"
+        apps_client = stack.enter_context(TestClient(apps_app, base_url=apps_base_url))
+        return Env(config, app, client, apps_app, apps_client, init_admin)
 
     yield _make
     stack.close()

@@ -477,26 +477,28 @@ def process_batch(
                 allowed_collections=allowed_collections,
                 mutation=mutation,
             )
-        except sqlite3.OperationalError:
+        except sqlite3.Error as exc:
             raw_mid = mutation.get("mutation_id") if isinstance(mutation, dict) else None
             raw_coll = mutation.get("collection") if isinstance(mutation, dict) else None
             raw_id = mutation.get("id") if isinstance(mutation, dict) else None
             logger.exception(
                 "sync batch database error request_id=%s client_id=%s mutation_id=%s "
-                "collection=%s record_id=%s",
+                "collection=%s record_id=%s error_type=%s",
                 request_id or "-",
                 client_id,
                 raw_mid if isinstance(raw_mid, str) else "-",
                 raw_coll if isinstance(raw_coll, str) else "-",
                 raw_id if isinstance(raw_id, str) else "-",
+                type(exc).__name__,
             )
+            retryable = isinstance(exc, sqlite3.OperationalError)
             result = _make_error_result(
                 raw_mid if isinstance(raw_mid, str) else None,
                 raw_coll if isinstance(raw_coll, str) else None,
                 raw_id if isinstance(raw_id, str) else None,
                 "internal_error",
-                "数据库暂时不可用，请稍后重试",
-                retryable=True,
+                "数据库暂时不可用，请稍后重试" if retryable else "数据库操作失败",
+                retryable=retryable,
             )
         results.append(result)
     return results

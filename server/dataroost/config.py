@@ -12,6 +12,7 @@ import tomllib
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 APP_NAME = "dataroost"
 DEFAULT_HOST = "127.0.0.1"
@@ -44,6 +45,11 @@ def default_data_dir() -> Path:
 class ServerConfig:
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
+    # Hosted apps are served from a separate origin (port) so their JS never
+    # shares origin capabilities with the admin console. ``None`` means
+    # ``port + 1`` so overriding only ``--port`` keeps the two ports adjacent.
+    apps_port: int | None = None
+    apps_public_url: str | None = None
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")
     cors_allowed_origins: tuple[str, ...] = ()
     tls_certfile: str | None = None
@@ -52,6 +58,22 @@ class ServerConfig:
     @property
     def tls_enabled(self) -> bool:
         return bool(self.tls_certfile and self.tls_keyfile)
+
+    @property
+    def effective_apps_port(self) -> int:
+        return self.apps_port if self.apps_port is not None else self.port + 1
+
+
+@dataclass(frozen=True)
+class AiConfig:
+    # Preserve compatibility with self-signed internal model endpoints by
+    # default, but allow explicit verification or a private CA bundle.
+    tls_verify: bool = False
+    ca_file: str | None = None
+
+    @property
+    def ssl_verify_enabled(self) -> bool:
+        return bool(self.tls_verify or self.ca_file)
 
 
 @dataclass(frozen=True)
@@ -118,12 +140,26 @@ class AppConfig:
     retention: RetentionConfig = RetentionConfig()
     auth: AuthConfig = AuthConfig()
     branding: BrandingConfig = BrandingConfig()
+    ai: AiConfig = AiConfig()
     config_path: Path | None = None
     config_file_exists: bool = False
 
 
 def default_config(data_dir: Path | None = None) -> AppConfig:
     return AppConfig(paths=PathsConfig(data_dir=(data_dir or default_data_dir()).expanduser()))
+
+
+def validate_server_ports(server: ServerConfig) -> None:
+    """Validate primary/admin and hosted-apps listener ports (also after CLI overrides)."""
+    if not 1 <= server.port <= 65535:
+        raise ConfigError("server.port 必须在 1-65535 之间")
+    apps_port = server.effective_apps_port
+    if not 1 <= apps_port <= 65535:
+        raise ConfigError(
+            "server.apps_port 必须在 1-65535 之间（未显式配置时默认为 server.port + 1）"
+        )
+    if apps_port == server.port:
+        raise ConfigError("server.apps_port 不能与 server.port 相同")
 
 
 def _is_int(value: Any) -> bool:
@@ -194,6 +230,30 @@ def _parse_origins(value: Any) -> tuple[str, ...]:
     return tuple(origins)
 
 
+def _parse_apps_public_url(value: Any) -> str | None:
+    if value is None:
+        return None
+    _expect_type(value, str, "server.apps_public_url")
+    cleaned = value.strip().rstrip("/")
+    if not cleaned:
+        raise ConfigError("server.apps_public_url 不能为空字符串")
+    parts = urlsplit(cleaned)
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.netloc
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+        or parts.username
+        or parts.password
+    ):
+        raise ConfigError(
+            "server.apps_public_url 必须是 http(s) 来源（不含路径/查询/片段），"
+            "例如 http://127.0.0.1:8655"
+        )
+    return cleaned
+
+
 def _parse_brand_text(
     table: dict[str, Any],
     key: str,
@@ -219,13 +279,22 @@ def parse_config_data(raw: dict[str, Any], *, base_dir: Path | None = None) -> A
     """Validate a parsed TOML document and build an :class:`AppConfig`."""
     if not isinstance(raw, dict):
         raise ConfigError("配置文件顶层必须是表")
-    _reject_unknown(raw, {"server", "paths", "limits", "retention", "auth", "branding"}, "")
+    _reject_unknown(raw, {"server", "paths", "limits", "retention", "auth", "branding", "ai"}, "")
 
     # [server]
     server_raw = _as_table(raw, "server")
     _reject_unknown(
         server_raw,
-        {"host", "port", "allowed_hosts", "cors_allowed_origins", "tls_certfile", "tls_keyfile"},
+        {
+            "host",
+            "port",
+            "apps_port",
+            "apps_public_url",
+            "allowed_hosts",
+            "cors_allowed_origins",
+            "tls_certfile",
+            "tls_keyfile",
+        },
         "server",
     )
     host = server_raw.get("host", DEFAULT_HOST)
@@ -236,6 +305,12 @@ def parse_config_data(raw: dict[str, Any], *, base_dir: Path | None = None) -> A
     _expect_type(port, int, "server.port")
     if not 1 <= port <= 65535:
         raise ConfigError("server.port 必须在 1-65535 之间")
+    apps_port = server_raw.get("apps_port")
+    if apps_port is not None:
+        _expect_type(apps_port, int, "server.apps_port")
+        if not 1 <= apps_port <= 65535:
+            raise ConfigError("server.apps_port 必须在 1-65535 之间")
+    apps_public_url = _parse_apps_public_url(server_raw.get("apps_public_url"))
     allowed_hosts = _parse_hosts(
         server_raw.get("allowed_hosts", [DEFAULT_HOST, "localhost"]), "server.allowed_hosts"
     )
@@ -252,11 +327,14 @@ def parse_config_data(raw: dict[str, Any], *, base_dir: Path | None = None) -> A
     server = ServerConfig(
         host=host.strip(),
         port=port,
+        apps_port=apps_port,
+        apps_public_url=apps_public_url,
         allowed_hosts=allowed_hosts,
         cors_allowed_origins=cors_origins,
         tls_certfile=tls_certfile.strip() if isinstance(tls_certfile, str) else None,
         tls_keyfile=tls_keyfile.strip() if isinstance(tls_keyfile, str) else None,
     )
+    validate_server_ports(server)
 
     # [paths]
     paths_raw = _as_table(raw, "paths")
@@ -342,6 +420,19 @@ def parse_config_data(raw: dict[str, Any], *, base_dir: Path | None = None) -> A
         ),
     )
 
+    # [ai]
+    ai_raw = _as_table(raw, "ai")
+    _reject_unknown(ai_raw, {"tls_verify", "ca_file"}, "ai")
+    tls_verify = ai_raw.get("tls_verify", False)
+    _expect_type(tls_verify, bool, "ai.tls_verify")
+    ca_file = ai_raw.get("ca_file")
+    if ca_file is not None:
+        _expect_type(ca_file, str, "ai.ca_file")
+        ca_file = ca_file.strip()
+        if not ca_file:
+            raise ConfigError("ai.ca_file 不能为空字符串")
+    ai = AiConfig(tls_verify=tls_verify, ca_file=ca_file)
+
     return AppConfig(
         server=server,
         paths=paths,
@@ -349,6 +440,7 @@ def parse_config_data(raw: dict[str, Any], *, base_dir: Path | None = None) -> A
         retention=retention,
         auth=auth,
         branding=branding,
+        ai=ai,
     )
 
 
@@ -394,9 +486,16 @@ def public_config(config: AppConfig) -> dict[str, Any]:
         "server": {
             "host": config.server.host,
             "port": config.server.port,
+            "apps_port": config.server.effective_apps_port,
+            "apps_public_url": config.server.apps_public_url,
             "allowed_hosts": list(config.server.allowed_hosts),
             "cors_allowed_origins": _redacted_public_origins(config.server.cors_allowed_origins),
             "tls_enabled": config.server.tls_enabled,
+        },
+        "ai": {
+            "tls_verify": config.ai.tls_verify,
+            "ca_file": config.ai.ca_file,
+            "ssl_verify_enabled": config.ai.ssl_verify_enabled,
         },
         "paths": {
             "data_dir": str(config.paths.data_dir),

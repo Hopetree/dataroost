@@ -5,6 +5,8 @@
 [server]
 host = "127.0.0.1"
 port = 8654
+apps_port = 8655
+# apps_public_url = "http://192.168.1.50:8655"
 allowed_hosts = ["127.0.0.1", "localhost"]
 # 局域网访问示例（按需取消注释并配置 TLS 证书）：
 # host = "0.0.0.0"
@@ -19,3 +21,8 @@ data_dir = "/var/lib/dataroost"
 [branding]
 name = "DataRoost"
 description = "本地数据中枢"
+
+[ai]
+# AI 上游 HTTPS 证书校验：默认 false 兼容自签内网模型；设为 true 或配置 ca_file 启用校验。
+tls_verify = false
+# ca_file = "/etc/dataroost/private-ca.pem"

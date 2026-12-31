@@ -6,7 +6,8 @@
         <p>
           数据目录 <code>apps/</code> 下的单 HTML 应用会自动出现在这里；可以点击「创建应用」上传单页面
           HTML 或合规 ZIP 包，也可以在已有应用卡片上点击「更新应用」重新上传新版本包，并通过
-          <code>app.json</code> 或「编辑元数据」维护展示信息。
+          <code>app.json</code> 或「编辑元数据」维护展示信息。托管应用运行在独立端口/来源，
+          不会共享管理台登录态；仍建议只上传或放置可信自有页面。
         </p>
       </div>
       <div class="page-actions">
@@ -182,7 +183,7 @@
               更新于 {{ formatDateTime(app.updated_at) }}
             </span>
             <div class="app-actions">
-              <a class="app-open-btn" :href="app.url" target="_blank" rel="noopener noreferrer">
+              <a class="app-open-btn" :href="hostedAppHref(app)" target="_blank" rel="noopener noreferrer">
                 <el-icon><TopRight /></el-icon>
                 <span>打开</span>
               </a>
@@ -530,6 +531,7 @@ import { formatBytes, formatDateTime } from '@/utils/format'
 import {
   HOSTED_APP_ACCENT_PALETTE,
   hostedAppAccent,
+  hostedAppHref as resolveHostedAppHref,
   hostedAppInitial,
 } from '@/utils/hostedApps'
 
@@ -554,6 +556,11 @@ const { data, isLoading, isFetching, error, refetch } = useQuery({
   queryFn: ({ signal }) => listHostedApps(signal),
 })
 const apps = computed<HostedAppInfo[]>(() => data.value?.apps ?? [])
+const appsOrigin = computed<string | null>(() => data.value?.apps_origin ?? null)
+
+function hostedAppHref(app: HostedAppInfo): string {
+  return resolveHostedAppHref(app, appsOrigin.value)
+}
 
 const categories = computed<CategoryOption[]>(() => {
   const counts = new Map<string, number>()
@@ -654,7 +661,7 @@ function resetFilters(): void {
 }
 
 async function handleCopy(app: HostedAppInfo): Promise<void> {
-  const url = new URL(app.url, window.location.origin).toString()
+  const url = hostedAppHref(app)
   const ok = await copyText(url)
   if (ok) {
     ElMessage.success(`已复制 ${url}`)

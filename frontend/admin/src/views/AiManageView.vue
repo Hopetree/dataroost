@@ -23,6 +23,32 @@
           :title="`加载模型配置失败：${errorMessage(settingsError)}`"
           class="tab-alert"
         />
+        <el-alert
+          v-if="!tls.verify"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="AI 上游 HTTPS 证书校验未开启"
+          class="tab-alert"
+        >
+          <p class="tls-alert-text">
+            当前配置下，AI 上游 HTTPS 请求不校验服务端证书，存在中间人风险。请在
+            <code>config.toml</code> 配置 <code>[ai] tls_verify = true</code>，或配置
+            <code>ca_file = "/path/to/ca.pem"</code> 使用私有 CA 后重启服务。
+          </p>
+        </el-alert>
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          title="AI 数据外发与存储提示"
+          class="tab-alert"
+        >
+          <p class="tls-alert-text">
+            启用并配置模型后，对话消息、对话上下文与工具返回结果（可能包含集合记录数据）会发送到所配置的模型服务；
+            未配置或未使用 AI 时不会外发。API Key 与对话记录明文保存在本地 SQLite 数据库及备份中，请保护数据目录与备份文件。
+          </p>
+        </el-alert>
         <div class="panel">
           <div class="panel-header">
             <h2>模型渠道与模型列表</h2>
@@ -44,7 +70,9 @@
                   clearable
                 />
                 <div class="form-hint muted">
-                  OpenAI 兼容接口地址，系统请求 <code>{base_url}/chat/completions</code>；HTTPS 不校验服务端证书。
+                  OpenAI 兼容接口地址，系统请求 <code>{base_url}/chat/completions</code>；HTTPS
+                  证书校验由配置文件 <code>[ai]</code> 的 <code>tls_verify</code> / <code>ca_file</code>
+                  控制（当前：{{ tlsLabel }}）。
                 </div>
               </el-form-item>
               <el-form-item label="API Key（可选）">
@@ -416,6 +444,7 @@ import type {
   AiConversationListParams,
   AiPrompt,
   AiSettings,
+  AiTlsInfo,
 } from '@/api/types'
 import { formatDateTime, formatNumber } from '@/utils/format'
 
@@ -447,6 +476,13 @@ const {
   queryFn: ({ signal }) => getAiSettings(signal),
 })
 const settings = computed<AiSettings>(() => settingsData.value?.settings ?? defaultSettings)
+const defaultTls: AiTlsInfo = { verify: false, tls_verify: false, ca_file: null }
+const tls = computed<AiTlsInfo>(() => settingsData.value?.tls ?? defaultTls)
+const tlsLabel = computed(() => {
+  if (tls.value.ca_file) return '使用私有 CA 证书'
+  if (tls.value.verify) return '严格校验'
+  return '不校验证书'
+})
 
 const configForm = reactive({
   base_url: '',
@@ -843,6 +879,12 @@ async function handleDeletePrompt(prompt: AiPrompt): Promise<void> {
 
 .tab-alert {
   margin-bottom: 12px;
+}
+
+.tls-alert-text {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
 }
 
 .ai-manage-tabs :deep(.el-tabs__header) {

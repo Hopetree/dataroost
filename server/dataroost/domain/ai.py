@@ -1,10 +1,11 @@
 """AI assistant domain logic: model settings, conversations and tool execution.
 
 Only the Python standard library is used for the upstream OpenAI-compatible
-HTTP calls; HTTPS certificate verification is intentionally disabled for
-internal model endpoints.  Write operations proposed by the model never run
-immediately: they are stored as pending actions and only executed after an
-admin explicitly confirms them through the admin API.
+HTTP calls.  HTTPS certificate verification is controlled by ``[ai]`` config
+(``tls_verify`` / ``ca_file``; compatible with self-signed internal endpoints
+by default).  Write operations proposed by the model never run immediately:
+they are stored as pending actions and only executed after an admin explicitly
+confirms them through the admin API.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from .. import PROTOCOL_VERSION, SERVER_VERSION, __version__
@@ -1566,7 +1568,7 @@ def _handle_tool_call(
 
 
 # ---------------------------------------------------------------------------
-# OpenAI-compatible upstream HTTP client (stdlib only, HTTPS unverified)
+# OpenAI-compatible upstream HTTP client (stdlib only, configurable TLS)
 # ---------------------------------------------------------------------------
 
 
@@ -1575,6 +1577,25 @@ def _unverified_ssl_context() -> ssl.SSLContext:
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     return context
+
+
+def _ai_ssl_context(config: AppConfig | None) -> ssl.SSLContext:
+    if config is None:
+        return _unverified_ssl_context()
+    if config.ai.ca_file:
+        ca_path = Path(config.ai.ca_file).expanduser()
+        try:
+            return ssl.create_default_context(cafile=str(ca_path))
+        except (OSError, ssl.SSLError) as exc:
+            raise DomainError(
+                "ai_tls_config_error",
+                f"无法加载 AI 上游 CA 证书: {ca_path}",
+                status=500,
+                details={"reason": str(exc)},
+            ) from exc
+    if config.ai.tls_verify:
+        return ssl.create_default_context()
+    return _unverified_ssl_context()
 
 
 def _chat_completions_url(base_url: str) -> str:
@@ -1626,6 +1647,7 @@ def _request_chat_completion(
     model: str,
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]],
+    config: AppConfig | None = None,
 ) -> dict[str, Any]:
     url = _chat_completions_url(settings["base_url"])
     payload = {
@@ -1646,7 +1668,7 @@ def _request_chat_completion(
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(
-            request, timeout=HTTP_TIMEOUT_SECONDS, context=_unverified_ssl_context()
+            request, timeout=HTTP_TIMEOUT_SECONDS, context=_ai_ssl_context(config)
         ) as response:
             raw = response.read()
     except urllib.error.HTTPError as exc:
@@ -1954,7 +1976,9 @@ def run_chat_turn(
             }
         )
         model_started = time.monotonic()
-        response_message = _request_chat_completion(settings, selected_model, model_messages, TOOLS)
+        response_message = _request_chat_completion(
+            settings, selected_model, model_messages, TOOLS, config=config
+        )
         model_duration_ms = max(int((time.monotonic() - model_started) * 1000), 0)
         content = _message_content_to_text(response_message.get("content"))
         raw_tool_calls = response_message.get("tool_calls")

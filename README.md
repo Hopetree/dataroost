@@ -8,11 +8,15 @@
 
 **DataRoost** 是一个纯内网、本地自用的个人 JSON 数据中枢：为浏览器扩展和单 HTML 应用提供**本地持久化 + 双向同步**，同时自带一个数据管理后台。
 
-- **零安装运行**：仅使用 Python 3.12 标准库 + `starlette` + `uvicorn`，无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
+- **纯文本发布包**：仅使用 Python 3.12 标准库 + 目标环境预装的 `starlette==1.10.0` + `uvicorn==0.58.0`（发布包不包含依赖包，无需安装 DataRoost 自身），无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
 - **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
 - **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码（顶部管理员菜单）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用创建与更新（上传单页面 HTML / 合规 ZIP，更新时可选择是否覆盖元数据）与 `app.json` 元数据在线编辑。
 - **AI 助手**：管理台可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；AI 通过工具调用读取和操作集合、记录、托管应用元数据、客户端 Token、备份等平台资源，并可通过平台文档检索回答配置、机制、部署、排障、接入与安全规则等平台使用问题（带文档来源引用，不依赖外部向量库或数据库迁移）；对话过程实时展示模型分析与工具调用（成功/失败/待确认、耗时、截断参数与结果预览），完成后随消息保存可回看；写入类操作先生成待确认项，管理员确认后才执行（记录写入遵循 `base_rev` 乐观锁）；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
+
+> **AI 数据外发提示**：启用并配置模型后，对话消息、上下文与工具返回结果（可能包含集合记录数据）会发送到你配置的 OpenAI 兼容模型服务；未配置或未使用 AI 时完全离线。API Key 与对话记录明文保存在本地 SQLite 数据库及备份中，请保护数据目录与备份文件。
+
+> **托管应用隔离**：`/apps/` 托管页面运行在独立端口/来源（默认 `8655`），与管理台（默认 `8654`）不同源，不能读取管理台登录态或调用管理 API；但仍建议只上传或放置可信自有页面。
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
 - **单机部署模板**：提供 systemd 系统服务单元（专用系统用户、`StateDirectory`、`ProtectSystem` 加固）与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
 
@@ -50,8 +54,8 @@
 ```text
 浏览器扩展（内嵌 DataRoost sync SDK） ─┐
 单 HTML 应用（DataRoost Web SDK）     ─┼─ HTTP JSON API /api/v1/* ─→ Starlette (Uvicorn + h11)
-用户自有 HTML 应用（托管于 /apps/）    ─┘                                │
-管理台（Vue 静态 SPA，/admin/） ───── 同源 Cookie + CSRF ───────────────┤
+用户自有 HTML 应用（/apps/，独立来源） ─┘  /apps/* + /sdk/* + /api/v1/*（默认 :8655）    │
+管理台（Vue 静态 SPA，/admin/） ───── 同源 Cookie + CSRF（默认 :8654）───────────────┤
                                                                         ▼
                                                     领域层：同步 / 冲突 / 历史 / 令牌 / 备份
                                                                         │
@@ -61,7 +65,7 @@
 
 | 层面 | 选型 |
 | --- | --- |
-| 运行时 | Python 3.12（纯 Python 源码），零安装运行 |
+| 运行时 | Python 3.12（纯 Python 源码），需目标环境预装 Starlette/Uvicorn；发布包本身为纯文本 |
 | HTTP | Starlette 1.10 + Uvicorn 0.58（`loop=asyncio`、`http=h11`、`ws=none`、单 worker、无 reload） |
 | 存储 | 标准库 `sqlite3`，WAL，显式 SQL，`PRAGMA user_version` 迁移 |
 | 鉴权 | 客户端 Bearer Token（SHA-256 存储）；管理员 scrypt + 随机会话 Cookie + CSRF |
@@ -73,13 +77,16 @@
 
 ## 快速开始
 
-### 方式一：发布包（零安装 Python 3.12 环境）
+### 方式一：发布包（需目标 Python 3.12 环境预装 Starlette/Uvicorn）
 
-发布包内只有白名单文本文件（`.py/.html/.css/.js/.json/.svg/.toml/.md/.txt/.sql/.service`），解压即用，不需要 `pip install`、Node、虚拟环境或任何编译步骤：
+发布包内只有白名单文本文件（`.py/.html/.css/.js/.json/.svg/.toml/.md/.txt/.sql/.service`），不需要 `pip install dataroost`、Node、虚拟环境或任何编译步骤；**运行前目标 Python 3.12 环境必须已提供 `starlette==1.10.0` 与 `uvicorn==0.58.0`（及其纯 Python 依赖），发布包不包含这两个依赖**。可先执行 `python3.12 -c "import starlette, uvicorn"` 确认：
 
 ```bash
-tar -xzf dataroost-0.4.0.tar.gz
-cd dataroost-0.4.0
+# 可选：校验发布归档
+sha256sum -c SHA256SUMS
+
+tar -xzf dataroost-0.5.0.tar.gz
+cd dataroost-0.5.0
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
@@ -100,7 +107,7 @@ python3.12 -B -m dataroost serve
 ~/.local/share/dataroost/
 ├── dataroost.db          # SQLite（WAL），0600
 ├── backups/              # 一致性备份（dataroost-*.db / pre-migrate-*.db / pre-restore-*.db）
-├── apps/                 # 托管的用户自有 HTML 应用，例如 apps/todo/index.html → /apps/todo/
+├── apps/                 # 托管的用户自有 HTML 应用，例如 apps/todo/index.html → http://host:8655/apps/todo/
 └── logs/dataroost.log    # 轮转日志（5 MiB × 5）
 ```
 
@@ -134,8 +141,8 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 ```bash
 sudo useradd --system --user-group --home-dir /var/lib/dataroost \
   --no-create-home --shell /usr/sbin/nologin dataroost
-sudo tar -xzf dataroost-0.4.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.4.0 /opt/dataroost
+sudo tar -xzf dataroost-0.5.0.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.5.0 /opt/dataroost
 sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
 sudo install -d -o root -g root -m 0755 /etc/dataroost
 sudo install -o root -g dataroost -m 0640 \
@@ -167,8 +174,8 @@ curl http://127.0.0.1:8654/api/v1/health
 ```
 
 - 构建期可用 `PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ docker compose build` 指定 PyPI 镜像。
-- 默认只映射到宿主机 `127.0.0.1:8654`；局域网访问需调整 `docker-compose.yml` 端口映射并把实际访问地址加入配置 `server.allowed_hosts`（建议配置 TLS）。
-- 可用环境变量：`DATAROOST_PORT`、`DATAROOST_VERSION`、`DATAROOST_CONFIG_DIR`、`DATAROOST_VOLUME_NAME`、`PIP_INDEX_URL`。
+- 默认映射宿主机回环的 `127.0.0.1:8654`（管理台/同步 API）与 `127.0.0.1:8655`（托管应用来源）；局域网访问需调整 `docker-compose.yml` 端口映射并把实际访问地址加入配置 `server.allowed_hosts`（建议配置 TLS）。
+- 可用环境变量：`DATAROOST_PORT`、`DATAROOST_APPS_PORT`、`DATAROOST_VERSION`、`DATAROOST_CONFIG_DIR`、`DATAROOST_VOLUME_NAME`、`PIP_INDEX_URL`。
 - 常用运维：`docker compose logs -f dataroost`、`docker compose exec -T dataroost python3 -B -m dataroost backup`、`docker compose stop` / `down`（`down -v` 会删除数据卷，谨慎使用）。
 
 ## 配置
@@ -178,10 +185,12 @@ curl http://127.0.0.1:8654/api/v1/health
 ```toml
 [server]
 host = "127.0.0.1"
-port = 8654
+port = 8654                         # 管理台 / 管理 API / 同步 API
+apps_port = 8655                    # 托管应用独立来源（/apps/*、/sdk/*、/api/v1/*），不得与 port 相同
+# apps_public_url = "http://192.168.1.50:8655"  # 可选：反代/端口映射时对外公布的托管应用来源
 allowed_hosts = ["127.0.0.1", "localhost"]
 # cors_allowed_origins = []          # 仅同步 API 的外部来源白名单；默认关闭；管理 API 永不跨域
-# tls_certfile = "/path/cert.pem"    # 可选，同时配置证书与私钥后启用 HTTPS
+# tls_certfile = "/path/cert.pem"    # 可选，同时配置证书与私钥后启用 HTTPS（两个端口同时生效）
 # tls_keyfile = "/path/key.pem"
 
 [limits]
@@ -210,11 +219,17 @@ admin_session_ttl_hours = 24
 [branding]
 name = "DataRoost"                  # 管理台显示的平台名称（≤ 32 字符）
 description = "本地数据中枢"         # 管理台显示的平台描述（≤ 80 字符）
+
+[ai]
+tls_verify = false                  # 默认兼容自签内网模型；设为 true 严格校验上游 HTTPS 证书
+# ca_file = "/path/private-ca.pem"  # 指定私有 CA（配置后即启用校验）
 ```
 
-- 配置校验严格：未知配置项、非法类型/范围、`cors_allowed_origins = ["*"]`、只配置 TLS 证书或私钥之一等都会直接报错。
+- 配置校验严格：未知配置项、非法类型/范围、`apps_port` 与 `port` 冲突、`cors_allowed_origins = ["*"]`、只配置 TLS 证书或私钥之一等都会直接报错。
+- 托管应用固定运行在 `server.apps_port`（默认 `8654 + 1 = 8655`）：该来源只挂载 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不挂载管理台或管理 API；旧主端口 `/apps/...` 链接会自动 302 跳转到托管应用来源。
+- `[ai]` 控制 AI 上游 HTTPS 证书校验：默认 `tls_verify = false` 保持对自签内网模型的兼容，但存在中间人风险；设置 `tls_verify = true` 使用系统 CA，或配置 `ca_file` 使用私有 CA（配置 `ca_file` 会启用校验）。AI 设置页会显示当前状态与风险提示。
 - `[branding]` 控制管理台登录页、侧边栏、浏览器标题与设置页显示的平台名称和描述；修改后需重启服务生效。未配置时默认 `DataRoost` / `本地数据中枢`。
-- 默认仅监听 `127.0.0.1`。局域网访问需要显式修改 `host` 与 `allowed_hosts`，建议同时配置 TLS；详见 [docs/runbook.md](docs/runbook.md)。
+- 默认仅监听 `127.0.0.1`。局域网访问需要显式修改 `host` 与 `allowed_hosts`，同时开放两个端口，建议配置 TLS；详见 [docs/runbook.md](docs/runbook.md)。
 - 数据目录默认为 `$XDG_DATA_HOME/dataroost` 或 `~/.local/share/dataroost`。
 
 ## 管理台
@@ -325,15 +340,15 @@ controller.start()
   mkdir -p ~/.local/share/dataroost/apps/todo
   cp frontend/examples/single-html/index.html ~/.local/share/dataroost/apps/todo/index.html
   cp frontend/examples/single-html/app.json ~/.local/share/dataroost/apps/todo/app.json  # 可选：分类/标签等元数据
-  # 打开 http://127.0.0.1:8654/apps/todo/ ，粘贴管理台创建的 Token
+  # 打开 http://127.0.0.1:8655/apps/todo/ ，粘贴管理台创建的 Token
   ```
 
 - **浏览器扩展示例（single-extension）**：`frontend/examples/single-extension/`（MV3，唯一扩展示例：点击图标的**显示页**展示同步状态与数据，**管理页**集中所有配置、初始化与数据管理；通过 `chrome.alarms` 按配置间隔定时同步，并更新 `syncCount` / `lastTimerTick` 便于验证定时同步）。构建前端后运行 `./scripts/build_frontend.sh` 会更新 `vendor/dataroost-sync.esm.js`；在 Chromium 系浏览器“加载已解压的扩展程序”选择该目录，首次安装会自动打开管理页填写服务地址、Token、集合与同步间隔。示例同时同步一个 KV 集合（默认 `ext.timer.demo`）与一个 DOC 集合（默认 `ext.timer.doc`）：每次同步自动更新 DOC 文档 `extension-status`，也可在管理页写入/删除自定义文档；`manifest.json` 只申请 `http://127.0.0.1:8654/*` 主机权限与 `storage` / `alarms` 权限。
-- `/apps/` 下的页面与管理员同源，**必须视为可信自有代码**，不要在 `apps/` 放置不可信的第三方 HTML。每个扩展/应用使用独立 Token 并按需限制集合白名单。
+- `/apps/` 运行在独立端口/来源（默认 `http://127.0.0.1:8655`），不共享管理台登录态，也不挂载管理 API；但仍建议只放置可信自有页面，并为每个扩展/应用使用独立 Token 并按需限制集合白名单。
 
 ## 运行环境二进制门禁
 
-最高优先级约束：**发布物在零安装 Python 3.12 环境中直接运行，无第三方二进制、不启动第三方二进制程序**。
+最高优先级约束：**发布物在已预装 `starlette==1.10.0` / `uvicorn==0.58.0` 的零安装 Python 3.12 环境中直接运行，无第三方二进制、不启动第三方二进制程序**。
 
 | 门禁项 | 实现 |
 | --- | --- |
@@ -350,7 +365,7 @@ controller.start()
 python3.12 -B tools/build_release.py
 
 # 仅扫描任意目录
-python3.12 -B tools/scan_release.py --root dist/dataroost-0.4.0
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.5.0
 
 # 在目标机器上执行完整运行期门禁
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt

@@ -45,11 +45,19 @@ def _ndjson_event(payload: dict[str, Any]) -> bytes:
     return (text + "\n").encode("utf-8")
 
 
+def _ai_tls_info(config: Any) -> dict[str, Any]:
+    return {
+        "verify": config.ai.ssl_verify_enabled,
+        "tls_verify": config.ai.tls_verify,
+        "ca_file": config.ai.ca_file,
+    }
+
+
 async def ai_get_settings(request: Request) -> JSONResponse:
     ctx = _ctx(request)
     await require_admin(request)
     settings = await run_in_threadpool(get_public_ai_settings, ctx.db)
-    return json_response({"settings": settings})
+    return json_response({"settings": settings, "tls": _ai_tls_info(ctx.config)})
 
 
 async def ai_put_settings(request: Request) -> JSONResponse:
@@ -73,7 +81,7 @@ async def ai_put_settings(request: Request) -> JSONResponse:
         default_model=body["default_model"],
         api_key=body["api_key"] if "api_key" in body else None,
     )
-    return json_response({"settings": settings})
+    return json_response({"settings": settings, "tls": _ai_tls_info(ctx.config)})
 
 
 async def ai_list_conversations(request: Request) -> JSONResponse:
@@ -245,6 +253,7 @@ async def ai_chat_stream(request: Request) -> StreamingResponse:
     ctx = _ctx(request)
     await require_admin(request, csrf=True)
     request_id = request.state.request_id
+    request_state = request.state
     message, conversation_id, model = await _read_chat_body(request, ctx)
     # Validate before opening the stream so configuration/model/conversation
     # errors keep their regular HTTP 4xx JSON responses.
@@ -286,7 +295,6 @@ async def ai_chat_stream(request: Request) -> StreamingResponse:
                 request_id=request_id,
             )
         except DomainError as exc:
-            request.state.error_code = exc.code
             conversation_for_log = stream_context.get("conversation_id") or "-"
             log = ctx.logger.error if exc.status >= 500 else ctx.logger.warning
             log(
@@ -312,7 +320,6 @@ async def ai_chat_stream(request: Request) -> StreamingResponse:
                 }
             )
         except Exception:
-            request.state.error_code = "internal_error"
             ctx.logger.exception(
                 "AI chat stream failed request_id=%s conversation_id=%s model=%s",
                 request_id,
@@ -359,6 +366,12 @@ async def ai_chat_stream(request: Request) -> StreamingResponse:
                     continue
                 if event is None:
                     break
+                if event.get("type") == "error":
+                    error_payload = event.get("error")
+                    if isinstance(error_payload, dict):
+                        code = error_payload.get("code")
+                        if isinstance(code, str) and code:
+                            request_state.error_code = code
                 yield _ndjson_event(event)
                 if event.get("type") in ("done", "error"):
                     break

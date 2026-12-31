@@ -204,7 +204,7 @@ def test_overview_and_settings(env):
     overview = env.client.get("/api/admin/overview", headers=headers)
     assert overview.status_code == 200
     data = overview.json()
-    assert data["version"] == "0.4.0"
+    assert data["version"] == "0.5.0"
     assert data["protocol_version"] == 1
     assert data["collections_count"] == 1
     assert data["clients_count"] == 1 and data["clients_total"] == 1
@@ -330,6 +330,7 @@ def test_hosted_apps_listing_filters_and_metadata(env, tmp_path):
 
     response = env.client.get("/api/admin/apps", headers=headers)
     assert response.status_code == 200
+    assert response.json()["apps_origin"] == "http://127.0.0.1:8655"
     apps = response.json()["apps"]
     assert [app["name"] for app in apps] == ["todo", "broken.app", "partial.app", "plain.app"]
     by_name = {app["name"]: app for app in apps}
@@ -738,7 +739,7 @@ def test_create_hosted_app_from_single_html(env):
     assert app["url"] == "/apps/uploaded.html/"
     assert app["metadata_error"] is None
     assert (env.config.paths.apps_dir / "uploaded.html" / "index.html").read_text(encoding="utf-8") == html
-    page = env.client.get("/apps/uploaded.html/")
+    page = env.apps_client.get("/apps/uploaded.html/")
     assert page.status_code == 200 and "hello upload" in page.text
 
     duplicate = _upload_app(env, "uploaded.html", "page.html", html.encode())
@@ -786,8 +787,8 @@ def test_create_hosted_app_from_zip_and_top_level_folder(env):
     assert (root / "assets" / "app.js").read_text(encoding="utf-8") == "console.log('zip')"
     assert not (root / "__MACOSX").exists()
     assert not (root / ".DS_Store").exists()
-    assert env.client.get("/apps/zipapp/").status_code == 200
-    assert env.client.get("/apps/zipapp/assets/app.js").status_code == 200
+    assert env.apps_client.get("/apps/zipapp/").status_code == 200
+    assert env.apps_client.get("/apps/zipapp/assets/app.js").status_code == 200
 
     folder_zip = _make_zip(
         {
@@ -854,7 +855,7 @@ def test_update_hosted_app_preserves_or_overwrites_metadata(env):
     raw_preserved = json.loads((root / "app.json").read_text(encoding="utf-8"))
     assert raw_preserved["title"] == "旧标题"
     assert raw_preserved["unknown_field"] == "keep-me"
-    assert "v2" in env.client.get("/apps/update.app/").text
+    assert "v2" in env.apps_client.get("/apps/update.app/").text
 
     overwritten = _update_app(
         env,
@@ -1006,7 +1007,7 @@ def test_update_hosted_app_rejects_invalid_and_keeps_existing(env):
         headers=headers,
     )
     assert missing_filename.status_code == 400
-    assert "v1" in env.client.get("/apps/stable.app/").text
+    assert "v1" in env.apps_client.get("/apps/stable.app/").text
 
 
 def test_create_hosted_app_rejects_noncompliant_uploads(env, monkeypatch):

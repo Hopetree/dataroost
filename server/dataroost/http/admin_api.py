@@ -68,6 +68,7 @@ from .common import (
     read_json_body,
     read_raw_body,
     require_admin,
+    resolve_apps_origin,
 )
 
 _DIGITS_RE = re.compile(r"^\d+$")
@@ -290,7 +291,9 @@ async def admin_list_hosted_apps(request: Request) -> JSONResponse:
     ctx = _ctx(request)
     await require_admin(request)
     apps = await run_in_threadpool(list_hosted_apps, ctx.config.paths.apps_dir)
-    return json_response({"apps": apps})
+    return json_response(
+        {"apps": apps, "apps_origin": resolve_apps_origin(request)}
+    )
 
 
 async def admin_create_hosted_app(request: Request) -> JSONResponse:

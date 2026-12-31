@@ -2,7 +2,7 @@
 
 ## 1. 环境准备
 
-- Python 3.12（与零安装运行环境一致；`.venv` 推荐）
+- Python 3.12（与目标运行环境一致；需预装 `starlette==1.10.0`、`uvicorn==0.58.0`；`.venv` 推荐）
 - Node.js 20+ 与 pnpm（仅用于构建/测试管理台与 SDK）
 
 ```bash
@@ -59,11 +59,11 @@ RUN_E2E=1 PLAYWRIGHT_CHANNEL=chrome ./scripts/test_all.sh
 python3.12 -B tools/build_release.py
 
 # 单独扫描目录 / 运行期门禁
-python3.12 -B tools/scan_release.py --root dist/dataroost-0.4.0
-python3.12 -B tools/runtime_gate.py --root dist/dataroost-0.4.0 --report gate-report.txt
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.5.0
+python3.12 -B tools/runtime_gate.py --root dist/dataroost-0.5.0 --report gate-report.txt
 ```
 
-SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileSync`/`spawn` 启动真实后端：优先使用仓库根目录 `.venv/bin/python`，否则使用环境变量 `PYTHON_BIN` 或 `python3.12`。该 Python 环境必须能导入 `starlette` 与 `uvicorn`。E2E 使用随机临时数据目录并自动初始化管理员、托管 `examples/single-html/index.html` 到 `/apps/todo/`，退出时清理；默认监听 `127.0.0.1:8899`（可用 `E2E_PORT` 覆盖）。若未设置 `PLAYWRIGHT_CHANNEL=chrome`，需要先运行 `pnpm exec playwright install chromium`。
+SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileSync`/`spawn` 启动真实后端：优先使用仓库根目录 `.venv/bin/python`，否则使用环境变量 `PYTHON_BIN` 或 `python3.12`。该 Python 环境必须能导入 `starlette` 与 `uvicorn`。E2E 使用随机临时数据目录并自动初始化管理员、托管 `examples/single-html/index.html` 到 `/apps/todo/`，退出时清理；默认主端口 `127.0.0.1:8899`（可用 `E2E_PORT` 覆盖），托管应用独立来源端口默认 `port + 1`（可用 `E2E_APPS_PORT` 覆盖），测试会验证主端口旧 `/apps/` 跳转与独立来源访问。若未设置 `PLAYWRIGHT_CHANNEL=chrome`，需要先运行 `pnpm exec playwright install chromium`。
 
 ## 3. 代码约定
 
@@ -99,20 +99,20 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 | 层级 | 位置 | 说明 |
 | --- | --- | --- |
-| 配置与 JSON 校验 | `tests/test_config.py`、`tests/test_jsonutil.py` | 配置严格校验（含 `[branding]` 名称/描述长度与非法值）、重复键/NaN/深度/规范序列化 |
+| 配置与 JSON 校验 | `tests/test_config.py`、`tests/test_jsonutil.py` | 配置严格校验（含 `[branding]`、`server.apps_port`/`apps_public_url`、`[ai] tls_verify`/`ca_file` 与非法值）、重复键/NaN/深度/规范序列化 |
 | 冲突矩阵 | `tests/test_conflict_matrix.py` | 协议 6.6 全表、幂等重放、校验错误、payload 限制 |
 | 同步 API | `tests/test_sync_api.py` | 鉴权、白名单、游标分页与并发写、重同步、批量、CORS、Host、静态托管、路径穿越、过期 Token 401 |
 | 管理 API | `tests/test_admin_api.py` | 未初始化拦截、登录/退避/会话/CSRF、概览、集合、记录 CRUD/409、版本/恢复、客户端 Token 创建/有效期/修改/轮换/吊销/删除、`/api/branding` 与 `/api/admin/settings` 平台标识、备份 |
-| 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、排序/筛选数据、`POST /api/admin/apps` 单页 HTML/合规 ZIP 上传（含路径穿越/符号链接/隐藏项/扩展名/大小/元数据校验与原子落盘）、`PUT /api/admin/apps/{name}` 更新应用（同样校验、原子替换、保留/覆盖元数据、失败回滚与 `.replace-*` 清理恢复）、`PUT …/metadata` 原子写入与未知字段保留、路径/符号链接边界、管理台鉴权与 CSRF |
-| AI 助手 | `tests/test_ai.py`、`tests/test_knowledge.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、平台文档检索与来源引用（BM25/CJK 分词、无迁移）、流式过程事件（NDJSON：`started`/`model_*`/`tool_*`/`done`/`error`）、工具步骤与耗时写入 `meta_json`（无迁移）、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 不校验证书、错误处理 |
-| 日志与可观测性 | `tests/test_logging.py` | 日志轮转/权限/UTC 毫秒格式、请求字段（`request_id`/`client`/`remote`/`error_code`）、5xx DomainError 与未处理异常 traceback、同步批量数据库异常、AI 摘要/工具失败/流式上游错误、维护备份失败与知识文档读取警告、损坏密码记录、敏感信息不落日志 |
+| 托管应用 | `tests/test_admin_api.py`、`tests/test_sync_api.py` | `apps/` 一层扫描、`<title>`/`<meta description>` 与 `app.json` 元数据解析/校验/回退、`metadata_error`、`apps_origin`、排序/筛选数据、`POST /api/admin/apps` 单 HTML 页面/合规 ZIP 上传（含路径穿越/符号链接/隐藏项/扩展名/大小/元数据校验与原子落盘）、`PUT /api/admin/apps/{name}` 更新应用（同样校验、原子替换、保留/覆盖元数据、失败回滚与 `.replace-*` 清理恢复）、`PUT …/metadata` 原子写入与未知字段保留、独立托管应用来源（只挂载 `/apps/*`、`/sdk/*`、`/api/v1/*`；主端口旧 `/apps/` 302 跳转；管理/AI 路由不挂载）、路径/符号链接边界、管理台鉴权与 CSRF |
+| AI 助手 | `tests/test_ai.py`、`tests/test_knowledge.py`、`frontend/admin/src/__tests__/ai.spec.ts` | 模型配置校验/脱敏、默认模型与多模型、工具调用循环与上下文历史、读取工具、平台文档检索与来源引用（BM25/CJK 分词、无迁移）、流式过程事件（NDJSON：`started`/`model_*`/`tool_*`/`done`/`error`）、工具步骤与耗时写入 `meta_json`（无迁移）、写入类待确认操作确认/取消/乐观锁冲突、各资源 CRUD（集合/记录/应用元数据/客户端/备份）、上游请求载荷与 HTTPS 证书校验配置（默认兼容关闭/严格校验/私有 CA/ca_file 缺失错误）、设置接口返回 TLS 状态、错误处理 |
+| 日志与可观测性 | `tests/test_logging.py` | 日志轮转/权限/UTC 毫秒格式、请求字段（`request_id`/`client`/`remote`/`error_code`）、5xx DomainError 与未处理异常 traceback、同步批量数据库异常（OperationalError 可重试与其他 sqlite3.Error 不可重试）、AI 摘要/工具失败/流式上游错误、维护备份失败与知识文档读取警告、损坏密码记录、敏感信息不落日志 |
 | 存储与备份 | `tests/test_storage.py` | WAL、连续 SQL 迁移（当前 schema v4：`0001`~`0004`）与 `pre-migrate` 备份、备份白名单/清理/校验/恢复 |
 | 维护任务 | `tests/test_maintenance.py` | 版本/墓碑/审计/幂等/会话清理、水位线、自动备份 |
 | 随机模型收敛 | `tests/test_model_sync.py` | 多客户端随机离线/重试/冲突序列，验证收敛、历史连续可恢复 |
 | CLI 与门禁 | `tests/test_cli.py`、`tests/test_gates.py` | init/check/backup/restore/create-token（含 `--expires-in-days`）/serve 锁定参数；AST 扫描、发布扫描、build_release + runtime_gate |
 | 管理台单元测试 | `frontend/admin/src/__tests__/*.spec.ts` | Vitest + jsdom：`apiFetch`/错误归一化/CSRF/401 处理、格式化与 JSON 工具、各资源 API 模块（含应用元数据/品牌/Token 有效期与删除）、Pinia 会话、平台标识与 UI 偏好 |
-| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、概览、托管应用菜单/搜索/概览入口、元数据编辑预填/保存持久化、创建应用上传单页 HTML、更新应用（单页 HTML / 元数据保留与覆盖）、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份创建与下载、只读设置、AI 管理/会话筛选/对话抽屉、AI 流式过程实时展示与历史回看、单 HTML 示例（首次接入、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
-| SDK | `frontend/sync-sdk/tests/` | 适配器（IndexedDB/localStorage/chromeStorage/memory）、状态工具与 SHA-256、扩展触发封装、真实后端集成（冲突/合并/幂等/离线/重同步/持久化） |
+| 管理台 E2E | `frontend/admin/e2e/admin.spec.ts` | Playwright + 真实后端：登录/会话/主题、概览、托管应用菜单/搜索/概览入口、元数据编辑预填/保存持久化、创建应用上传单 HTML 页面、更新应用（HTML / 元数据保留与覆盖）、集合与 schema、记录 CRUD、CodeMirror 编辑、409 冲突面板与 diff、版本对比与恢复、墓碑与复活、客户端 Token 创建/有效期修改/轮换/吊销/删除、备份创建与下载、只读设置、AI 管理/会话筛选/对话抽屉、AI 流式过程实时展示与历史回看、单 HTML 示例（初始化、离线队列、冲突副本、IndexedDB 持久化、错误 Token） |
+| SDK | `frontend/sync-sdk/tests/` | 适配器（IndexedDB/localStorage/chromeStorage/memory）、状态工具与 SHA-256（FIPS 180-4/NIST 固定向量与 Node crypto 对照）、扩展触发封装、真实后端集成（冲突/合并/幂等/离线/重同步/持久化） |
 
 ## 5. 新增 SQL 迁移
 
@@ -125,10 +125,10 @@ SDK 集成测试与 Playwright E2E 的 `global-setup.ts` 都会通过 `execFileS
 
 ## 6. 发布流程
 
-1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.4.0`）；更新 `CHANGELOG.md`。
+1. 更新版本号：`server/dataroost/__init__.py`、`frontend/admin/package.json`、`frontend/sync-sdk/package.json`、`pyproject.toml` 与构建 define 中的版本字符串（搜索 `0.5.0`）；更新 `CHANGELOG.md`。
 2. 运行 `./scripts/test_all.sh` 与 `./scripts/build_frontend.sh`。
-3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/` 与 `.tar.gz`（发布包内含 `DEPLOYMENT.md`、`ARCHITECTURE.md`、`DEVELOPMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 仅在推送 `v*` tag 时运行（需全部测试通过）：重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release-<tag>` artifact 上传，同时创建/更新同名 GitHub Release 并上传 `dataroost-<version>.tar.gz`。
-4. 在目标零安装 Python 3.12 环境中按 `docs/runbook.md` §3 执行验收并留存 `runtime-gate-report.txt`。
+3. 运行 `python3.12 -B tools/build_release.py`；确认输出「发布目录扫描: 通过」并生成 `dist/dataroost-<version>/`、`dataroost-<version>.tar.gz` 与 `SHA256SUMS`（发布包内含 `DEPLOYMENT.md`、`ARCHITECTURE.md`、`DEVELOPMENT.md` 与 `deploy/systemd/`；Docker 部署使用仓库根目录的 `Dockerfile` / `docker-compose.yml`）。GitHub Actions 的 `release` job 仅在推送 `v*` tag 时运行（需全部测试通过）：重新构建前端与 SDK、执行同一命令，并将整个 `dist/` 作为 `dataroost-release-<tag>` artifact 上传，同时创建/更新同名 GitHub Release 并上传 `dataroost-<version>.tar.gz` 与 `SHA256SUMS`。GitHub Actions 均固定到 commit SHA，由 Dependabot 定期更新。
+4. 在目标零安装 Python 3.12 环境（已预装 `starlette==1.10.0`、`uvicorn==0.58.0`）中按 `docs/runbook.md` §3 执行验收并留存 `runtime-gate-report.txt`。
 5. 推送 `v<version>` tag 触发 CI 构建 artifact 并发布 GitHub Release（Releases 页面可直接下载 `dataroost-<version>.tar.gz`）。
 
 ## 7. 调试技巧

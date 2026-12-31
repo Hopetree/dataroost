@@ -11,6 +11,7 @@ from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from ..domain.collections import COLLECTION_NAME_RE
+from .common import resolve_apps_origin
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 ADMIN_DIR = WEB_DIR / "admin"
@@ -143,8 +144,22 @@ def serve_sdk(request: Request) -> Response:
 
 
 def serve_apps_redirect(request: Request) -> Response:
+    """Redirect legacy same-origin ``/apps/...`` URLs to the dedicated apps origin."""
+    target_path = request.url.path
+    if "path" not in request.path_params and not target_path.endswith("/"):
+        target_path += "/"
+    target = f"{resolve_apps_origin(request)}{target_path}"
+    if request.url.query:
+        target = f"{target}?{request.url.query}"
+    return RedirectResponse(target, status_code=302)
+
+
+def serve_apps_redirect_app(request: Request) -> Response:
     name = request.path_params["name"]
-    return RedirectResponse(f"/apps/{name}/", status_code=302)
+    target = f"/apps/{name}/"
+    if request.url.query:
+        target = f"{target}?{request.url.query}"
+    return RedirectResponse(target, status_code=302)
 
 
 def serve_apps(request: Request) -> Response:
@@ -166,7 +181,14 @@ def serve_apps(request: Request) -> Response:
     return _file_response(candidate, cache_control="no-cache")
 
 
-def static_routes() -> list[Route]:
+def static_routes(surface: str = "admin") -> list[Route]:
+    if surface == "apps":
+        return [
+            Route("/sdk/{filename}", serve_sdk, methods=["GET"]),
+            Route("/apps/{name}", serve_apps_redirect_app, methods=["GET"]),
+            Route("/apps/{name}/", serve_apps, methods=["GET"]),
+            Route("/apps/{name}/{path:path}", serve_apps, methods=["GET"]),
+        ]
     return [
         Route("/", serve_root, methods=["GET"]),
         Route("/favicon.ico", serve_favicon, methods=["GET"]),
@@ -175,6 +197,6 @@ def static_routes() -> list[Route]:
         Route("/admin/{path:path}", serve_admin, methods=["GET"]),
         Route("/sdk/{filename}", serve_sdk, methods=["GET"]),
         Route("/apps/{name}", serve_apps_redirect, methods=["GET"]),
-        Route("/apps/{name}/", serve_apps, methods=["GET"]),
-        Route("/apps/{name}/{path:path}", serve_apps, methods=["GET"]),
+        Route("/apps/{name}/", serve_apps_redirect, methods=["GET"]),
+        Route("/apps/{name}/{path:path}", serve_apps_redirect, methods=["GET"]),
     ]

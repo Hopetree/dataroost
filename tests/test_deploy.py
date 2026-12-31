@@ -34,6 +34,7 @@ def test_systemd_unit_and_config_template():
     config = load_config(REPO_ROOT / "deploy" / "systemd" / "config.example.toml")
     assert config.server.host == "127.0.0.1"
     assert config.server.port == 8654
+    assert config.server.effective_apps_port == 8655
     assert config.server.allowed_hosts == ("127.0.0.1", "localhost")
     assert config.paths.data_dir == Path("/var/lib/dataroost")
     assert config.branding.name == "DataRoost"
@@ -50,6 +51,7 @@ def test_docker_templates_and_compose_defaults():
         "COPY --chown=0:0 docs /opt/dataroost/docs",
         "COPY --chown=0:0 LICENSE /opt/dataroost/LICENSE",
         "USER dataroost",
+        "EXPOSE 8654 8655",
         "HEALTHCHECK",
         "/api/v1/health",
         'ENTRYPOINT ["python3", "-B", "-m", "dataroost"]',
@@ -62,6 +64,7 @@ def test_docker_templates_and_compose_defaults():
         "dockerfile: Dockerfile",
         "PIP_INDEX_URL",
         "127.0.0.1:${DATAROOST_PORT:-8654}:8654",
+        "127.0.0.1:${DATAROOST_APPS_PORT:-8655}:8655",
         "dataroost-data:/data",
         "/config/dataroost:ro",
         "no-new-privileges:true",
@@ -76,5 +79,6 @@ def test_docker_templates_and_compose_defaults():
 
     config = load_config(REPO_ROOT / "deploy" / "docker" / "config" / "config.toml.example")
     assert config.server.host == "0.0.0.0"
+    assert config.server.effective_apps_port == 8655
     assert config.server.allowed_hosts == ("127.0.0.1", "localhost")
     assert config.paths.data_dir == Path("/data/dataroost")

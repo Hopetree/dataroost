@@ -291,6 +291,47 @@ def test_sync_batch_database_error_is_logged_with_request_context(env, monkeypat
     assert "database is locked" in str(record.exc_info[1])
 
 
+def test_sync_batch_catches_non_operational_sqlite_errors_per_item(
+    env, monkeypatch, caplog
+):
+    env.create_collection("todo.tasks", "doc")
+    _, token = env.create_client()
+    caplog.set_level(logging.INFO)
+
+    def failing_apply(*_args, **_kwargs):
+        raise sqlite3.IntegrityError("UNIQUE constraint failed")
+
+    monkeypatch.setattr(records_domain, "apply_sync_mutation", failing_apply)
+    response = env.client.post(
+        "/api/v1/batch",
+        json={
+            "mutations": [
+                mutation(
+                    "m-log-00000002",
+                    collection="todo.tasks",
+                    record_id="r-log-2",
+                    payload={"v": 1},
+                )
+            ]
+        },
+        headers=env.auth(token),
+    )
+    assert response.status_code == 200
+    result = response.json()["results"][0]
+    assert result["status"] == "error"
+    assert result["error"]["code"] == "internal_error"
+    assert result["error"]["retryable"] is False
+    assert "数据库操作失败" in result["error"]["message"]
+    record = next(
+        item
+        for item in caplog.records
+        if item.name == "dataroost.records" and "sync batch database error" in item.getMessage()
+    )
+    assert "error_type=IntegrityError" in record.getMessage()
+    assert record.exc_info is not None
+    assert "UNIQUE constraint failed" in str(record.exc_info[1])
+
+
 def test_ai_chat_logs_summary_tool_failures_and_upstream_errors_without_content(
     env, monkeypatch, caplog
 ):
@@ -316,7 +357,7 @@ def test_ai_chat_logs_summary_tool_failures_and_upstream_errors_without_content(
         {"role": "assistant", "content": "SECRET_FINAL_ANSWER"},
     ]
 
-    def fake_model(_settings, _model, _messages, _tools):
+    def fake_model(_settings, _model, _messages, _tools, config=None):
         return responses.pop(0)
 
     _patch_ai_model(monkeypatch, fake_model)

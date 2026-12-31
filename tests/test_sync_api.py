@@ -12,7 +12,7 @@ from dataroost.maintenance import cleanup_database
 def test_health_is_public_and_minimal(env):
     response = env.client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.4.0"}
+    assert response.json() == {"status": "ok", "version": "0.5.0"}
     assert response.headers["content-type"] == "application/json; charset=utf-8"
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
@@ -375,22 +375,44 @@ def test_apps_hosting_and_traversal(env):
     (demo / "app.js").write_text("console.log('hi')", encoding="utf-8")
     (apps_dir / "secret.txt").write_text("secret", encoding="utf-8")
 
-    redirect = env.client.get("/apps/demo", follow_redirects=False)
+    # Legacy main-origin URLs redirect to the dedicated apps origin.
+    legacy = env.client.get("/apps/demo", follow_redirects=False)
+    assert legacy.status_code == 302
+    assert legacy.headers["location"] == "http://127.0.0.1:8655/apps/demo/"
+    legacy_slash = env.client.get("/apps/demo/?x=1", follow_redirects=False)
+    assert legacy_slash.status_code == 302
+    assert legacy_slash.headers["location"] == "http://127.0.0.1:8655/apps/demo/?x=1"
+    # The main origin never serves hosted app files directly.
+    main_apps = env.client.get("/apps/demo/", follow_redirects=False)
+    assert main_apps.status_code == 302
+    assert main_apps.headers["location"] == "http://127.0.0.1:8655/apps/demo/"
+    assert "demo app" not in main_apps.text
+
+    redirect = env.apps_client.get("/apps/demo", follow_redirects=False)
     assert redirect.status_code == 302
     assert redirect.headers["location"] == "/apps/demo/"
 
-    index = env.client.get("/apps/demo/")
+    index = env.apps_client.get("/apps/demo/")
     assert index.status_code == 200
     assert "<h1>demo app</h1>" in index.text
     assert index.headers["cache-control"] == "no-cache"
 
-    asset = env.client.get("/apps/demo/app.js")
+    asset = env.apps_client.get("/apps/demo/app.js")
     assert asset.status_code == 200
     assert "javascript" in asset.headers["content-type"]
 
-    assert env.client.get("/apps/missing/").status_code == 404
-    assert env.client.get("/apps/BadName/").status_code == 404
-    traversal = env.client.get("/apps/demo/..%2F..%2Fsecret.txt")
+    # Apps origin exposes sync API + SDK but never admin or AI routes.
+    assert env.apps_client.get("/api/v1/health").status_code == 200
+    assert env.apps_client.get("/sdk/dataroost-sync.iife.js").status_code == 200
+    assert env.apps_client.get("/api/admin/session").status_code == 404
+    assert env.apps_client.get("/saas").status_code == 404
+    assert env.apps_client.get("/admin/").status_code == 404
+    admin_login = env.apps_client.post("/api/admin/login", json={"password": "x"})
+    assert admin_login.status_code == 404
+
+    assert env.apps_client.get("/apps/missing/").status_code == 404
+    assert env.apps_client.get("/apps/BadName/").status_code == 404
+    traversal = env.apps_client.get("/apps/demo/..%2F..%2Fsecret.txt")
     assert traversal.status_code == 404
-    traversal2 = env.client.get("/apps/demo/%2e%2e/%2e%2e/secret.txt")
+    traversal2 = env.apps_client.get("/apps/demo/%2e%2e/%2e%2e/secret.txt")
     assert traversal2.status_code == 404

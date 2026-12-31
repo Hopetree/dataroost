@@ -6,6 +6,7 @@ import re
 import sqlite3
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
@@ -49,7 +50,7 @@ def _record_payload(db_path: Path, collection: str, record_id: str) -> str | Non
 
 def test_version_and_help(capsys):
     assert main(["version"]) == 0
-    assert capsys.readouterr().out.strip() == "0.4.0"
+    assert capsys.readouterr().out.strip() == "0.5.0"
     with pytest.raises(SystemExit) as exc_info:
         main(["--version"])
     assert exc_info.value.code == 0
@@ -359,6 +360,21 @@ def test_create_token_command(tmp_path, monkeypatch, capsys):
     assert "正整数" in capsys.readouterr().err
 
 
+def _stub_apps_server(monkeypatch) -> dict[str, object]:
+    captured: dict[str, object] = {}
+
+    def fake_start(config, logger):
+        captured["apps_config"] = config
+        captured["apps_logger"] = logger
+        server = SimpleNamespace(should_exit=False)
+        thread = SimpleNamespace(join=lambda timeout=None: None)
+        captured["apps_handle"] = (server, thread)
+        return server, thread
+
+    monkeypatch.setattr("dataroost.cli._start_apps_server", fake_start)
+    return captured
+
+
 def test_serve_validates_initialization_and_locks_uvicorn(tmp_path, monkeypatch, capsys):
     data_dir = tmp_path / "data"
     assert main(["--data-dir", str(data_dir), "serve"]) == 2
@@ -368,6 +384,7 @@ def test_serve_validates_initialization_and_locks_uvicorn(tmp_path, monkeypatch,
     capsys.readouterr()
 
     captured: dict[str, object] = {}
+    stub = _stub_apps_server(monkeypatch)
 
     def fake_run(app, **kwargs):
         captured["app"] = app
@@ -377,6 +394,10 @@ def test_serve_validates_initialization_and_locks_uvicorn(tmp_path, monkeypatch,
     assert main(["--data-dir", str(data_dir), "serve", "--host", "127.0.0.1", "--port", "9001"]) == 0
     assert captured["host"] == "127.0.0.1"
     assert captured["port"] == 9001
+    apps_config = stub["apps_config"]
+    assert apps_config.server.port == 9001
+    assert apps_config.server.effective_apps_port == 9002
+    assert stub["apps_handle"][0].should_exit is True
     assert captured["loop"] == "asyncio"
     assert captured["http"] == "h11"
     assert captured["ws"] == "none"
@@ -413,6 +434,7 @@ def test_serve_unexpected_failure_is_logged(tmp_path, monkeypatch, capsys):
     def failing_run(_app, **_kwargs):
         raise RuntimeError("boom-startup")
 
+    _stub_apps_server(monkeypatch)
     monkeypatch.setattr("uvicorn.run", failing_run)
     assert main(["--data-dir", str(data_dir), "serve"]) == 1
     captured = capsys.readouterr()
@@ -435,10 +457,64 @@ def test_serve_passes_tls_files_when_present(tmp_path, monkeypatch, capsys):
         f'[server]\ntls_certfile = "{cert}"\ntls_keyfile = "{key}"\n', encoding="utf-8"
     )
     captured: dict[str, object] = {}
+    _stub_apps_server(monkeypatch)
     monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: captured.update(kwargs))
     assert main(["--config", str(config), "--data-dir", str(data_dir), "serve"]) == 0
     assert captured["ssl_certfile"] == str(cert)
     assert captured["ssl_keyfile"] == str(key)
+
+
+def test_serve_rejects_port_conflict_missing_ca_and_warns_insecure_ai_tls(
+    tmp_path, monkeypatch, capsys
+):
+    data_dir = tmp_path / "data"
+    assert _run_init(data_dir, monkeypatch) == 0
+    capsys.readouterr()
+    _stub_apps_server(monkeypatch)
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: None)
+
+    conflict = tmp_path / "conflict.toml"
+    conflict.write_text("[server]\napps_port = 9100\n", encoding="utf-8")
+    assert (
+        main(
+            [
+                "--config",
+                str(conflict),
+                "--data-dir",
+                str(data_dir),
+                "serve",
+                "--port",
+                "9100",
+            ]
+        )
+        == 1
+    )
+    assert "不能与 server.port 相同" in capsys.readouterr().err
+
+    missing_ca = tmp_path / "missing-ca.toml"
+    missing_ca.write_text('[ai]\nca_file = "/nonexistent/ca.pem"\n', encoding="utf-8")
+    assert main(["--config", str(missing_ca), "--data-dir", str(data_dir), "serve"]) == 1
+    assert "CA 证书文件不存在" in capsys.readouterr().err
+
+    # Configure an HTTPS AI endpoint while verification is disabled -> startup warning.
+    app = create_app(_config_for(data_dir), run_maintenance=False)
+    with TestClient(app, base_url=BASE_URL) as client:
+        login = client.post("/api/admin/login", json={"password": "cli-password-123"})
+        headers = {"X-CSRF-Token": login.json()["csrf_token"]}
+        saved = client.put(
+            "/api/admin/ai/settings",
+            json={
+                "base_url": "https://model.example/v1",
+                "models": ["m1"],
+                "default_model": "m1",
+            },
+            headers=headers,
+        )
+        assert saved.status_code == 200
+    assert main(["--data-dir", str(data_dir), "serve"]) == 0
+    log_text = (data_dir / "logs" / "dataroost.log").read_text(encoding="utf-8")
+    assert "AI 上游 HTTPS 证书校验未开启" in log_text
+    assert "ai_tls_verify=False" in log_text
 
 
 def test_init_database_directly_for_restore_helpers(tmp_path):

@@ -6,8 +6,10 @@
 [server]
 host = "0.0.0.0"
 port = 8654
+apps_port = 8655
+# apps_public_url = "http://192.168.1.50:8655"
 allowed_hosts = ["127.0.0.1", "localhost"]
-# 局域网访问：把 docker-compose.yml 的端口映射改为 "8654:8654"，
+# 局域网访问：把 docker-compose.yml 的端口映射改为 "8654:8654" 与 "8655:8655"，
 # 并把实际访问的 IP/域名加入 allowed_hosts；建议同时配置 TLS。
 # allowed_hosts = ["127.0.0.1", "localhost", "192.168.1.50", "dataroost.lan"]
 # cors_allowed_origins = ["http://192.168.1.20:3000"]
@@ -20,3 +22,8 @@ data_dir = "/data/dataroost"
 [branding]
 name = "DataRoost"
 description = "本地数据中枢"
+
+[ai]
+# AI 上游 HTTPS 证书校验：默认 false 兼容自签内网模型；设为 true 或配置 ca_file 启用校验。
+tls_verify = false
+# ca_file = "/config/dataroost/private-ca.pem"

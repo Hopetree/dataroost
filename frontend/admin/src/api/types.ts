@@ -134,6 +134,7 @@ export interface HostedAppInfo {
 
 export interface HostedAppListResponse {
   apps: HostedAppInfo[]
+  apps_origin: string
 }
 
 export interface HostedAppMetadata {
@@ -158,9 +159,16 @@ export interface SettingsData {
   server: {
     host: string
     port: number
+    apps_port: number
+    apps_public_url: string | null
     allowed_hosts: string[]
     cors_allowed_origins: string[]
     tls_enabled: boolean
+  }
+  ai: {
+    tls_verify: boolean
+    ca_file: string | null
+    ssl_verify_enabled: boolean
   }
   paths: {
     data_dir: string
@@ -236,6 +244,12 @@ export interface AiSettings {
   models: string[]
   default_model: string
   updated_at: string | null
+}
+
+export interface AiTlsInfo {
+  verify: boolean
+  tls_verify: boolean
+  ca_file: string | null
 }
 
 export interface AiConversation {

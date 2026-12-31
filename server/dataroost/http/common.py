@@ -18,6 +18,22 @@ CONTENT_TYPE_JSON = "application/json; charset=utf-8"
 _INT_RE = re.compile(r"^-?\d+$")
 
 
+def resolve_apps_origin(request: Request) -> str:
+    """Absolute origin that serves hosted apps for this request's host/scheme."""
+    config = request.app.state.ctx.config
+    if config.server.apps_public_url:
+        return config.server.apps_public_url.rstrip("/")
+    scheme = request.url.scheme or "http"
+    hostname = request.url.hostname or config.server.host
+    if ":" in hostname and not hostname.startswith("["):
+        hostname = f"[{hostname}]"
+    port = config.server.effective_apps_port
+    default_port = 443 if scheme == "https" else 80
+    if port == default_port:
+        return f"{scheme}://{hostname}"
+    return f"{scheme}://{hostname}:{port}"
+
+
 def json_response(
     data: Any,
     *,

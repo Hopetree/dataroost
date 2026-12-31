@@ -25,6 +25,35 @@ describe('state helpers', () => {
     expect(b64).toBe(createHash('sha256').update('abc').digest('base64url'))
   })
 
+  it('matches official FIPS 180-4 / NIST SHA-256 test vectors', () => {
+    const vectors: Array<[string, string]> = [
+      [
+        '',
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      ],
+      [
+        'abc',
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      ],
+      [
+        'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
+        '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
+      ],
+      [
+        'abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu',
+        'cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1',
+      ],
+      [
+        'a'.repeat(1_000_000),
+        'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0',
+      ],
+    ]
+    for (const [input, expected] of vectors) {
+      const actual = Buffer.from(sha256Bytes(textBytes(input))).toString('hex')
+      expect(actual, `sha256(${input.length} chars)`).toBe(expected)
+    }
+  })
+
   it('encodes KV keys transparently and stays within the 200-byte record id limit', () => {
     expect(encodeKvKey('theme')).toEqual({ id: 'theme', wrapped: false })
     expect(encodeKvKey('中文键')).toEqual({ id: '中文键', wrapped: false })

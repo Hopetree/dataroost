@@ -40,3 +40,15 @@ export function hostedAppInitial(app: Pick<HostedAppInfo, 'title' | 'name'>): st
   const source = app.title.trim() || app.name
   return source.slice(0, 1).toUpperCase()
 }
+
+export function hostedAppHref(
+  app: Pick<HostedAppInfo, 'url'>,
+  appsOrigin: string | null | undefined,
+): string {
+  const base = appsOrigin || window.location.origin
+  try {
+    return new URL(app.url, base).toString()
+  } catch {
+    return app.url
+  }
+}

@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +10,7 @@ const venvPython = join(repoRoot, '.venv', 'bin', 'python')
 const pythonBin =
   process.env.PYTHON_BIN || (existsSync(venvPython) ? venvPython : 'python3.12')
 const port = Number(process.env.E2E_PORT || 8899)
+const appsPort = Number(process.env.E2E_APPS_PORT || port + 1)
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
@@ -62,6 +63,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     join(appDir, 'app.json'),
   )
 
+  const configPath = join(root, 'config.toml')
+  writeFileSync(
+    configPath,
+    `[server]\nhost = "127.0.0.1"\nport = ${port}\napps_port = ${appsPort}\n`,
+    'utf8',
+  )
+
   let logs = ''
   const child = spawn(
     pythonBin,
@@ -69,6 +77,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       '-B',
       '-m',
       'dataroost',
+      '--config',
+      configPath,
       '--data-dir',
       dataDir,
       'serve',
@@ -87,6 +97,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   })
 
   await waitForHealth(`http://127.0.0.1:${port}`, child, () => logs)
+  await waitForHealth(`http://127.0.0.1:${appsPort}`, child, () => logs)
 
   return async () => {
     if (child.exitCode === null) {
