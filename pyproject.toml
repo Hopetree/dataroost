@@ -27,7 +27,7 @@ classifiers = [
 # exact versions and cannot install anything; see docs/architecture.md for
 # the binary gate.
 dependencies = [
-  "starlette==1.10.0",
+  "starlette==1.11.2",
   "uvicorn==0.58.0",
 ]
 
