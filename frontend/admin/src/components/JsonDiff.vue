@@ -55,6 +55,8 @@ onBeforeUnmount(destroy)
 
 <style scoped>
 .json-diff {
+  width: 100%;
+  min-width: 0;
   border: 1px solid var(--dr-code-border);
   border-radius: 10px;
   overflow: auto;

@@ -121,6 +121,9 @@ defineExpose({
 
 <style scoped>
 .json-editor {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 100%;
   border: 1px solid var(--dr-code-border);
   border-radius: 10px;
   overflow: hidden;
