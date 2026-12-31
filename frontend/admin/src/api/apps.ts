@@ -49,3 +49,20 @@ export function updateHostedApp(input: {
     },
   )
 }
+
+export function renameHostedApp(name: string, newName: string): Promise<{ app: HostedAppInfo }> {
+  return apiFetch<{ app: HostedAppInfo }>(
+    `/api/admin/apps/${encodeURIComponent(name)}/rename`,
+    {
+      method: 'POST',
+      body: { new_name: newName },
+    },
+  )
+}
+
+export function deleteHostedApp(name: string): Promise<{ ok: boolean; name: string }> {
+  return apiFetch<{ ok: boolean; name: string }>(
+    `/api/admin/apps/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+  )
+}

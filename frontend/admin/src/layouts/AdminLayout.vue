@@ -203,6 +203,7 @@ import {
   Setting,
   Sunny,
   SwitchButton,
+  Tickets,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, reactive, ref, type Component } from 'vue'
@@ -242,6 +243,13 @@ const navItems: NavItem[] = [
     icon: Collection,
     to: { name: 'collections' },
     prefix: '/collections',
+  },
+  {
+    name: 'audit',
+    label: '审计日志',
+    icon: Tickets,
+    to: { name: 'audit' },
+    prefix: '/audit',
   },
   {
     name: 'clients',
@@ -293,6 +301,7 @@ const pageTitle = computed(() => {
     'record-detail': '记录详情',
     'record-versions': '版本历史',
     clients: '客户端',
+    audit: '审计日志',
     ai: 'AI 管理',
     backups: '备份',
     settings: '设置',

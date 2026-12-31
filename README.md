@@ -10,7 +10,7 @@
 
 - **纯文本发布包**：仅使用 Python 3.12 标准库 + 目标环境预装的 `starlette==1.10.0` + `uvicorn==0.58.0`（发布包不包含依赖包，无需安装 DataRoost 自身），无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
 - **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
-- **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码（顶部管理员菜单）、概览、集合、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用创建与更新（上传单页面 HTML / 合规 ZIP，更新时可选择是否覆盖元数据）与 `app.json` 元数据在线编辑。
+- **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码（顶部管理员菜单）、概览、集合（含 JSON/NDJSON 导出与合并式导入）、记录列表/详情、CodeMirror JSON 编辑、版本历史与 diff、恢复、审计日志时间线（按集合/操作/操作者筛选），客户端 Token（有效期/轮换/吊销/删除）、备份、只读配置、可配置平台标识、托管应用创建/更新/重命名/删除（上传单页面 HTML / 合规 ZIP，更新时可选择是否覆盖元数据）与 `app.json` 元数据在线编辑。
 - **AI 助手**：管理台可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；AI 通过工具调用读取和操作集合、记录、托管应用元数据、客户端 Token、备份等平台资源，并可通过平台文档检索回答配置、机制、部署、排障、接入与安全规则等平台使用问题（带文档来源引用，不依赖外部向量库或数据库迁移）；对话过程实时展示模型分析与工具调用（成功/失败/待确认、耗时、截断参数与结果预览），完成后随消息保存可回看；写入类操作先生成待确认项，管理员确认后才执行（记录写入遵循 `base_rev` 乐观锁）；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
 
@@ -85,8 +85,8 @@
 # 可选：校验发布归档
 sha256sum -c SHA256SUMS
 
-tar -xzf dataroost-0.5.0.tar.gz
-cd dataroost-0.5.0
+tar -xzf dataroost-0.6.0.tar.gz
+cd dataroost-0.6.0
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
@@ -141,8 +141,8 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 ```bash
 sudo useradd --system --user-group --home-dir /var/lib/dataroost \
   --no-create-home --shell /usr/sbin/nologin dataroost
-sudo tar -xzf dataroost-0.5.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.5.0 /opt/dataroost
+sudo tar -xzf dataroost-0.6.0.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.6.0 /opt/dataroost
 sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
 sudo install -d -o root -g root -m 0755 /etc/dataroost
 sudo install -o root -g dataroost -m 0640 \
@@ -197,6 +197,7 @@ allowed_hosts = ["127.0.0.1", "localhost"]
 max_payload_bytes = 524288          # 单条 payload 规范化后上限（512 KiB）
 max_request_bytes = 4194304         # 单请求体上限（4 MiB）
 max_app_upload_bytes = 52428800     # 应用上传包上限（50 MiB）
+max_import_bytes = 52428800         # 集合导出文件导入上限（50 MiB）
 max_batch_items = 100
 pull_page_size = 500
 pull_page_size_max = 1000
@@ -238,11 +239,12 @@ tls_verify = false                  # 默认兼容自签内网模型；设为 tr
 
 - **登录 / 未初始化提示**：表单登录；后端返回 `not_initialized` 时提示执行 `python3.12 -B -m dataroost init`；登录页提供「忘记密码？」提示，可在服务所在机器执行 `init --reset-password` 重置。登录后可通过顶部管理员菜单「修改密码」修改管理员密码（保留当前会话、其他会话失效）。
 - **概览**：服务版本、数据库大小、集合/记录/墓碑/客户端数量、`head`、运行时长、最近备份、托管应用快捷入口。
-- **托管应用**：自动扫描数据目录 `apps/` 下包含 `index.html` 的合法应用目录；支持「创建应用」上传单页面 HTML（`.html`/`.htm`）或合规 ZIP 包，也支持在已有应用卡片点击「更新应用」重新上传新包（同样支持单 HTML/ZIP，整体替换应用目录，并通过「覆盖现有元数据」复选框决定保留或替换现有 `app.json` 元数据）（根目录/唯一顶层目录含 `index.html`，仅允许常见静态资源、无路径穿越/符号链接/加密/隐藏项，最多 1000 文件、单文件 ≤64 MiB、解压总计 ≤128 MiB，受 `limits.max_app_upload_bytes` 限制（默认 50 MiB），原子写入 `apps/<name>/` 并可包含图片、字体等静态资产；可通过目录内可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺失时回退到 HTML `<title>` / `<meta name="description">`）；支持分类与标签筛选、搜索、复制访问地址、新标签页打开，概览页展示精选/分类统计与快捷入口；每个应用卡片支持「编辑元数据」（预填当前值、实时预览、直接保存到 `apps/<name>/app.json`）；编辑弹窗内强调色使用颜色选择器（20 个预设颜色分 2 行展示、支持自定义取色与「恢复自动」）并支持颜色代码校验。
-- **集合管理**：列表（含存活记录、墓碑与数据大小，数据大小为当前数据与历史版本 JSON 字节数之和）、新建集合（名称 / 模式 / schema_version）、修改 schema_version（模式不可改）、删除集合（级联删除该集合的记录、版本历史、审计行与关联幂等结果，移除客户端白名单授权并触发旧游标客户端重同步）。
+- **托管应用**：自动扫描数据目录 `apps/` 下包含 `index.html` 的合法应用目录；支持「创建应用」上传单页面 HTML（`.html`/`.htm`）或合规 ZIP 包，也支持在已有应用卡片点击「更新应用」重新上传新包（同样支持单 HTML/ZIP，整体替换应用目录，并通过「覆盖现有元数据」复选框决定保留或替换现有 `app.json` 元数据）、「重命名」（原子修改目录名与访问地址，文件与元数据保持不变）和「删除」（确认后永久移除应用目录）（根目录/唯一顶层目录含 `index.html`，仅允许常见静态资源、无路径穿越/符号链接/加密/隐藏项，最多 1000 文件、单文件 ≤64 MiB、解压总计 ≤128 MiB，受 `limits.max_app_upload_bytes` 限制（默认 50 MiB），原子写入 `apps/<name>/` 并可包含图片、字体等静态资产；可通过目录内可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺失时回退到 HTML `<title>` / `<meta name="description">`）；支持分类与标签筛选、搜索、复制访问地址、新标签页打开，概览页展示精选/分类统计与快捷入口；每个应用卡片支持「编辑元数据」（预填当前值、实时预览、直接保存到 `apps/<name>/app.json`）；编辑弹窗内强调色使用颜色选择器（20 个预设颜色分 2 行展示、支持自定义取色与「恢复自动」）并支持颜色代码校验。
+- **集合管理**：列表（含存活记录、墓碑与数据大小，数据大小为当前数据与历史版本 JSON 字节数之和）、新建集合（名称 / 模式 / schema_version）、修改 schema_version（模式不可改）、导出集合（JSON / NDJSON，仅存活记录，按记录 ID 排序）、导入集合（选择 JSON/NDJSON 文件并合并到目标集合：按 ID 新增/更新/跳过相同载荷/复活墓碑，目标集合不存在时可按文件元数据自动创建，请求体受 `limits.max_import_bytes` 限制，默认 50 MiB）、删除集合（级联删除该集合的记录、版本历史、审计行与关联幂等结果，移除客户端白名单授权并触发旧游标客户端重同步）。
 - **记录列表**：按最近更新倒序展示，支持 ID 前缀搜索、墓碑筛选（隐藏 / 包含 / 仅看）、分页；筛选与分页同步到 URL query。
 - **记录详情**：CodeMirror 6 JSON 编辑与本地校验；稳定 `mutation_id` 防重复提交；409 时显示「已变更」并提供加载最新、并排 diff、基于最新版本重新保存；删除二次确认；墓碑可显式恢复为存活记录。
 - **版本历史与对比**：分页加载历史版本、勾选两个版本并排 diff、查看单版本 JSON、从历史版本恢复（生成新 rev，不改写历史）。
+- **审计日志**：展示 `change_log` 全局操作时间线（时间、seq、操作、集合、记录 ID、rev、操作者），支持按集合、操作（put/delete/restore）与操作者（admin/ai/import/客户端 ID）筛选和分页加载更早记录，可直接跳转到对应记录详情。
 - **客户端**：创建（一次性显示明文 Token + 复制）、按集合白名单授权、设置有效期（永不过期 / 1·7·30·90 天 / 自定义时间，可在列表中修改）、到期自动失效、轮换（旧 Token 立即失效）、吊销、删除已吊销客户端。
 - **AI 管理 / AI 助手**：左侧「AI 管理」页面用于模型配置（单渠道、多模型、默认模型、API Key 脱敏）、会话管理（标题/模型/日期范围/快捷日期/待确认过滤、分页、批量删除）与常用提示词管理（标题/内容/启用状态，启用后显示在对话页提示词区域）；任意页面可通过顶栏「AI 助手」打开右侧对话抽屉，支持安全 Markdown 渲染、一键复制、流式执行过程展示（模型分析轮次、工具调用状态/耗时/参数与结果详情，随消息保存可回看）、工具调用（含常用提示词增删改查，写入类操作待确认）、记录写入乐观锁与一次性 Token 展示；能力边界见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **备份**：列表、立即备份、下载；恢复需停服后通过 CLI 执行。
@@ -365,7 +367,7 @@ controller.start()
 python3.12 -B tools/build_release.py
 
 # 仅扫描任意目录
-python3.12 -B tools/scan_release.py --root dist/dataroost-0.5.0
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.6.0
 
 # 在目标机器上执行完整运行期门禁
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt

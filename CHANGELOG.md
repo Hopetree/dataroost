@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-31
+
+### Added
+
+- 集合级数据导出与合并导入：新增 `GET /api/admin/collections/{name}/export?format=json|ndjson`（下载包含集合元数据与存活记录的文件，按记录 ID 排序，不含墓碑）与 `POST /api/admin/collections/{name}/import?format=json|ndjson&create=true|false`（管理员会话 + CSRF，合并导入：新 ID 创建、已存在不同载荷生成新版本、相同规范化载荷跳过、墓碑复活，写入者记为 `import`，不删除导入文件中未出现的记录；写入前完整解析与校验，支持自动创建集合并校验模式一致）；新增 `limits.max_import_bytes`（默认 50 MiB，同时校验 `Content-Length` 与实际读取字节）。管理台集合管理页新增「导出 JSON / 导出 NDJSON」与「导入集合」弹窗（自动识别格式与目标集合名、选择是否自动创建集合、展示新增/更新/未变统计）。
+- 托管应用重命名与删除：新增 `POST /api/admin/apps/{name}/rename`（同目录原子重命名，保留全部文件与元数据，校验目标目录不存在与名称合法）与 `DELETE /api/admin/apps/{name}`（永久删除合法应用目录），均需管理员会话 + CSRF；管理台应用卡片新增「重命名」「删除」按钮、重命名弹窗与删除确认。
+- 审计日志时间线：新增只读接口 `GET /api/admin/audit`（支持 `limit`、`before_seq` 游标分页与 `collection`/`op`/`actor` 精确筛选，按 `seq` 倒序返回 `change_log` 记录）；管理台新增「审计日志」导航页（`/admin/audit`），展示时间、seq、操作、集合、记录 ID、rev 与操作者，支持筛选和加载更早记录，并可跳转到记录详情。
+- 只读设置页补充托管应用来源端口、AI 上游 HTTPS 校验状态与集合导入上限展示。
+
+### Changed
+
+- 更新协议、架构、运维、开发与安全文档：补充集合导出/导入格式与合并语义、托管应用删除/重命名、审计日志接口与页面、`limits.max_import_bytes` 配置及新增测试覆盖；AI 能力文档同步托管应用管理入口范围说明。
+- 集合管理表在新增「导出」操作后重新调整列宽，保持整表无横向滚动且不截断列内容。
+
 ## [0.5.0] - 2026-12-31
 
 ### Added
@@ -151,7 +165,8 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.3.1

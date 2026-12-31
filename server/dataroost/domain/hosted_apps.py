@@ -838,6 +838,59 @@ def update_hosted_app(
     return _describe_app(name, app_root_after, index_after)
 
 
+def delete_hosted_app(apps_dir: Path, name: str) -> None:
+    """Permanently delete one valid hosted app directory."""
+    resolved = _resolve_app_entry(apps_dir, name)
+    if resolved is None:
+        raise not_found("应用不存在")
+    root, app_root, _index_path = resolved
+    entry = Path(apps_dir) / name
+    if entry.is_symlink() or not entry.is_dir() or app_root != entry.resolve():
+        raise not_found("应用不存在")
+    try:
+        shutil.rmtree(app_root)
+    except OSError as exc:
+        raise DomainError("internal_error", f"无法删除应用: {exc}", status=500) from exc
+
+
+def rename_hosted_app(apps_dir: Path, name: str, new_name: Any) -> dict[str, Any]:
+    """Atomically rename a valid hosted app directory within ``apps_dir``."""
+    resolved = _resolve_app_entry(apps_dir, name)
+    if resolved is None:
+        raise not_found("应用不存在")
+    root, app_root, _index_path = resolved
+    entry = Path(apps_dir) / name
+    if entry.is_symlink() or not entry.is_dir() or app_root != entry.resolve():
+        raise not_found("应用不存在")
+    target_name = validate_app_name(new_name)
+    if target_name == name:
+        return _describe_app(name, app_root, _index_path)
+    target = root / target_name
+    if target.exists() or target.is_symlink():
+        raise DomainError(
+            "app_exists",
+            f"应用 {target_name} 已存在",
+            status=409,
+            details={"name": target_name},
+        )
+    try:
+        os.rename(app_root, target)
+    except FileExistsError as exc:
+        raise DomainError(
+            "app_exists",
+            f"应用 {target_name} 已存在",
+            status=409,
+            details={"name": target_name},
+        ) from exc
+    except OSError as exc:
+        raise DomainError("internal_error", f"无法重命名应用: {exc}", status=500) from exc
+    resolved_after = _resolve_app_entry(root, target_name)
+    if resolved_after is None:  # pragma: no cover - defensive
+        raise DomainError("internal_error", "应用重命名后无法加载", status=500)
+    _root, app_root_after, index_after = resolved_after
+    return _describe_app(target_name, app_root_after, index_after)
+
+
 def save_hosted_app_metadata(apps_dir: Path, name: str, payload: Any) -> dict[str, Any]:
     """Validate and atomically write ``apps/<name>/app.json`` for one app."""
     if not isinstance(payload, dict):

@@ -725,6 +725,115 @@ test('更新应用：重新上传包并选择是否覆盖元数据', async ({ pa
   expect(await (await request.get('/apps/e2e.update/')).text()).toContain('Overwritten Version')
 })
 
+test('集合导出与导入：JSON 文件合并导入并下载 NDJSON', async ({ page }) => {
+  const request = page.request
+  await loginViaApi(request)
+  const document = {
+    format: 'dataroost.collection.v1',
+    exported_at: '2026-12-31T00:00:00.000Z',
+    collection: { name: 'e2e.imported', mode: 'doc', schema_version: 1 },
+    record_count: 1,
+    records: [{ id: 'e2e-1', payload: { hello: 'world' } }],
+  }
+  await page.goto('/admin/collections')
+  await page.getByRole('button', { name: '导入集合' }).click()
+  const dialog = page.getByRole('dialog', { name: '导入集合' })
+  await expect(dialog).toBeVisible()
+  await dialog.locator('#collection-import-file').setInputFiles({
+    name: 'e2e-import.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(document), 'utf-8'),
+  })
+  await expect(dialog.locator('.file-picked')).toContainText('e2e-import.json')
+  const nameInput = dialog.getByPlaceholder('例如 todo.tasks 或 todo.copy')
+  await expect(nameInput).toHaveValue('e2e.imported')
+  await dialog.getByRole('button', { name: '开始导入' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(/已导入 e2e\.imported/)).toBeVisible()
+
+  const row = page.locator('.el-table__row').filter({ hasText: 'e2e.imported' })
+  await expect(row).toBeVisible()
+  const record = await request.get('/api/admin/collections/e2e.imported/records/e2e-1')
+  expect(record.ok()).toBeTruthy()
+  expect((await record.json()).record.payload).toEqual({ hello: 'world' })
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    (async () => {
+      await row.getByRole('button', { name: /导出/ }).click()
+      await page
+        .locator('.el-dropdown-menu__item')
+        .filter({ hasText: '导出 NDJSON' })
+        .filter({ visible: true })
+        .click()
+    })(),
+  ])
+  expect(download.suggestedFilename()).toMatch(/^dataroost-e2e\.imported-.*\.ndjson$/)
+})
+
+test('托管应用：重命名与删除', async ({ page }) => {
+  const request = page.request
+  const csrf = await loginViaApi(request)
+  const created = await request.post('/api/admin/apps?name=e2e.rename&filename=old.html', {
+    headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'text/html' },
+    data: Buffer.from(
+      '<!doctype html><html><head><title>Rename App</title></head>' +
+        '<body><h1>Rename OK</h1></body></html>',
+      'utf-8',
+    ),
+  })
+  expect(created.ok()).toBeTruthy()
+
+  await page.goto('/admin/apps')
+  const card = page.locator('.app-card[data-app-name="e2e.rename"]')
+  await expect(card).toBeVisible()
+  await card.getByRole('button', { name: '重命名' }).click()
+  const renameDialog = page.getByRole('dialog', { name: /重命名应用/ })
+  await expect(renameDialog).toBeVisible()
+  await renameDialog.locator('#rename-app-name').fill('e2e.renamed')
+  await renameDialog.getByRole('button', { name: '确认重命名' }).click()
+  await expect(renameDialog).toBeHidden()
+  await expect(page.getByText('应用 e2e.rename 已重命名为 e2e.renamed')).toBeVisible()
+
+  const renamedCard = page.locator('.app-card[data-app-name="e2e.renamed"]')
+  await expect(renamedCard).toBeVisible()
+  expect(await (await request.get('/apps/e2e.renamed/')).text()).toContain('Rename OK')
+  expect((await request.get('/apps/e2e.rename/')).status()).toBe(404)
+
+  await renamedCard.getByRole('button', { name: '删除' }).click()
+  const deleteDialog = page.getByRole('dialog', { name: '删除托管应用' })
+  await deleteDialog.getByRole('button', { name: '确认删除' }).click()
+  await expect(page.getByText('应用 e2e.renamed 已删除')).toBeVisible()
+  await expect(renamedCard).toHaveCount(0)
+  expect((await request.get('/apps/e2e.renamed/')).status()).toBe(404)
+})
+
+test('审计日志：时间线与筛选', async ({ page }) => {
+  const request = page.request
+  const csrf = await loginViaApi(request)
+  const collectionResponse = await request.post('/api/admin/collections', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: { name: 'e2e.audit', mode: 'doc' },
+  })
+  expect(collectionResponse.status()).toBe(201)
+  const putResponse = await request.put('/api/admin/collections/e2e.audit/records/audit-1', {
+    headers: { 'X-CSRF-Token': csrf },
+    data: { base_rev: 0, payload: { v: 1 }, mutation_id: 'e2e-audit-0001' },
+  })
+  expect(putResponse.ok()).toBeTruthy()
+
+  await page.goto('/admin/audit')
+  await expect(page.locator('.page-heading h1')).toHaveText('审计日志')
+  await page.getByPlaceholder('集合名（精确匹配）').fill('e2e.audit')
+  await page.getByRole('button', { name: '查询' }).click()
+  const row = page.locator('.el-table__row').filter({ hasText: 'audit-1' })
+  await expect(row).toBeVisible()
+  await expect(row).toContainText('写入')
+  await expect(row).toContainText('admin')
+  await row.getByRole('link', { name: 'audit-1' }).click()
+  await expect(page).toHaveURL(/\/admin\/collections\/e2e\.audit\/records\/audit-1$/)
+})
+
 test('修改管理员密码：保留当前会话并可使新密码登录', async ({ page, request }) => {
   await loginViaApi(page.request)
   await page.goto('/admin/')

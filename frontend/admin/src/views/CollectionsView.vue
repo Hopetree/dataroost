@@ -10,6 +10,10 @@
           <el-icon><Refresh /></el-icon>
           <span>刷新</span>
         </el-button>
+        <el-button @click="openImport">
+          <el-icon><Upload /></el-icon>
+          <span>导入集合</span>
+        </el-button>
         <el-button type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon>
           <span>新建集合</span>
@@ -29,7 +33,7 @@
         class="collections-table"
         style="width: 100%"
       >
-        <el-table-column label="集合名" min-width="200">
+        <el-table-column label="集合名" min-width="185">
           <template #default="{ row }">
             <router-link class="id-link" :to="{ name: 'records', params: { name: row.name } }">
               {{ row.name }}
@@ -43,7 +47,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="schema 版本" min-width="96">
+        <el-table-column label="schema 版本" min-width="84">
           <template #default="{ row }">
             <span class="mono cell-nowrap">v{{ row.schema_version }}</span>
           </template>
@@ -56,7 +60,7 @@
             <span :class="{ muted: row.tombstone_count === 0 }">{{ formatNumber(row.tombstone_count) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="数据大小" min-width="90">
+        <el-table-column label="数据大小" min-width="86">
           <template #default="{ row }">
             <span
               class="cell-nowrap"
@@ -67,12 +71,12 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="最近变更" min-width="164">
+        <el-table-column label="最近变更" min-width="158">
           <template #default="{ row }">
             <span class="cell-nowrap">{{ formatDateTime(row.last_change_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="244">
+        <el-table-column label="操作" width="280">
           <template #default="{ row }">
             <div class="table-actions">
               <el-button
@@ -83,6 +87,18 @@
               >
                 查看记录
               </el-button>
+              <el-dropdown trigger="click" @command="handleExport(row, $event)">
+                <el-button size="small" text>
+                  导出
+                  <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="json">导出 JSON</el-dropdown-item>
+                    <el-dropdown-item command="ndjson">导出 NDJSON</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
               <el-button size="small" text @click="openEdit(row)">修改 schema 版本</el-button>
               <el-button
                 size="small"
@@ -163,22 +179,93 @@
         <el-button type="primary" :loading="editing" @click="submitEdit">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="importVisible"
+      title="导入集合"
+      width="560px"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <p class="muted dialog-text">
+        导入会按记录 ID 合并到目标集合：相同载荷跳过，不同载荷生成新版本，目标集合中不在导入文件内的记录保持不变。
+        导出/导入只包含存活记录，不包含墓碑。
+      </p>
+      <el-form label-position="top" @submit.prevent="submitImport">
+        <el-form-item label="导入文件" required>
+          <input
+            id="collection-import-file"
+            ref="importFileInput"
+            class="import-file-input"
+            type="file"
+            accept=".json,.ndjson,application/json,application/x-ndjson"
+            @change="onImportFileChange"
+          />
+          <div v-if="importForm.file" class="file-picked">
+            已选择：<span class="mono">{{ importForm.file.name }}</span>
+            （{{ formatBytes(importForm.file.size) }}）
+          </div>
+          <div class="form-hint muted">
+            支持本管理台导出的 JSON 或 NDJSON 文件；请求体上限由
+            <code>limits.max_import_bytes</code> 控制（默认 50 MiB）。
+          </div>
+        </el-form-item>
+        <el-form-item label="目标集合名" required>
+          <el-input
+            v-model="importForm.name"
+            placeholder="例如 todo.tasks 或 todo.copy"
+            maxlength="64"
+            show-word-limit
+          />
+          <div class="form-hint muted">
+            仅小写字母、数字、点、下划线和连字符，以字母或数字开头，1-64 个字符。
+          </div>
+        </el-form-item>
+        <el-form-item label="文件格式">
+          <el-radio-group v-model="importForm.format">
+            <el-radio-button value="json">JSON</el-radio-button>
+            <el-radio-button value="ndjson">NDJSON</el-radio-button>
+          </el-radio-group>
+          <div class="form-hint muted">
+            支持按扩展名自动识别；如文件无扩展名或内容格式不同，请手动切换。
+          </div>
+        </el-form-item>
+        <el-form-item>
+          <el-checkbox v-model="importForm.create">
+            目标集合不存在时自动创建（使用导入文件中的 mode 与 schema_version）
+          </el-checkbox>
+          <div class="form-hint muted">
+            目标集合已存在时校验模式一致，不会修改现有 schema_version。
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="importVisible = false">取消</el-button>
+        <el-button type="primary" :loading="importing" @click="submitImport">开始导入</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Plus, Refresh } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
 import {
+  collectionExportUrl,
   createCollection,
   deleteCollection,
+  importCollection,
   listCollections,
   updateSchemaVersion,
 } from '@/api/collections'
 import { errorMessage } from '@/api/http'
-import type { CollectionStats, CollectionMode } from '@/api/types'
+import type {
+  CollectionExportFormat,
+  CollectionMode,
+  CollectionStats,
+} from '@/api/types'
 import { formatBytes, formatDateTime, formatNumber } from '@/utils/format'
 
 const queryClient = useQueryClient()
@@ -288,6 +375,112 @@ async function handleDelete(row: CollectionStats): Promise<void> {
     deletingName.value = null
   }
 }
+
+function handleExport(row: CollectionStats, command: string | number | object): void {
+  if (command !== 'json' && command !== 'ndjson') return
+  const format: CollectionExportFormat = command
+  const link = document.createElement('a')
+  link.href = collectionExportUrl(row.name, format)
+  link.download = ''
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  ElMessage.success(`已开始导出 ${row.name}（${format.toUpperCase()}）`)
+}
+
+const COLLECTION_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/
+const importVisible = ref(false)
+const importing = ref(false)
+const importFileInput = ref<HTMLInputElement | null>(null)
+const importForm = reactive<{
+  name: string
+  file: File | null
+  format: CollectionExportFormat
+  create: boolean
+}>({
+  name: '',
+  file: null,
+  format: 'json',
+  create: true,
+})
+
+function openImport(): void {
+  importForm.name = ''
+  importForm.file = null
+  importForm.format = 'json'
+  importForm.create = true
+  if (importFileInput.value) importFileInput.value.value = ''
+  importVisible.value = true
+}
+
+async function onImportFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  importForm.file = file
+  if (!file) return
+  const lower = file.name.toLowerCase()
+  if (lower.endsWith('.ndjson')) {
+    importForm.format = 'ndjson'
+  } else if (lower.endsWith('.json')) {
+    importForm.format = 'json'
+  }
+  try {
+    const preview = await file.slice(0, 65536).text()
+    let candidate: unknown
+    if (importForm.format === 'json') {
+      const parsed = JSON.parse(preview) as { collection?: { name?: unknown } }
+      candidate = parsed?.collection?.name
+    } else {
+      const firstLine = preview.split(/\r?\n/).find((line) => line.trim())
+      if (firstLine) {
+        const parsed = JSON.parse(firstLine) as { name?: unknown }
+        candidate = parsed?.name
+      }
+    }
+    if (typeof candidate === 'string' && COLLECTION_NAME_RE.test(candidate)) {
+      importForm.name = candidate
+    }
+  } catch {
+    // Preview is best-effort only; the backend performs full validation.
+  }
+}
+
+async function submitImport(): Promise<void> {
+  if (importing.value) return
+  const name = importForm.name.trim()
+  if (!COLLECTION_NAME_RE.test(name)) {
+    ElMessage.warning('目标集合名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$')
+    return
+  }
+  const file = importForm.file
+  if (!file) {
+    ElMessage.warning('请选择要导入的 JSON 或 NDJSON 文件')
+    return
+  }
+  importing.value = true
+  try {
+    const result = await importCollection({
+      name,
+      file,
+      format: importForm.format,
+      create: importForm.create,
+    })
+    ElMessage.success(
+      `已导入 ${name}：共 ${result.total} 条（新增 ${result.created} · 更新 ${result.updated} · 未变 ${result.unchanged}）`,
+    )
+    importVisible.value = false
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['collections'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+      queryClient.invalidateQueries({ queryKey: ['records'] }),
+      queryClient.invalidateQueries({ queryKey: ['audit'] }),
+    ])
+  } catch (err) {
+    ElMessage.error(errorMessage(err))
+  } finally {
+    importing.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -354,5 +547,16 @@ async function handleDelete(row: CollectionStats): Promise<void> {
   border-radius: 5px;
   background: var(--dr-surface-3);
   font-size: 12.5px;
+}
+
+.import-file-input {
+  width: 100%;
+  font-size: 13px;
+}
+
+.file-picked {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--dr-text-secondary);
 }
 </style>

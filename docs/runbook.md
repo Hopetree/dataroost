@@ -14,7 +14,7 @@
 发布包命名 `dataroost-<version>.tar.gz`，只包含白名单文本文件，**不包含** `starlette`/`uvicorn` 依赖包；目标 Python 3.12 环境必须已预装 `starlette==1.10.0` 与 `uvicorn==0.58.0`（及其纯 Python 依赖）。发布归档旁提供 `SHA256SUMS` 校验文件。解压后的目录结构：
 
 ```text
-dataroost-0.5.0/
+dataroost-0.6.0/
 ├── dataroost/            # Python 包（含 web/admin 与 web/sdk 静态文本产物）
 ├── tools/
 │   ├── runtime_gate.py
@@ -39,8 +39,8 @@ sha256sum -c SHA256SUMS
 # 前提检查：目标环境已预装固定版本依赖
 python3.12 -c "import starlette, uvicorn; print(starlette.__version__, uvicorn.__version__)"
 
-tar -xzf dataroost-0.5.0.tar.gz
-cd dataroost-0.5.0
+tar -xzf dataroost-0.6.0.tar.gz
+cd dataroost-0.6.0
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report-$(date +%Y%m%d).txt
@@ -254,6 +254,15 @@ python3.12 -B -m dataroost serve
 - Docker Compose 部署：先 `docker compose stop dataroost`，执行 `docker compose run --rm dataroost vacuum`，再 `docker compose start dataroost`。
 - 不建议在维护任务中无条件自动执行 `VACUUM`（整库重建、锁库与 I/O 成本较高）；在删除大集合或大量对话、或确认空闲页占比很高后手动执行即可。
 
+### 6.4 集合级导出与导入（数据迁移/合并）
+
+管理台「集合管理」页每行提供「导出 JSON / 导出 NDJSON」，页面右上角提供「导入集合」；也可直接使用管理 API（详见 `PROTOCOL.md` §7）：
+
+- **导出**：`GET /api/admin/collections/{name}/export?format=json|ndjson`，只包含该集合的**存活记录**（不含墓碑，按记录 ID 排序）；JSON 为带 `format: "dataroost.collection.v1"`、`exported_at`、集合元数据与 `records` 的文档，NDJSON 第一行为集合元数据、之后每行一条记录。响应用 `Content-Disposition: attachment` 下载。
+- **导入**：`POST /api/admin/collections/{name}/import?format=json|ndjson&create=true|false`（需管理员会话 + CSRF，请求体为文件原始字节）。目标集合已存在时校验模式一致；`create=true` 且目标不存在时按文件元数据中的 `mode`/`schema_version` 自动创建（`create=false` 时目标不存在返回 404）。
+- **合并语义**：按记录 ID 合并——新 ID 创建、已存在不同载荷生成新版本、相同规范化载荷跳过、墓碑通过导入载荷复活；不会删除目标集合中未出现在导入文件里的记录；导入写入者记为 `import`。写入前会完整解析并校验全部记录（拒绝重复 ID、非法载荷与墓碑记录），避免部分校验失败后残留半批数据。
+- **限制**：请求体受 `limits.max_import_bytes`（默认 50 MiB）限制（同时受 `Content-Length` 与实际读取字节校验）；导出的墓碑不会进入导入文件，恢复删除请使用版本历史或重新导入存活记录。导出/导入不会自动创建备份，操作前可按需先手动执行 `backup`。
+
 ## 7. 维护任务与日志
 
 - 维护任务在服务进程内执行：启动时一次，之后每 `retention.maintenance_interval_hours`（默认 24h）一次：
@@ -269,7 +278,8 @@ python3.12 -B -m dataroost serve
 - **AI 日志**：`dataroost.ai` 记录对话完成摘要（`conversation_id`、模型、轮次、工具数、工具失败数、待确认数、耗时）、工具调用失败（工具名/错误码/消息）与达到最大工具轮次；流式接口的后台失败记录 `AI chat stream failed`（含 `request_id`、`conversation_id`、模型、错误码与详情）；不记录用户对话内容、工具参数或结果原文。
 - **同步与后台日志**：同步批量写入中单条 mutation 遇到任意 `sqlite3.Error` 时，HTTP 仍返回 200 与逐条 `internal_error`，但会记录 `sync batch database error`（含 `request_id`、`client_id`、`mutation_id`、集合/记录 ID、`error_type` 与 traceback）；其中 `OperationalError` 标记 `retryable=true`（数据库暂时不可用/锁冲突），其他数据库错误标记 `retryable=false`（数据库操作失败）。维护清理/自动备份、托管应用扫描与临时目录清理、知识文档读取失败、启动迁移与关闭也会记录摘要或警告（自动备份失败带 traceback）。
 - **脱敏约定**：**不记录** Token 明文、密码、Cookie、API Key、请求体/上传内容、对话消息以及工具参数/结果原文；只记录必要的元数据、错误码与截断后的错误详情。
-- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.5.0"}`。
+- **审计日志**：管理台「审计日志」页（`/admin/audit`）读取 `change_log` 展示全局操作时间线（时间、seq、操作、集合、记录 ID、rev、操作者），支持按集合、操作与操作者精确筛选与游标加载更早记录；审计行按 `retention.change_log_retention_days`（默认 30 天）清理，清理不影响 `seq` 递增与客户端增量拉取。
+- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.6.0"}`。
 - `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载（含监听端口 `port` / `apps_port` 与 AI 上游 TLS 校验状态/CA 文件）、数据/备份/应用目录存在与可写、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
 
 ## 8. 升级
@@ -290,7 +300,7 @@ python3.12 -B -m dataroost serve
 - **对接文档**：浏览器扩展见 `INTEGRATION_EXTENSION.md`（仓库内 `docs/integration-extension.md`），单 HTML 应用见 `INTEGRATION_HTML.md`（仓库内 `docs/integration-html.md`）。
 - **单 HTML 应用**：
   - 推荐放入 `数据目录/apps/<name>/index.html`，通过 `http://127.0.0.1:8655/apps/<name>/` 访问（旧主端口 `http://127.0.0.1:8654/apps/<name>/` 会自动 302 跳转）；
-  - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中；也可在管理台「托管应用」页点击「创建应用」上传单页面 `.html`/`.htm` 或合规 `.zip` 包，或在已有应用卡片点击「更新应用」重新上传新包（同样支持单 HTML/ZIP，可选择是否覆盖现有元数据）（ZIP 需根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许常见静态资源扩展名，禁止路径穿越、隐藏项、符号链接、加密与可执行脚本，最多 1000 文件 / 单文件 64 MiB / 解压总计 128 MiB，受 `limits.max_app_upload_bytes` 限制，默认 50 MiB）；可在应用目录放置可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺省回退 `<title>` / `<meta name="description">`）；
+  - 合法且包含 `index.html` 的应用会自动出现在管理台「托管应用」菜单与概览快捷入口中；也可在管理台「托管应用」页点击「创建应用」上传单页面 `.html`/`.htm` 或合规 `.zip` 包，或在已有应用卡片点击「更新应用」重新上传新包（同样支持单 HTML/ZIP，可选择是否覆盖现有元数据），也可在卡片上「重命名」（原子修改目录名与访问地址）或「删除」（确认后永久移除应用目录）（ZIP 需根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许常见静态资源扩展名，禁止路径穿越、隐藏项、符号链接、加密与可执行脚本，最多 1000 文件 / 单文件 64 MiB / 解压总计 128 MiB，受 `limits.max_app_upload_bytes` 限制，默认 50 MiB）；可在应用目录放置可选 `app.json` 定义标题、描述、分类、标签、图标、强调色、徽标、精选与排序（缺省回退 `<title>` / `<meta name="description">`）；
   - 使用 `<script src="/sdk/dataroost-sync.iife.js"></script>` 或 `import { createClient, adapters } from '/sdk/dataroost-sync.esm.js'`；
   - 示例：`examples/single-html/index.html` 与 `app.json`（Roost Todo）复制为 `apps/todo/index.html` 与 `apps/todo/app.json`。
   - 自有来源部署（非 `/apps/`）需在 `server.cors_allowed_origins` 配置确切来源，且不要用 `file://` 直接调用同步 API。
@@ -312,6 +322,9 @@ python3.12 -B -m dataroost serve
 | 启动报端口占用 / 数据库不可写 | 换端口（配置 `server.port` / `--port`；`server.apps_port` 默认跟随 `port + 1`）；检查数据目录属主与 `0700`/`0600` 权限；确认没有另一个 `serve` 在运行；托管应用端口被占用时启动会失败并提示 `托管应用端口 ... 启动失败` |
 | 旧 `/apps/...` 地址跳转失败或托管应用打不开 | 确认已开放 `server.apps_port`（默认 8655）；反向代理/端口映射与外部地址不一致时配置 `server.apps_public_url`；确认浏览器访问的 Host 在 `allowed_hosts` 中；管理台「托管应用」页生成的链接应指向托管应用来源 |
 | `check` 报 `apps_port` 与 `port` 相同或越界 | 修改配置使 `server.apps_port` 为 1-65535 且不等于 `server.port`（显式写 8655 或删除该项使用默认 `port + 1`）；`port=65535` 时无法自动推导，必须显式配置 `apps_port` |
+| 集合导入返回 404 / 409 / 413 / 400 | 404：目标集合不存在且未勾选自动创建（`create=true`）；409 `collection_mode_mismatch`：导入文件模式与目标集合模式不一致；413：超过 `limits.max_import_bytes`（默认 50 MiB）或单条 payload 超过 `limits.max_payload_bytes`；400：文件格式非法、重复记录 ID、包含墓碑记录或载荷校验失败 |
+| 托管应用重命名返回 409 `app_exists` / 删除返回 404 | 目标目录名已被占用（重新选择目标名称）；应用不存在或目录非法（含符号链接/缺少 `index.html`），检查 `apps/` 目录内容 |
+| 审计日志看不到旧操作 | 审计行按 `retention.change_log_retention_days`（默认 30 天）由维护任务清理；另外删除集合会同步删除该集合的审计行，可用集合/操作/操作者筛选确认 |
 | 管理台提示「无法连接本地服务」 | 确认 `serve` 在运行、访问的是正确地址与端口、浏览器未阻止本地请求；查看 `logs/dataroost.log` |
 | 浏览器 400 `Invalid host header` | 访问使用的 Host 不在 `server.allowed_hosts`；把实际 IP/主机名加入配置并重启 |
 | 登录 429 | 连续失败 5 次被锁定 30 秒；等待后重试；成功登录会清零计数 |

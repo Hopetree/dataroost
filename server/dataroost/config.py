@@ -102,6 +102,7 @@ class LimitsConfig:
     max_payload_bytes: int = 524288
     max_request_bytes: int = 4194304
     max_app_upload_bytes: int = 52428800
+    max_import_bytes: int = 52428800
     max_batch_items: int = 100
     pull_page_size: int = 500
     pull_page_size_max: int = 1000
@@ -508,6 +509,7 @@ def public_config(config: AppConfig) -> dict[str, Any]:
             "max_payload_bytes": config.limits.max_payload_bytes,
             "max_request_bytes": config.limits.max_request_bytes,
             "max_app_upload_bytes": config.limits.max_app_upload_bytes,
+            "max_import_bytes": config.limits.max_import_bytes,
             "max_batch_items": config.limits.max_batch_items,
             "pull_page_size": config.limits.pull_page_size,
             "pull_page_size_max": config.limits.pull_page_size_max,

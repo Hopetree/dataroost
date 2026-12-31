@@ -57,6 +57,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '版本历史' },
       },
       {
+        path: 'audit',
+        name: 'audit',
+        component: () => import('@/views/AuditView.vue'),
+        meta: { title: '审计日志' },
+      },
+      {
         path: 'ai',
         name: 'ai',
         component: () => import('@/views/AiManageView.vue'),

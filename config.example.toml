@@ -19,6 +19,7 @@ allowed_hosts = ["127.0.0.1", "localhost"]
 max_payload_bytes = 524288        # 512 KiB (canonical UTF-8 JSON)
 max_request_bytes = 4194304       # 4 MiB
 max_app_upload_bytes = 52428800   # 50 MiB (hosted app HTML/ZIP upload)
+max_import_bytes = 52428800       # 50 MiB (collection JSON/NDJSON import)
 max_batch_items = 100
 pull_page_size = 500
 pull_page_size_max = 1000

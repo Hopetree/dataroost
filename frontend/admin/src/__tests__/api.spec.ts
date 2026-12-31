@@ -2,10 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changePassword, getBranding } from '@/api/admin'
 import {
   createHostedApp,
+  deleteHostedApp,
   listHostedApps,
+  renameHostedApp,
   saveHostedAppMetadata,
   updateHostedApp,
 } from '@/api/apps'
+import { listAuditEntries } from '@/api/audit'
 import { backupDownloadUrl, createBackup, listBackups } from '@/api/backups'
 import {
   createClient,
@@ -16,8 +19,10 @@ import {
   updateClientExpiry,
 } from '@/api/clients'
 import {
+  collectionExportUrl,
   createCollection,
   deleteCollection,
+  importCollection,
   listCollections,
   updateSchemaVersion,
 } from '@/api/collections'
@@ -224,5 +229,48 @@ describe('resource API modules', () => {
     expect(updateCall?.[1].body).toBe(updateFile)
     expect(updateCall?.[1].headers['Content-Type']).toBe('text/html')
     expect(updateCall?.[1].headers['X-CSRF-Token']).toBe('csrf-upload')
+  })
+
+  it('supports collection export/import, app rename/delete and audit queries', async () => {
+    setCsrfProvider(() => 'csrf-features')
+    const fetchMock = vi.fn().mockImplementation(async () => ok({}))
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(collectionExportUrl('todo.tasks', 'ndjson')).toBe(
+      '/api/admin/collections/todo.tasks/export?format=ndjson',
+    )
+
+    const importFile = new File(['{"format":"dataroost.collection.v1"}'], 'todo.json', {
+      type: 'application/json',
+    })
+    await importCollection({ name: 'todo.copy', file: importFile, format: 'json', create: true })
+    const importCall = fetchMock.mock.calls[0]
+    expect(importCall?.[0]).toBe(
+      '/api/admin/collections/todo.copy/import?format=json&create=true',
+    )
+    expect(importCall?.[1].method).toBe('POST')
+    expect(importCall?.[1].body).toBe(importFile)
+    expect(importCall?.[1].headers['Content-Type']).toBe('application/json')
+    expect(importCall?.[1].headers['X-CSRF-Token']).toBe('csrf-features')
+
+    await renameHostedApp('old.app', 'new.app')
+    const renameCall = fetchMock.mock.calls[1]
+    expect(renameCall?.[0]).toBe('/api/admin/apps/old.app/rename')
+    expect(renameCall?.[1].method).toBe('POST')
+    expect(JSON.parse(renameCall?.[1].body)).toEqual({ new_name: 'new.app' })
+    expect(renameCall?.[1].headers['X-CSRF-Token']).toBe('csrf-features')
+
+    await deleteHostedApp('new.app')
+    const deleteCall = fetchMock.mock.calls[2]
+    expect(deleteCall?.[0]).toBe('/api/admin/apps/new.app')
+    expect(deleteCall?.[1].method).toBe('DELETE')
+    expect(deleteCall?.[1].headers['X-CSRF-Token']).toBe('csrf-features')
+
+    await listAuditEntries({ limit: 20, before_seq: 10, collection: 'todo.tasks', op: 'put', actor: 'admin' })
+    const auditCall = fetchMock.mock.calls[3]
+    expect(auditCall?.[0]).toBe(
+      '/api/admin/audit?limit=20&before_seq=10&collection=todo.tasks&op=put&actor=admin',
+    )
+    expect(auditCall?.[1].method).toBe('GET')
   })
 })

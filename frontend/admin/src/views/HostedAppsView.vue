@@ -199,6 +199,20 @@
                 <el-icon><CopyDocument /></el-icon>
                 <span>复制链接</span>
               </el-button>
+              <el-button size="small" @click="openRenameApp(app)">
+                <el-icon><Edit /></el-icon>
+                <span>重命名</span>
+              </el-button>
+              <el-button
+                size="small"
+                type="danger"
+                plain
+                :loading="deletingName === app.name"
+                @click="handleDeleteApp(app)"
+              >
+                <el-icon><Delete /></el-icon>
+                <span>删除</span>
+              </el-button>
             </div>
           </div>
         </article>
@@ -500,6 +514,38 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="renameVisible"
+      :title="renameTarget ? `重命名应用 · ${renameTarget.name}` : '重命名应用'"
+      width="480px"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <p class="upload-intro muted">
+        重命名会修改应用目录名与访问地址，应用文件与 <code>app.json</code> 元数据保持不变。
+      </p>
+      <el-form label-position="top" @submit.prevent="submitRenameApp">
+        <el-form-item label="新应用目录名" required>
+          <el-input
+            id="rename-app-name"
+            v-model="renameForm.newName"
+            maxlength="64"
+            show-word-limit
+            placeholder="例如 my.app"
+          />
+          <div class="field-hint muted">
+            仅小写字母、数字、点、下划线和连字符，以字母或数字开头，1-64 个字符；目标目录不能已存在。
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="renameVisible = false">取消</el-button>
+        <el-button type="primary" :loading="renaming" @click="submitRenameApp">
+          确认重命名
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -507,6 +553,8 @@
 import {
   Check,
   CopyDocument,
+  Delete,
+  Edit,
   EditPen,
   Plus,
   Refresh,
@@ -516,11 +564,13 @@ import {
   WarningFilled,
 } from '@element-plus/icons-vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
 import {
   createHostedApp,
+  deleteHostedApp,
   listHostedApps,
+  renameHostedApp,
   saveHostedAppMetadata,
   updateHostedApp,
 } from '@/api/apps'
@@ -939,6 +989,73 @@ async function saveMetadata(): Promise<void> {
     saving.value = false
   }
 }
+
+const renameVisible = ref(false)
+const renaming = ref(false)
+const renameTarget = ref<HostedAppInfo | null>(null)
+const renameForm = reactive({ newName: '' })
+
+function openRenameApp(app: HostedAppInfo): void {
+  renameTarget.value = app
+  renameForm.newName = app.name
+  renameVisible.value = true
+}
+
+async function submitRenameApp(): Promise<void> {
+  if (renaming.value) return
+  const app = renameTarget.value
+  if (!app) return
+  const newName = renameForm.newName.trim()
+  if (!APP_NAME_RE.test(newName)) {
+    ElMessage.warning('应用目录名必须匹配 ^[a-z0-9][a-z0-9._-]{0,63}$')
+    return
+  }
+  if (newName === app.name) {
+    renameVisible.value = false
+    return
+  }
+  renaming.value = true
+  try {
+    await renameHostedApp(app.name, newName)
+    ElMessage.success(`应用 ${app.name} 已重命名为 ${newName}`)
+    renameVisible.value = false
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['hostedApps'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+    ])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    renaming.value = false
+  }
+}
+
+const deletingName = ref<string | null>(null)
+
+async function handleDeleteApp(app: HostedAppInfo): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `删除应用“${app.title}”（${app.name}）会永久移除 apps/${app.name}/ 目录中的全部文件与元数据，无法恢复；对应的访问地址也会失效。`,
+      '删除托管应用',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  deletingName.value = app.name
+  try {
+    await deleteHostedApp(app.name)
+    ElMessage.success(`应用 ${app.name} 已删除`)
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['hostedApps'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+    ])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    deletingName.value = null
+  }
+}
 </script>
 
 <style scoped>
@@ -1299,7 +1416,7 @@ async function saveMetadata(): Promise<void> {
 
 .app-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 

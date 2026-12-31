@@ -34,6 +34,17 @@
             <dl class="kv-list">
               <dt>监听地址</dt>
               <dd class="mono">{{ settings.server.host }}:{{ settings.server.port }}</dd>
+              <dt>托管应用来源</dt>
+              <dd class="mono">
+                :{{ settings.server.apps_port }}
+                <span v-if="settings.server.apps_public_url" class="muted">
+                  （公开地址 {{ settings.server.apps_public_url }}）
+                </span>
+              </dd>
+              <dt>AI 上游 HTTPS 校验</dt>
+              <dd>
+                {{ settings.ai.ssl_verify_enabled ? (settings.ai.ca_file ? '已开启（私有 CA）' : '已开启（系统 CA）') : '未开启（默认兼容自签模型）' }}
+              </dd>
               <dt>允许的 Host</dt>
               <dd class="tag-row">
                 <el-tag v-for="host in settings.server.allowed_hosts" :key="host" size="small" effect="plain">
@@ -207,6 +218,12 @@ const limitRows = computed<SettingRow[]>(() => {
       key: 'limits.max_app_upload_bytes',
       value: `${formatNumber(limits.max_app_upload_bytes)} B`,
       hint: `托管应用 HTML/ZIP 上传请求体上限（约 ${formatBytes(limits.max_app_upload_bytes)}）`,
+    },
+    {
+      label: '集合导入文件上限',
+      key: 'limits.max_import_bytes',
+      value: `${formatNumber(limits.max_import_bytes)} B`,
+      hint: `集合 JSON/NDJSON 导入请求体上限（约 ${formatBytes(limits.max_import_bytes)}）`,
     },
     {
       label: '单批 mutation 上限',

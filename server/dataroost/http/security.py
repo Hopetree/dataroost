@@ -184,12 +184,21 @@ class BodyLimitMiddleware:
                     and path != "/api/admin/apps/"
                     and "/" not in path[len("/api/admin/apps/"):]
                 )
-                limit_name = "max_app_upload_bytes" if is_app_upload else "max_request_bytes"
-                limit = (
-                    ctx.config.limits.max_app_upload_bytes
-                    if is_app_upload
-                    else ctx.config.limits.max_request_bytes
+                is_collection_import = (
+                    method == "POST"
+                    and path.startswith("/api/admin/collections/")
+                    and path.endswith("/import")
+                    and path.count("/") == 5
                 )
+                if is_app_upload:
+                    limit_name = "max_app_upload_bytes"
+                    limit = ctx.config.limits.max_app_upload_bytes
+                elif is_collection_import:
+                    limit_name = "max_import_bytes"
+                    limit = ctx.config.limits.max_import_bytes
+                else:
+                    limit_name = "max_request_bytes"
+                    limit = ctx.config.limits.max_request_bytes
                 length = int(raw.strip())
                 if length > limit:
                     state = scope.setdefault("state", {})

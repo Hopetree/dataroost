@@ -9,7 +9,7 @@ from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from .. import PROTOCOL_VERSION, SERVER_VERSION, __version__
@@ -22,6 +22,7 @@ from ..domain.admin import (
     delete_session,
     verify_admin_password,
 )
+from ..domain.audit import list_audit_entries
 from ..domain.collections import (
     create_collection,
     delete_collection,
@@ -31,10 +32,13 @@ from ..domain.collections import (
 from ..domain.errors import DomainError, bad_request, not_found
 from ..domain.hosted_apps import (
     create_hosted_app,
+    delete_hosted_app,
     list_hosted_apps,
+    rename_hosted_app,
     save_hosted_app_metadata,
     update_hosted_app,
 )
+from ..domain.portability import export_collection, import_collection
 from ..domain.records import (
     ADMIN_ACTOR,
     admin_delete_record,
@@ -364,6 +368,38 @@ async def admin_save_app_metadata(request: Request) -> JSONResponse:
     return json_response({"app": app})
 
 
+async def admin_delete_hosted_app(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    name = request.path_params["name"]
+    await run_in_threadpool(delete_hosted_app, ctx.config.paths.apps_dir, name)
+    return json_response({"ok": True, "name": name})
+
+
+async def admin_rename_hosted_app(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    body = await read_json_body(
+        request,
+        max_bytes=ctx.config.limits.max_request_bytes,
+        max_depth=ctx.config.limits.json_max_depth + 16,
+    )
+    if not isinstance(body, dict):
+        raise bad_request("请求体必须是 JSON 对象")
+    unknown = set(body) - {"new_name"}
+    if unknown:
+        raise bad_request(f"未知字段: {', '.join(sorted(unknown))}")
+    if "new_name" not in body:
+        raise bad_request("缺少 new_name 字段", field="new_name")
+    app = await run_in_threadpool(
+        rename_hosted_app,
+        ctx.config.paths.apps_dir,
+        request.path_params["name"],
+        body["new_name"],
+    )
+    return json_response({"app": app})
+
+
 # ---------------------------------------------------------------------------
 # collections
 # ---------------------------------------------------------------------------
@@ -433,6 +469,93 @@ async def admin_delete_collection(request: Request) -> JSONResponse:
     name = request.path_params["name"]
     deleted = await run_in_threadpool(delete_collection, ctx.db, name)
     return json_response({"ok": True, "collection": name, "deleted": deleted})
+
+
+async def admin_export_collection(request: Request) -> Response:
+    ctx = _ctx(request)
+    await require_admin(request)
+    name = request.path_params["name"]
+    export_format = (request.query_params.get("format") or "json").strip().lower()
+    data = await run_in_threadpool(
+        export_collection, ctx.db, name, format=export_format
+    )
+    compact = "".join(ch for ch in data["exported_at"] if ch.isalnum())
+    filename = f"dataroost-{name}-{compact}.{data['format']}"
+    media_type = (
+        "application/json; charset=utf-8"
+        if data["format"] == "json"
+        else "application/x-ndjson; charset=utf-8"
+    )
+    return Response(
+        data["content"],
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def _parse_bool_query(request: Request, name: str, *, default: bool) -> bool:
+    raw = request.query_params.get(name)
+    if raw is None or raw == "":
+        return default
+    lowered = raw.strip().lower()
+    if lowered in ("1", "true", "yes"):
+        return True
+    if lowered in ("0", "false", "no"):
+        return False
+    raise bad_request(f"{name} 必须是 true 或 false", field=name)
+
+
+async def admin_import_collection(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request, csrf=True)
+    name = request.path_params["name"]
+    import_format = (request.query_params.get("format") or "json").strip().lower()
+    create = _parse_bool_query(request, "create", default=False)
+    data = await read_raw_body(
+        request,
+        max_bytes=ctx.config.limits.max_import_bytes,
+        limit_name="max_import_bytes",
+    )
+    result = await run_in_threadpool(
+        import_collection,
+        ctx.db,
+        ctx.config.limits,
+        name,
+        data,
+        format=import_format,
+        create=create,
+    )
+    return json_response(result)
+
+
+async def admin_audit_log(request: Request) -> JSONResponse:
+    ctx = _ctx(request)
+    await require_admin(request)
+    limit = parse_int_query(
+        request,
+        "limit",
+        default=min(ctx.config.limits.admin_page_size, 100),
+        minimum=1,
+        maximum=ctx.config.limits.admin_page_size_max,
+    )
+    before_seq = parse_int_query(request, "before_seq", default=None, minimum=0)
+    collection = request.query_params.get("collection") or None
+    op = request.query_params.get("op") or None
+    actor = request.query_params.get("actor") or None
+    assert limit is not None
+    data = await run_in_threadpool(
+        list_audit_entries,
+        ctx.db,
+        limit=limit,
+        before_seq=before_seq,
+        collection=collection,
+        op=op,
+        actor=actor,
+    )
+    return json_response(data)
 
 
 # ---------------------------------------------------------------------------
@@ -733,11 +856,24 @@ def admin_routes() -> list[Route]:
         Route("/api/admin/apps", admin_list_hosted_apps, methods=["GET"]),
         Route("/api/admin/apps", admin_create_hosted_app, methods=["POST"]),
         Route("/api/admin/apps/{name}", admin_update_hosted_app, methods=["PUT"]),
+        Route("/api/admin/apps/{name}", admin_delete_hosted_app, methods=["DELETE"]),
+        Route("/api/admin/apps/{name}/rename", admin_rename_hosted_app, methods=["POST"]),
         Route("/api/admin/apps/{name}/metadata", admin_save_app_metadata, methods=["PUT"]),
+        Route("/api/admin/audit", admin_audit_log, methods=["GET"]),
         Route("/api/admin/collections", admin_list_collections, methods=["GET"]),
         Route("/api/admin/collections", admin_create_collection, methods=["POST"]),
         Route("/api/admin/collections/{name}", admin_patch_collection, methods=["PATCH"]),
         Route("/api/admin/collections/{name}", admin_delete_collection, methods=["DELETE"]),
+        Route(
+            "/api/admin/collections/{name}/export",
+            admin_export_collection,
+            methods=["GET"],
+        ),
+        Route(
+            "/api/admin/collections/{name}/import",
+            admin_import_collection,
+            methods=["POST"],
+        ),
         Route("/api/admin/collections/{name}/records", admin_list_records, methods=["GET"]),
         Route(
             "/api/admin/collections/{name}/records/{record_id}",

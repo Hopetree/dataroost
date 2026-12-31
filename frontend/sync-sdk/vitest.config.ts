@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   define: {
-    __SDK_VERSION__: JSON.stringify('0.5.0'),
+    __SDK_VERSION__: JSON.stringify('0.6.0'),
   },
   test: {
     environment: 'node',

@@ -23,6 +23,39 @@ export interface CollectionStats extends CollectionInfo {
   last_change_at: string | null
 }
 
+export type CollectionExportFormat = 'json' | 'ndjson'
+
+export interface CollectionImportResult {
+  collection: CollectionInfo
+  format: CollectionExportFormat
+  source_collection: {
+    name: string
+    mode: CollectionMode
+    schema_version: number
+  }
+  created_collection: boolean
+  total: number
+  created: number
+  updated: number
+  unchanged: number
+}
+
+export interface AuditEntry {
+  seq: number
+  collection: string
+  record_id: string
+  rev: number
+  op: 'put' | 'delete' | 'restore'
+  actor: string
+  created_at: string
+}
+
+export interface AuditListResponse {
+  items: AuditEntry[]
+  has_more: boolean
+  next_before_seq: number | null
+}
+
 export interface RecordItem {
   collection: string
   id: string
@@ -181,6 +214,7 @@ export interface SettingsData {
     max_payload_bytes: number
     max_request_bytes: number
     max_app_upload_bytes: number
+    max_import_bytes: number
     max_batch_items: number
     pull_page_size: number
     pull_page_size_max: number

@@ -1,7 +1,7 @@
 # DataRoost 同步协议与 API 契约
 
-- 协议版本：`protocol_version = 1`（SDK 版本 `0.5.0`）
-- 适用服务版本：`0.5.0`
+- 协议版本：`protocol_version = 1`（SDK 版本 `0.6.0`）
+- 适用服务版本：`0.6.0`
 - 管理台、管理 API 与同步 API 默认地址 `http://127.0.0.1:8654`；托管应用独立来源默认 `http://127.0.0.1:8655`（`server.apps_port`），提供 `/apps/*`、`/sdk/*` 与 `/api/v1/*`，不挂载 `/api/admin/*` 或 `/admin/*`
 
 ## 1. 通用约定
@@ -15,7 +15,7 @@
   - 拒绝 `NaN`、`Infinity`、`-Infinity`；
   - 拒绝非法 Unicode 代理项；
   - 嵌套深度上限 `limits.json_max_depth`（默认 64，容器从第 1 层开始计数）；
-  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存；托管应用上传/更新 `POST /api/admin/apps` 与 `PUT /api/admin/apps/{name}` 使用独立上限 `limits.max_app_upload_bytes`（默认 50 MiB）。JSON 端点要求 `Content-Type: application/json`（否则 415）。
+  - 请求体同时检查 `Content-Length` 与**实际读取字节数**，超过 `limits.max_request_bytes`（默认 4 MiB）立即返回 HTTP 413，不把整个超限请求读入内存；托管应用上传/更新 `POST /api/admin/apps` 与 `PUT /api/admin/apps/{name}` 使用独立上限 `limits.max_app_upload_bytes`（默认 50 MiB），集合导入 `POST /api/admin/collections/{name}/import` 使用独立上限 `limits.max_import_bytes`（默认 50 MiB）。JSON 端点要求 `Content-Type: application/json`（否则 415）。
 - 除 `/api/v1/health` 与 `/api/admin/login` 外均需对应认证。错误统一格式：
 
 ```json
@@ -93,7 +93,7 @@
 }
 ```
 
-墓碑记录 `payload` 为 `null`、`deleted` 为 `true`。`updated_by` 为客户端 ID（`cl_...`）或 `admin`。
+墓碑记录 `payload` 为 `null`、`deleted` 为 `true`。`updated_by` 为客户端 ID（`cl_...`）、`admin`、`ai` 或集合导入的 `import`。
 
 ## 3. 客户端认证（同步 API）
 
@@ -101,13 +101,13 @@
 - 吊销、轮换、过期或删除后旧 Token 立即返回 `401 unauthorized`（过期时错误消息为“访问令牌已过期”）。
 - 客户端可选集合白名单：`collections = null` 表示全部集合，或集合名数组。**白名单检查先于集合存在性检查**，白名单外的任何集合操作（含 `changes`、`batch` 的单条）一律返回 `403 forbidden`，不泄露集合是否存在。
 - `last_seen_at` 在鉴权请求时限频更新（最多每 60 秒一次）。
-- SDK 每个请求附带 `X-Dataroost-SDK: 0.5.0`，便于服务端排查。
+- SDK 每个请求附带 `X-Dataroost-SDK: 0.6.0`，便于服务端排查。
 
 ## 4. 同步 API `/api/v1`
 
 ### 4.1 `GET /api/v1/health`
 
-无需鉴权，仅返回 `{"status":"ok","version":"0.5.0"}`。不暴露数据库路径、Token 或内部配置。
+无需鉴权，仅返回 `{"status":"ok","version":"0.6.0"}`。不暴露数据库路径、Token 或内部配置。
 
 ### 4.2 `GET /api/v1/meta`
 
@@ -116,7 +116,7 @@ Bearer 鉴权。
 ```json
 {
   "protocol_version": 1,
-  "server_version": "0.5.0",
+  "server_version": "0.6.0",
   "head": 42,
   "tombstone_watermark": 0,
   "limits": {
@@ -404,11 +404,16 @@ meta = { editSeq }
 | `GET` | `/api/admin/apps` | 托管应用列表 `{apps_origin, apps:[{name,title,description,category,tags,icon,accent,badge,featured,order,url,updated_at,metadata_error}]}`：`apps_origin` 为当前请求对应的托管应用来源（`server.apps_public_url` 或由请求 scheme/host + `server.apps_port` 推导），`url` 保持相对路径 `/apps/<name>/`；扫描 `apps_dir` 下名称合法且包含 `index.html` 的直接子目录（跳过隐藏项、非法名称与越界符号链接）；可选 `app.json` 覆盖/补充展示元数据，缺省回退页面 `<title>`/`<meta name="description">` 与目录名；按 `featured` 优先、`order` 升序、`name` 升序排列；`metadata_error` 在 `app.json` 非法时给出提示并回退 |
 | `POST` | `/api/admin/apps` | 创建托管应用（需 CSRF）：查询参数 `name`（目录名匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`）与 `filename`（仅 `.html`/`.htm`/`.zip`），请求体为文件原始字节（受 `limits.max_app_upload_bytes` 限制，默认 50 MiB，Content-Length 与实际读取双重校验）；HTML 单页保存为 `index.html`；ZIP 必须合规：根目录或唯一顶层目录含 UTF-8 `index.html`，仅允许静态资源扩展名（`.html/.htm/.css/.js/.mjs/.json/.webmanifest/.txt/.xml/.map/.svg/.png/.jpg/.jpeg/.gif/.webp/.avif/.ico/.bmp/.woff/.woff2/.ttf/.otf`），禁止绝对路径、`..`、反斜杠、隐藏项、符号链接、加密条目及非 STORED/DEFLATED 压缩，自动忽略 `__MACOSX/`、`.DS_Store` 与 `Thumbs.db`，最多 1000 个文件、单文件 ≤ 64 MiB、解压总计 ≤ 128 MiB，`app.json` 若存在必须合法；临时目录原子落盘到 `apps/<name>/`，返回 201 `{app}`；已存在 → 409 `app_exists`；不合规 → 400；超限 → 413 |
 | `PUT` | `/api/admin/apps/{name}` | 更新已有托管应用（需 CSRF）：查询参数 `filename`（仅 `.html`/`.htm`/`.zip`）与 `overwrite_metadata`（`true`/`false`，默认 `false`），请求体为文件原始字节（受 `limits.max_app_upload_bytes` 限制，默认 50 MiB，Content-Length 与实际读取双重校验）；HTML/ZIP 校验、扩展名白名单、大小/数量限制与 `app.json` 校验均与 `POST /api/admin/apps` 一致；新包先写入 `.upload-*` 临时目录完整校验，再备份旧应用目录并整体替换 `apps/<name>/`（旧包中不在新包里的文件会被移除，失败时恢复旧目录并清理临时目录）；`overwrite_metadata=false` 时若现有应用存在合法 `app.json` 则保留原文件（忽略上传包中的 `app.json`），`overwrite_metadata=true` 时使用上传包中的 `app.json`（上传包不含 `app.json` 时会移除现有 `app.json` 并回退到新页面 HTML 元数据）；返回 200 `{app}`；应用不存在/名称非法 → 404；不合规或参数非法 → 400；超限 → 413 |
+| `DELETE` | `/api/admin/apps/{name}` | 删除已有托管应用（需 CSRF）：要求合法应用目录且包含 `index.html`，拒绝符号链接与越界路径，永久删除 `apps/<name>/` 全部文件；返回 `{ok:true, name}`；应用不存在/非法 → 404 |
+| `POST` | `/api/admin/apps/{name}/rename` | 重命名已有托管应用（需 CSRF）：请求体 `{new_name}`（`new_name` 匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`，不接受未知字段）；在同级 `apps/` 内原子重命名目录并保持文件/元数据不变；目标已存在 → 409 `app_exists`；源应用不存在 → 404；名称非法 → 400；返回 200 `{app}`（新名称与 `/apps/<new_name>/`） |
 | `PUT` | `/api/admin/apps/{name}/metadata` | 更新应用元数据：请求体为 `app.json` 字段对象（需 CSRF）；按 `app.json` 规则校验，失败 400 且不修改原文件；校验通过后原子写入 `apps/<name>/app.json`（清理空值/默认值并保留已有未知字段），返回 `{app}`（与列表项同结构）；应用不存在或名称非法 → 404 |
+| `GET` | `/api/admin/audit` | 审计日志时间线（只读）：查询参数 `limit`(1..admin_page_size_max，默认 50)、`before_seq`(可选，仅返回 `seq < before_seq`)、`collection`(精确集合名)、`op=put\|delete\|restore`、`actor`(精确操作者)；按 `seq` 倒序返回 `{items:[{seq,collection,record_id,rev,op,actor,created_at}], has_more, next_before_seq}`；非法参数 → 400 |
 | `GET` | `/api/admin/collections` | 集合列表（含 `record_count`、`tombstone_count`、`data_bytes`（存活记录规范化 JSON 的 UTF-8 字节数）、`history_bytes`（全部版本行 JSON 字节数）、`size_bytes`（`data_bytes + history_bytes`，不含 SQLite 页/索引开销）、`last_change_at`） |
 | `POST` | `/api/admin/collections` | `{name, mode, schema_version?}`；已存在 409 `collection_exists`；返回 201 `{collection}` |
 | `PATCH` | `/api/admin/collections/{name}` | 仅允许 `{schema_version}`；携带 `mode` 或未知字段 → 400；返回 `{collection}` |
 | `DELETE` | `/api/admin/collections/{name}` | 永久删除集合及其记录、墓碑、版本历史、审计行、关联幂等结果，并移除客户端白名单授权；返回 `{ok:true, collection, deleted:{records,versions,change_log,mutations,clients_updated}}`；不存在 → 404 |
+| `GET` | `/api/admin/collections/{name}/export` | 导出集合存活记录（只读）：查询参数 `format=json\|ndjson`（默认 `json`，仅取存活记录、按记录 `id` 排序、不含墓碑）；返回 `Content-Disposition: attachment` 文件（JSON 为 `{format:"dataroost.collection.v1", exported_at, collection:{name,mode,schema_version}, record_count, records:[{id,payload}]}`；NDJSON 第一行为 `{type:"collection",format,...}` 集合元数据，之后每行为 `{type:"record",id,payload}`）；集合不存在 → 404；非法 format → 400 |
+| `POST` | `/api/admin/collections/{name}/import` | 合并导入集合 JSON/NDJSON（需 CSRF）：查询参数 `format=json\|ndjson`（默认 `json`）与 `create=true\|false`（默认 `false`，为 `true` 且目标集合不存在时按文件元数据 `mode`/`schema_version` 创建）；请求体为文件原始字节（受 `limits.max_import_bytes` 限制，默认 50 MiB）；写入前完整解析并校验全部记录（格式 `dataroost.collection.v1`、唯一记录 ID、合法 payload、拒绝墓碑记录），目标已存在时校验模式一致；按 ID 合并：新 ID 创建、已存在不同载荷生成新版本、相同规范化载荷跳过、墓碑通过导入载荷复活，写入者 `updated_by`/`change_log.actor` 记为 `import`，不删除导入文件中未出现的现有记录；成功返回 `{collection,format,source_collection,created_collection,total,created,updated,unchanged}`；结构/校验错误 → 400（或载荷超限 413），目标缺失且未启用自动创建 → 404，模式不匹配 → 409 `collection_mode_mismatch`，超限 → 413 |
 | `GET` | `/api/admin/collections/{name}/records` | `offset`(≥0) / `limit`(1..admin_page_size_max) / `q`(区分大小写的 ID 前缀) / `deleted=exclude\|include\|only`；返回 `{items,total,offset,limit}`，items 为不含 `payload` 的记录摘要，按最近更新倒序（`updated_at DESC, seq DESC, id ASC`） |
 | `GET` | `/api/admin/collections/{name}/records/{id}` | 当前记录详情（含载荷与墓碑）：`{record}` |
 | `PUT` | `/api/admin/collections/{name}/records/{id}` | `{base_rev, payload, mutation_id}`；严格乐观锁；409 附 `current`；墓碑上 `base_rev=墓碑 rev` 可显式复活 |
