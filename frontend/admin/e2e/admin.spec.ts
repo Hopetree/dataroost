@@ -832,7 +832,17 @@ test('审计日志：时间线与筛选', async ({ page }) => {
 
   await page.goto('/admin/audit')
   await expect(page.locator('.page-heading h1')).toHaveText('审计日志')
-  await page.getByPlaceholder('集合名（精确匹配）').fill('e2e.audit')
+  const filterBar = page.locator('.audit-filter-bar')
+  await expect(filterBar).toHaveCSS('display', 'flex')
+  await expect(filterBar).toHaveCSS('padding-left', '20px')
+  await expect(filterBar).toHaveCSS('border-bottom-style', 'solid')
+  await expect(
+    filterBar.getByPlaceholder('操作者（admin / ai / import / cl_...）'),
+  ).toBeVisible()
+  const actorBox = await filterBar.locator('.audit-filter-actor').boundingBox()
+  expect(actorBox).not.toBeNull()
+  expect(actorBox!.width).toBeGreaterThanOrEqual(300)
+  await filterBar.getByPlaceholder('集合名（精确匹配）').fill('e2e.audit')
   await page.getByRole('button', { name: '查询' }).click()
   const row = page.locator('.el-table__row').filter({ hasText: 'audit-1' })
   await expect(row).toBeVisible()

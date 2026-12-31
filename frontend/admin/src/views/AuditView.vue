@@ -16,10 +16,10 @@
     </div>
 
     <div class="panel">
-      <div class="filter-bar audit-filter-bar">
+      <div class="audit-filter-bar">
         <el-input
           v-model="filters.collection"
-          class="audit-filter"
+          class="audit-filter audit-filter-collection"
           placeholder="集合名（精确匹配）"
           clearable
           @keyup.enter="applyFilters"
@@ -31,8 +31,9 @@
         </el-select>
         <el-input
           v-model="filters.actor"
-          class="audit-filter"
+          class="audit-filter audit-filter-actor"
           placeholder="操作者（admin / ai / import / cl_...）"
+          title="可输入 admin、ai、import 或客户端 ID（cl_ 开头）"
           clearable
           @keyup.enter="applyFilters"
         />
@@ -224,16 +225,30 @@ onMounted(() => {
 
 <style scoped>
 .audit-filter-bar {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--dr-border);
+  background: var(--dr-surface-2);
 }
 
 .audit-filter {
+  max-width: 100%;
+}
+
+.audit-filter-collection {
   width: 220px;
 }
 
 .audit-filter-select {
   width: 160px;
+  max-width: 100%;
+}
+
+.audit-filter-actor {
+  width: 300px;
 }
 
 .audit-footer {
@@ -246,5 +261,13 @@ onMounted(() => {
 
 .operator {
   font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .audit-filter-collection,
+  .audit-filter-select,
+  .audit-filter-actor {
+    width: 100%;
+  }
 }
 </style>
