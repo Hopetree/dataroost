@@ -91,10 +91,10 @@
             <el-tag v-else type="success" size="small" effect="light">存活</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="rev" min-width="76">
+        <el-table-column label="版本号" min-width="84">
           <template #default="{ row }"><span class="mono cell-nowrap">#{{ row.rev }}</span></template>
         </el-table-column>
-        <el-table-column label="seq" min-width="86">
+        <el-table-column label="全局序号" min-width="96">
           <template #default="{ row }"><span class="mono muted cell-nowrap">#{{ row.seq }}</span></template>
         </el-table-column>
         <el-table-column label="最近更新" min-width="170">
@@ -166,7 +166,7 @@
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitCreateRecord">创建（base_rev = 0）</el-button>
+        <el-button type="primary" :loading="creating" @click="submitCreateRecord">创建记录</el-button>
       </template>
     </el-dialog>
   </div>
@@ -315,7 +315,7 @@ async function submitCreateRecord(): Promise<void> {
       payload: parsed.value as JsonValue,
       mutation_id: newMutationId(),
     })
-    ElMessage.success(`记录 ${id} 已创建（rev ${result.rev}）`)
+    ElMessage.success(`记录 ${id} 已创建（版本号 #${result.rev}）`)
     createVisible.value = false
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['records', collectionName.value] }),

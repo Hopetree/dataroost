@@ -211,7 +211,7 @@ test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({
   expect(editorBox!.height).toBeGreaterThanOrEqual(278)
   await recordDialog.getByPlaceholder('例如 task-001').fill('task-1')
   await setJsonEditor(page, recordDialog, '{"title":"hello","done":false}')
-  await recordDialog.getByRole('button', { name: '创建（base_rev = 0）' }).click()
+  await recordDialog.getByRole('button', { name: '创建记录' }).click()
   await expect(page).toHaveURL(/\/admin\/collections\/e2e\.tasks\/records\/task-1$/)
   await expect(page.getByRole('heading', { name: /task-1/ })).toBeVisible()
   await expect(page.locator('.editor-panel .cm-content')).toContainText('"hello"')
@@ -219,7 +219,7 @@ test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({
   // Edit and save -> rev 2.
   await setJsonEditor(page, page.locator('.editor-panel'), '{"title":"edited","done":false}')
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(page.getByText('已保存为 rev 2')).toBeVisible()
+  await expect(page.getByText('已保存为版本号 #2')).toBeVisible()
   await expect(page.locator('.kv-list')).toContainText('#2')
 
   // Another client updates the record -> stale UI save gets 409 with current record.
@@ -239,14 +239,14 @@ test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({
   const conflictPanel = page.locator('.conflict-panel')
   await expect(conflictPanel).toBeVisible()
   await expect(conflictPanel).toContainText('409 rev_mismatch')
-  await expect(conflictPanel).toContainText('rev 3')
+  await expect(conflictPanel).toContainText('版本号 #3')
   await expect(conflictPanel).toContainText('from-api')
 
   // Compare local vs server in the merge view.
   await conflictPanel.getByRole('button', { name: '对比差异' }).click()
   const diffDialog = page.getByRole('dialog')
   await expect(diffDialog.locator('.cm-mergeView')).toBeVisible()
-  await expect(diffDialog).toContainText('服务器当前 rev 3')
+  await expect(diffDialog).toContainText('服务器当前版本号 #3')
   await page.keyboard.press('Escape')
   await expect(diffDialog).toBeHidden()
 
@@ -273,7 +273,7 @@ test('集合管理、记录 CRUD、409 冲突、版本对比与恢复', async ({
   await versionRow.getByRole('button', { name: '恢复', exact: true }).click()
   const confirm = page.getByRole('dialog', { name: '从历史版本恢复' })
   await confirm.getByRole('button', { name: '恢复此版本' }).click()
-  await expect(page.getByText(/已恢复版本 rev 1/)).toBeVisible()
+  await expect(page.getByText(/已恢复版本 #1/)).toBeVisible()
   await expect(page.locator('.el-table__body tbody tr')).toHaveCount(4)
   await expect(page.locator('.el-table__body tbody tr').first()).toContainText('#4')
 
@@ -832,6 +832,8 @@ test('审计日志：时间线与筛选', async ({ page }) => {
 
   await page.goto('/admin/audit')
   await expect(page.locator('.page-heading h1')).toHaveText('审计日志')
+  await expect(page.locator('.el-table__header-wrapper')).toContainText('全局序号')
+  await expect(page.locator('.el-table__header-wrapper')).toContainText('版本号')
   const filterBar = page.locator('.audit-filter-bar')
   await expect(filterBar).toHaveCSS('display', 'flex')
   await expect(filterBar).toHaveCSS('padding-left', '20px')

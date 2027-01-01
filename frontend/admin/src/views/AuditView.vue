@@ -52,7 +52,7 @@
             <span class="cell-nowrap">{{ formatDateTime(row.created_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="seq" min-width="78">
+        <el-table-column label="全局序号" min-width="96">
           <template #default="{ row }">
             <span class="mono muted cell-nowrap">#{{ row.seq }}</span>
           </template>
@@ -86,7 +86,7 @@
             </router-link>
           </template>
         </el-table-column>
-        <el-table-column label="rev" min-width="72">
+        <el-table-column label="版本号" min-width="84">
           <template #default="{ row }">
             <span class="mono cell-nowrap">#{{ row.rev }}</span>
           </template>

@@ -12,8 +12,8 @@
             <span class="mono id-chip">{{ id }}</span>
           </h1>
           <p>
-            当前记录为 <span class="mono">rev {{ record?.rev ?? '—' }}</span>。
-            恢复历史版本会生成新的 rev 与 seq，不会改写已有历史。
+            当前记录为 <span class="mono">版本号 #{{ record?.rev ?? '—' }}</span>。
+            恢复历史版本会生成新的版本号与全局序号，不会改写已有历史。
           </p>
         </div>
         <div class="page-actions">
@@ -42,8 +42,8 @@
           <span>记录已被其他客户端修改（409 rev_mismatch）</span>
         </div>
         <p v-if="conflict" class="conflict-desc">
-          服务器当前为 rev {{ conflict.rev }}（{{ conflict.updated_by }}，
-          {{ formatDateTime(conflict.updated_at) }}）。要恢复的版本为 rev {{ pendingRestoreRev }}。
+          服务器当前为版本号 #{{ conflict.rev }}（{{ conflict.updated_by }}，
+          {{ formatDateTime(conflict.updated_at) }}）。要恢复的版本为版本号 #{{ pendingRestoreRev }}。
         </p>
         <p v-else class="conflict-desc">服务器上该记录已不存在，无法恢复版本。</p>
         <div class="conflict-actions">
@@ -56,7 +56,7 @@
             :loading="restoring"
             @click="doRestore(pendingRestoreRev, conflict.rev)"
           >
-            基于最新 rev {{ conflict.rev }} 重新恢复
+            基于最新版本号 #{{ conflict.rev }} 重新恢复
           </el-button>
           <el-button size="small" text @click="conflict = undefined">关闭</el-button>
         </div>
@@ -67,7 +67,7 @@
       <div class="panel-header">
         <h2>历史版本（最新在前）</h2>
         <span class="muted selected-hint">
-          {{ selectedRevs.length === 2 ? `将对比 rev ${comparePair[0]}（旧）与 rev ${comparePair[1]}（新）` : '勾选两个版本以对比差异' }}
+          {{ selectedRevs.length === 2 ? `将对比版本号 #${comparePair[0]}（旧）与版本号 #${comparePair[1]}（新）` : '勾选两个版本以对比差异' }}
         </span>
       </div>
 
@@ -82,12 +82,12 @@
             <el-checkbox
               :model-value="selectedRevs.includes(row.rev)"
               :disabled="selectedRevs.length >= 2 && !selectedRevs.includes(row.rev)"
-              :aria-label="`选择版本 ${row.rev}`"
+              :aria-label="`选择版本号 #${row.rev}`"
               @change="toggleSelect(row.rev)"
             />
           </template>
         </el-table-column>
-        <el-table-column label="rev" min-width="76">
+        <el-table-column label="版本号" min-width="84">
           <template #default="{ row }">
             <span class="mono cell-nowrap">#{{ row.rev }}</span>
           </template>
@@ -159,7 +159,7 @@
 
     <el-dialog
       v-model="viewVisible"
-      :title="viewMeta ? `版本 rev ${viewMeta.rev}${viewMeta.deleted ? '（墓碑）' : ''}` : '版本内容'"
+      :title="viewMeta ? `版本号 #${viewMeta.rev}${viewMeta.deleted ? '（墓碑）' : ''}` : '版本内容'"
       width="min(760px, 94vw)"
       destroy-on-close
     >
@@ -183,8 +183,8 @@
 
     <el-dialog v-model="diffVisible" title="版本对比" width="min(1100px, 94vw)" destroy-on-close>
       <div class="diff-labels">
-        <div><span class="label-dot old" /> 旧版本 rev {{ compareData.leftRev }}</div>
-        <div><span class="label-dot new" /> 新版本 rev {{ compareData.rightRev }}</div>
+        <div><span class="label-dot old" /> 旧版本 #{{ compareData.leftRev }}</div>
+        <div><span class="label-dot new" /> 新版本 #{{ compareData.rightRev }}</div>
       </div>
       <JsonDiff v-if="diffVisible" :left="compareData.leftText" :right="compareData.rightText" height="520px" />
     </el-dialog>
@@ -368,7 +368,7 @@ async function confirmRestore(row: VersionMeta): Promise<void> {
   }
   try {
     await ElMessageBox.confirm(
-      `将版本 rev ${row.rev} 的载荷恢复为新版本：基于当前 rev ${record.value.rev} 生成新的 rev 与 seq，不会改写已有历史。`,
+      `将版本号 #${row.rev} 的载荷恢复为新版本：基于当前版本号 #${record.value.rev} 生成新的版本号与全局序号，不会改写已有历史。`,
       '从历史版本恢复',
       {
         type: 'info',
@@ -404,7 +404,7 @@ async function doRestore(versionRev: number, overrideBaseRev?: number): Promise<
     conflict.value = undefined
     pendingRestoreRev.value = null
     ElMessage.success(
-      result.replayed ? '已重放之前的恢复结果' : `已恢复版本 rev ${versionRev}，生成新 rev ${result.rev}`,
+      result.replayed ? '已重放之前的恢复结果' : `已恢复版本 #${versionRev}，生成新版本号 #${result.rev}`,
     )
     if (result.record) {
       queryClient.setQueryData(['record', name.value, id.value], result.record)

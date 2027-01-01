@@ -296,7 +296,7 @@ const retentionRows = computed<SettingRow[]>(() => {
       label: '审计日志保留天数',
       key: 'retention.change_log_retention_days',
       value: formatDays(retention.change_log_retention_days),
-      hint: '仅清理审计行，不影响 seq 递增与增量拉取',
+      hint: '仅清理审计行，不影响全局序号递增与增量拉取',
     },
     {
       label: '本地保留备份份数',

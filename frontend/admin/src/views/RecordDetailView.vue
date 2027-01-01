@@ -17,7 +17,7 @@
             </el-tag>
           </h1>
           <p>
-            基于 <span class="mono">rev {{ record?.rev ?? '—' }}</span> 编辑；
+            基于 <span class="mono">版本号 #{{ record?.rev ?? '—' }}</span> 编辑；
             保存与删除都使用乐观锁，不会静默覆盖其他客户端的修改。
           </p>
         </div>
@@ -54,7 +54,7 @@
           <span>记录已被其他客户端修改（409 rev_mismatch）</span>
         </div>
         <p v-if="conflict" class="conflict-desc">
-          服务器当前为 <strong>rev {{ conflict.rev }}</strong>，最近更新于
+          服务器当前为 <strong>版本号 #{{ conflict.rev }}</strong>，最近更新于
           {{ formatDateTime(conflict.updated_at) }}（{{ conflict.updated_by }}）。
           你的本地修改尚未保存。可以加载最新版本、先对比差异，或显式以最新版本为基础覆盖保存。
         </p>
@@ -93,11 +93,11 @@
           <h2>JSON 载荷</h2>
           <div class="tag-row">
             <el-tag v-if="dirty" type="warning" size="small" effect="light">未保存修改</el-tag>
-            <el-tag v-else type="info" size="small" effect="plain">已与 rev {{ record?.rev ?? '—' }} 同步</el-tag>
+            <el-tag v-else type="info" size="small" effect="plain">已与版本号 #{{ record?.rev ?? '—' }} 同步</el-tag>
           </div>
         </div>
         <div v-if="record?.deleted" class="tombstone-banner">
-          该记录当前为墓碑（已删除）。保存会把下方 JSON 作为新载荷，基于墓碑 rev 生成新的存活版本；旧历史不会被改写。
+          该记录当前为墓碑（已删除）。保存会把下方 JSON 作为新载荷，基于墓碑版本生成新的存活版本；旧历史不会被改写。
         </div>
         <div class="editor-body">
           <JsonEditor
@@ -129,9 +129,9 @@
                   {{ record.deleted ? '墓碑' : '存活' }}
                 </el-tag>
               </dd>
-              <dt>rev</dt>
+              <dt>版本号</dt>
               <dd class="mono">#{{ record.rev }}</dd>
-              <dt>seq</dt>
+              <dt>全局序号</dt>
               <dd class="mono">#{{ record.seq }}</dd>
               <dt>最近更新</dt>
               <dd>{{ formatDateTime(record.updated_at) }}</dd>
@@ -152,7 +152,7 @@
           <div class="panel-body tips">
             <p>保存前会在本地校验 JSON 语法；格式错误不会提交到服务端。</p>
             <p>删除不会物理抹除数据，而是生成一个墓碑版本，可在版本历史中恢复删除前的版本。</p>
-            <p>历史版本恢复同样生成新的 rev，不会改写已有历史。</p>
+            <p>历史版本恢复同样会生成新的版本号与全局序号，不会改写已有历史。</p>
             <el-button class="versions-button" @click="goVersions">
               <el-icon><Clock /></el-icon>
               <span>查看全部历史版本</span>
@@ -168,7 +168,7 @@
           <span class="label-dot local" /> 本地未保存（左）
         </div>
         <div>
-          <span class="label-dot server" /> 服务器当前 rev {{ conflict?.rev ?? '—' }}（右）
+          <span class="label-dot server" /> 服务器当前版本号 #{{ conflict?.rev ?? '—' }}（右）
         </div>
       </div>
       <JsonDiff v-if="diffVisible" :left="diffLeft" :right="diffRight" height="520px" />
@@ -287,7 +287,7 @@ async function handleSave(overrideBaseRev?: number): Promise<void> {
     conflict.value = undefined
     saveMutationId.value = null
     deleteMutationId.value = null
-    ElMessage.success(result.replayed ? '已重放之前的保存结果' : `已保存为 rev ${result.rev}`)
+    ElMessage.success(result.replayed ? '已重放之前的保存结果' : `已保存为版本号 #${result.rev}`)
     if (result.record) {
       queryClient.setQueryData(['record', name.value, id.value], result.record)
       loadIntoEditor(result.record)
