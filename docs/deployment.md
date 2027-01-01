@@ -29,8 +29,8 @@ sudo useradd --system --user-group --home-dir /var/lib/dataroost \
   --no-create-home --shell /usr/sbin/nologin dataroost
 
 # 2) 解压发布包并建立稳定入口 /opt/dataroost
-sudo tar -xzf dataroost-0.6.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.6.0 /opt/dataroost
+sudo tar -xzf dataroost-0.6.1.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.6.1 /opt/dataroost
 
 # 3) 准备数据目录、配置目录与配置模板
 sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
@@ -143,8 +143,8 @@ tls_keyfile = "/etc/dataroost/tls/key.pem"
 ```bash
 # 升级（保留 /etc/dataroost 与 /var/lib/dataroost）
 sudo systemctl stop dataroost
-sudo tar -xzf dataroost-0.6.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.6.0 /opt/dataroost
+sudo tar -xzf dataroost-0.6.1.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.6.1 /opt/dataroost
 # 可按需运行新版本门禁与 check；启动时若 schema 需要迁移会自动生成 pre-migrate-* 备份
 sudo systemctl start dataroost
 curl http://127.0.0.1:8654/api/v1/health
@@ -157,7 +157,7 @@ sudo systemctl disable --now dataroost
 sudo rm -f /etc/systemd/system/dataroost.service
 sudo systemctl daemon-reload
 # 确认不再需要后，可再删除：
-# sudo rm -rf /etc/dataroost /var/lib/dataroost /opt/dataroost-0.6.0 /opt/dataroost
+# sudo rm -rf /etc/dataroost /var/lib/dataroost /opt/dataroost-0.6.1 /opt/dataroost
 # sudo userdel dataroost; sudo groupdel dataroost
 ```
 
@@ -224,7 +224,7 @@ curl http://127.0.0.1:8655/api/v1/health
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `DATAROOST_VERSION` | `0.6.0` | 镜像标签 `dataroost:<version>` |
+| `DATAROOST_VERSION` | `0.6.1` | 镜像标签 `dataroost:<version>` |
 | `DATAROOST_PORT` | `8654` | 宿主机回环映射端口（容器内始终监听 8654） |
 | `DATAROOST_APPS_PORT` | `8655` | 托管应用来源宿主机映射端口（容器内始终监听 8655；与主端口不同源） |
 | `DATAROOST_CONFIG_DIR` | `./deploy/docker/config` | 宿主机配置目录，挂载到 `/config/dataroost:ro` |

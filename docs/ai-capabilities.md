@@ -2,6 +2,8 @@
 
 管理台「AI 助手」页面（`/admin/ai`）通过 OpenAI 兼容模型接口读取和操作 DataRoost 平台资源，并支持基于随包发布文档的平台知识问答；对话过程会实时展示模型分析与工具调用状态。本文按资源列出 AI 工具能力、确认规则与边界。
 
+> **术语约定**：文档与页面中 `rev` 统一称**版本号**（记录级版本号，每次被接受的写入 +1，不是集合的 `schema_version`），`seq` 统一称**全局序号**（全局单调递增，用于同步游标、增量拉取与审计时间线）。AI 助手回答时应使用「版本号」「全局序号」，需要指代 API 字段时写作「版本号（`rev`）」「全局序号（`seq`）」；API/JSON 字段、协议参数与错误码仍保留英文名（如 `base_rev`、`rev_mismatch`、`before_seq`）。
+
 ## 1. 模型配置
 
 - 在管理台「AI 管理 → 模型配置」页面（`/admin/ai`）配置**一个渠道**：`API Base URL`、`API Key`（可留空）、**多个模型**与**默认模型**；AI 对话抽屉内不提供模型配置入口。
@@ -18,7 +20,7 @@
 - 平台知识问答使用纯标准库内存 BM25 索引（中文二元组 + ASCII 分词），文档来自随程序发布的 `README`、`RUNBOOK`、`PROTOCOL`、`ARCHITECTURE`、`DEPLOYMENT`、`INTEGRATION_*`、`AI_CAPABILITIES`、`DEVELOPMENT` 与 `config.example.toml`；不新增数据库表或迁移，不调用外部 Embedding 服务，不访问任意用户文件。
 - **写入类工具**不会立即修改平台数据：模型调用时只创建一个「待确认操作」（`ai_pending_actions`，状态 `pending`），并在回复中告知用户操作摘要；用户必须在聊天界面点击「确认执行」才会真正调用对应领域逻辑。
 - 写入工具使用平台现有领域写入流程与乐观锁：记录修改/删除/恢复必须提供 `base_rev`；`base_rev` 不匹配返回 `409 rev_mismatch` 且不修改数据，待确认操作标记为 `failed`。
-- 通过 AI 助手执行的写入记录 `updated_by` / `change_log.actor` 记为 `ai`，正常生成新 `rev` / `seq` / 版本历史，可像其他变更一样追溯与恢复。
+- 通过 AI 助手执行的写入记录 `updated_by` / `change_log.actor` 记为 `ai`，正常生成新的版本号（`rev`）/ 全局序号（`seq`）/ 版本历史，可像其他变更一样追溯与恢复。
 - 待确认操作只能确认或取消一次；已处理的操作再次确认返回 `409 ai_action_not_pending`。
 - **过程展示与持久化**：管理台默认调用流式接口 `/api/admin/ai/chat/stream`（NDJSON）。服务端实时推送模型分析轮次（`model_start` / `model_end`）和每个工具调用（`tool_start` / `tool_end`），包含运行中/成功/失败/待确认状态、耗时、截断后的参数与结果预览及错误信息；长耗时请求约每 10 秒发送 `heartbeat`，前端同时显示实时用时。完成后工具过程以 `tool_steps`（以及总 `duration_ms`）保存在助手消息现有 `meta_json` 中，刷新或回看历史对话仍可展开查看；不新增表结构或迁移，完整工具原始结果不落库。客户端断开连接不会中止已开始的后端执行，完成后的助手消息仍会保存。
 - **一次性 Token**：`create_client` / `rotate_client` 的明文 Token 只在确认执行的 HTTP 响应中返回一次并在界面弹窗展示，不写入对话消息、不写入待确认操作结果/过程预览或日志。

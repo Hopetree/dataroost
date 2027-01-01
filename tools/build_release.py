@@ -37,6 +37,9 @@ import scan_release  # noqa: E402 - local sibling module (stdlib only)
 ALLOWED_EXTENSIONS = scan_release.ALLOWED_EXTENSIONS
 SKIP_NAMES = {"__pycache__", ".DS_Store", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 VERSION_RE = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.MULTILINE)
+RELEASE_DIR_RE = re.compile(r"^dataroost-(\d+(?:\.\d+)*)$")
+RELEASE_ARCHIVE_RE = re.compile(r"^dataroost-(\d+(?:\.\d+)*)\.tar\.gz$")
+KEEP_RELEASE_VERSIONS = 2
 
 
 class BuildError(RuntimeError):
@@ -76,6 +79,52 @@ def normalize_permissions(root: Path) -> None:
         os.chmod(current_root, 0o755)
         for filename in files:
             os.chmod(Path(current_root) / filename, 0o644)
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _release_version(path: Path, *, directory: bool) -> str | None:
+    pattern = RELEASE_DIR_RE if directory else RELEASE_ARCHIVE_RE
+    match = pattern.match(path.name)
+    return match.group(1) if match else None
+
+
+def prune_old_releases(
+    out_dir: Path, current_version: str, keep_versions: int = KEEP_RELEASE_VERSIONS
+) -> list[str]:
+    """Keep the current release and the immediately preceding release only."""
+    versions: set[str] = {current_version}
+    entries: list[tuple[Path, str]] = []
+    for path in out_dir.iterdir():
+        if path.is_dir():
+            version = _release_version(path, directory=True)
+        elif path.is_file():
+            version = _release_version(path, directory=False)
+        else:
+            version = None
+        if version is None:
+            continue
+        versions.add(version)
+        entries.append((path, version))
+
+    others = sorted(
+        (version for version in versions if version != current_version),
+        key=_version_key,
+        reverse=True,
+    )
+    keep = {current_version, *others[: max(keep_versions - 1, 0)]}
+    removed: list[str] = []
+    for path, version in sorted(entries, key=lambda item: item[0].name):
+        if version in keep:
+            continue
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        removed.append(path.name)
+    return removed
 
 
 def make_archive(release_dir: Path, archive_path: Path) -> None:
@@ -224,6 +273,9 @@ def build_release(out_dir: Path) -> tuple[Path, Path]:
         f"{digest.hexdigest()}  {archive_path.name}\n", encoding="utf-8"
     )
 
+    removed = prune_old_releases(out_dir, version)
+    if removed:
+        print(f"历史版本清理: 移除 {len(removed)} 项（保留当前与上一个版本）")
     print(f"发布目录: {release_dir} ({copied} 个文件)")
     print(f"发布归档: {archive_path} ({archive_path.stat().st_size} 字节)")
     print(f"发布校验和: {checksum_path} ({digest.hexdigest()})")

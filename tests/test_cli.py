@@ -50,7 +50,7 @@ def _record_payload(db_path: Path, collection: str, record_id: str) -> str | Non
 
 def test_version_and_help(capsys):
     assert main(["version"]) == 0
-    assert capsys.readouterr().out.strip() == "0.6.0"
+    assert capsys.readouterr().out.strip() == "0.6.1"
     with pytest.raises(SystemExit) as exc_info:
         main(["--version"])
     assert exc_info.value.code == 0

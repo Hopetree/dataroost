@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from tools import build_release, scan_release  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 
 def _free_port() -> int:
@@ -98,6 +98,29 @@ def test_build_release_archive_and_scan(tmp_path):
     assert all(name == f"dataroost-{VERSION}" or name.startswith(f"dataroost-{VERSION}/") for name in names)
     extracted = extract_dir / f"dataroost-{VERSION}"
     assert scan_release.scan_release(extracted) == []
+
+
+def test_build_release_prunes_old_versions_keeping_current_and_previous(tmp_path):
+    out_dir = tmp_path / "dist"
+    out_dir.mkdir()
+    for old_version in ("0.4.0", "0.5.0", "0.6.0"):
+        (out_dir / f"dataroost-{old_version}").mkdir()
+        (out_dir / f"dataroost-{old_version}.tar.gz").write_text("old", encoding="utf-8")
+    (out_dir / "notes.txt").write_text("keep", encoding="utf-8")
+
+    release_dir, archive = build_release.build_release(out_dir)
+    assert release_dir.name == f"dataroost-{VERSION}"
+    assert archive.is_file()
+
+    names = {path.name for path in out_dir.iterdir()}
+    assert names == {
+        f"dataroost-{VERSION}",
+        f"dataroost-{VERSION}.tar.gz",
+        "dataroost-0.6.0",
+        "dataroost-0.6.0.tar.gz",
+        "SHA256SUMS",
+        "notes.txt",
+    }
 
 
 def test_release_runtime_gate_cli_and_serve_smoke(tmp_path):

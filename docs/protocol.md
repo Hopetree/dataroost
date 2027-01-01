@@ -1,7 +1,7 @@
 # DataRoost 同步协议与 API 契约
 
-- 协议版本：`protocol_version = 1`（SDK 版本 `0.6.0`）
-- 适用服务版本：`0.6.0`
+- 协议版本：`protocol_version = 1`（SDK 版本 `0.6.1`）
+- 适用服务版本：`0.6.1`
 - 管理台、管理 API 与同步 API 默认地址 `http://127.0.0.1:8654`；托管应用独立来源默认 `http://127.0.0.1:8655`（`server.apps_port`），提供 `/apps/*`、`/sdk/*`、`/api/v1/*` 与公开 `/api/branding`，不挂载 `/api/admin/*` 或 `/admin/*`
 
 ## 1. 通用约定
@@ -72,8 +72,9 @@
 ## 2. 数据模型
 
 - **集合（collection）**：命名空间，模式 `kv` 或 `doc`。
-- **记录（record）**：`(collection, id)` 唯一；字段 `payload`、`rev`（从 1 开始，每次被接受的变更 +1）、`seq`（最近一次变更的全局递增序号）、`deleted`、`updated_at`、`updated_by`。
-- **`seq`**：由 `change_log.seq AUTOINCREMENT` 在写入事务内产生，`meta.last_seq` 即 `head`。冲突/`noop`/校验失败不会消耗 `seq`。
+- **术语约定**：`rev` 中文统一称**版本号**（记录级版本号，从 1 开始，每次被接受的变更 +1）；`seq` 中文统一称**全局序号**（全局单调递增，用于同步游标、增量拉取与审计时间线）。管理台页面与中文文案显示「版本号」「全局序号」；API/JSON 字段与错误码保持 `rev`/`seq`（如 `base_rev`、`rev_mismatch`、`before_seq`）。版本号（`rev`）不同于集合的 `schema_version`（页面显示为「schema 版本」），也不要与全局序号（`seq`）混用。
+- **记录（record）**：`(collection, id)` 唯一；字段 `payload`、`rev`（版本号，从 1 开始，每次被接受的变更 +1）、`seq`（全局序号，最近一次变更的全局递增序号）、`deleted`、`updated_at`、`updated_by`。
+- **`seq`（全局序号）**：由 `change_log.seq AUTOINCREMENT` 在写入事务内产生，`meta.last_seq` 即 `head`。冲突/`noop`/校验失败不会消耗 `seq`。
 - **版本历史 `record_versions`**：每次被接受的写入将**新状态**插入为该 `rev` 的版本行（`op` 为 `put` / `delete` / `restore`）；旧版本保持不变。
 - **墓碑**：删除写入 `deleted=1, payload=NULL` 的新 `rev`/`seq`，不物理抹除。
 - **清理水位线 `tombstone_watermark`**：后台清理过期墓碑后更新为被清理墓碑的最大 `seq`（全局、单调递增、只增不减）。清理同时删除其版本行。
@@ -101,13 +102,13 @@
 - 吊销、轮换、过期或删除后旧 Token 立即返回 `401 unauthorized`（过期时错误消息为“访问令牌已过期”）。
 - 客户端可选集合白名单：`collections = null` 表示全部集合，或集合名数组。**白名单检查先于集合存在性检查**，白名单外的任何集合操作（含 `changes`、`batch` 的单条）一律返回 `403 forbidden`，不泄露集合是否存在。
 - `last_seen_at` 在鉴权请求时限频更新（最多每 60 秒一次）。
-- SDK 每个请求附带 `X-Dataroost-SDK: 0.6.0`，便于服务端排查。
+- SDK 每个请求附带 `X-Dataroost-SDK: 0.6.1`，便于服务端排查。
 
 ## 4. 同步 API `/api/v1`
 
 ### 4.1 `GET /api/v1/health`
 
-无需鉴权，仅返回 `{"status":"ok","version":"0.6.0"}`。不暴露数据库路径、Token 或内部配置。
+无需鉴权，仅返回 `{"status":"ok","version":"0.6.1"}`。不暴露数据库路径、Token 或内部配置。
 
 ### 4.2 `GET /api/v1/meta`
 
@@ -116,7 +117,7 @@ Bearer 鉴权。
 ```json
 {
   "protocol_version": 1,
-  "server_version": "0.6.0",
+  "server_version": "0.6.1",
   "head": 42,
   "tombstone_watermark": 0,
   "limits": {

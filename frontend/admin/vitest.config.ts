@@ -10,7 +10,7 @@ export default defineConfig({
     },
   },
   define: {
-    __APP_VERSION__: JSON.stringify('0.6.0'),
+    __APP_VERSION__: JSON.stringify('0.6.1'),
   },
   test: {
     environment: 'jsdom',

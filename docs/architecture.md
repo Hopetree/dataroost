@@ -49,6 +49,8 @@ SQLite（单文件、WAL）+ backups/ + apps/ + logs/
 
 ## 3. 存储模型（schema v4：`0001_init.sql` + `0002_client_expiry.sql` + `0003_ai.sql` + `0004_ai_prompts.sql`）
 
+术语约定：记录级 `rev` 的中文名为**版本号**，`seq` 的中文名为**全局序号**；集合的 `schema_version` 在页面显示为「schema 版本」，与版本号/全局序号不是同一概念。管理台页面与中文文案统一使用中文术语，API/JSON 字段与错误码保持 `rev`、`seq`。
+
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `meta` | `key, value` | `last_seq`（head）、`tombstone_watermark`、`instance_id`、`initialized_at`、`last_backup_at` |

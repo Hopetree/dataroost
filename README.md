@@ -9,12 +9,14 @@
 **DataRoost** 是一个纯内网、本地自用的个人 JSON 数据中枢：为浏览器扩展和单 HTML 应用提供**本地持久化 + 双向同步**，同时自带一个数据管理后台。
 
 - **纯文本发布包**：仅使用 Python 3.12 标准库 + 目标环境预装的 `starlette==1.10.0` + `uvicorn==0.58.0`（发布包不包含依赖包，无需安装 DataRoost 自身），无第三方二进制、无外部进程、无 CDN / 在线字体 / 在线图标。
-- **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本 `rev`、全局序号 `seq`、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
+- **记录级同步协议**：`kv` / `doc` 两种集合模式、记录版本号（`rev`）、全局序号（`seq`）、拉取游标、批量幂等推送、冲突副本、版本历史、墓碑删除与过期游标重同步。
 - **完整的管理台**：登录（scrypt + 会话 + CSRF）、修改管理员密码、概览、集合（含 JSON/NDJSON 导出与合并式导入）、记录与版本历史、审计日志时间线、客户端 Token 生命周期、备份、只读配置、可配置平台标识、托管应用创建/更新/重命名/删除与 `app.json` 元数据在线编辑。
 - **AI 助手**：可配置单个 OpenAI 兼容模型渠道、多个模型与默认模型；通过工具调用读写平台资源并可检索随包平台文档回答使用问题（带来源引用，不依赖向量库或数据库迁移）；过程实时展示并随消息保存；写入类操作需管理员确认后执行；详见 [docs/ai-capabilities.md](docs/ai-capabilities.md)。
 - **无框架同步 SDK**：ESM + IIFE 纯文本产物，内置 IndexedDB / localStorage / `chrome.storage.local` / memory 适配器、KV 门面与浏览器扩展触发封装。
 - **可验证的门禁**：源码 AST 导入扫描、发布包文本/二进制/资源扫描、`runtime_gate.py` 运行期模块追踪。
 - **单机部署模板**：systemd 系统服务单元与 Dockerfile / Docker Compose（非 root 容器、健康检查、只读配置挂载与数据卷），详见 [docs/deployment.md](docs/deployment.md)。
+
+> **术语约定（页面 / 文档 / API 对照）**：`rev` 的中文名统一为**版本号**（记录级版本号，从 1 开始，每次被接受的写入 +1，不要与集合的 `schema_version`（页面显示为「schema 版本」）混淆）；`seq` 的中文名统一为**全局序号**（全局单调递增，用于同步游标、增量拉取与审计时间线）。管理台页面与中文回复统一使用「版本号」「全局序号」，API、JSON 字段、协议参数与错误码保留英文名（如 `rev`、`seq`、`base_rev`、`rev_mismatch`、`before_seq`）；需要同时说明时写作「版本号（`rev`）」「全局序号（`seq`）」。
 
 > **AI 数据外发提示**：启用并配置模型后，对话消息、上下文与工具返回结果（可能包含集合记录数据）会发送到配置的 OpenAI 兼容模型服务；未配置或未使用 AI 时完全离线。API Key 与对话记录明文保存在本地 SQLite 数据库及备份中，请保护数据目录与备份文件。
 
@@ -83,8 +85,8 @@
 # 可选：校验发布归档
 sha256sum -c SHA256SUMS
 
-tar -xzf dataroost-0.6.0.tar.gz
-cd dataroost-0.6.0
+tar -xzf dataroost-0.6.1.tar.gz
+cd dataroost-0.6.1
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt
@@ -139,8 +141,8 @@ PYTHONPATH=server .venv/bin/python -B -m dataroost --data-dir ./data serve
 ```bash
 sudo useradd --system --user-group --home-dir /var/lib/dataroost \
   --no-create-home --shell /usr/sbin/nologin dataroost
-sudo tar -xzf dataroost-0.6.0.tar.gz -C /opt
-sudo ln -sfn /opt/dataroost-0.6.0 /opt/dataroost
+sudo tar -xzf dataroost-0.6.1.tar.gz -C /opt
+sudo ln -sfn /opt/dataroost-0.6.1 /opt/dataroost
 sudo install -d -o dataroost -g dataroost -m 0700 /var/lib/dataroost
 sudo install -d -o root -g root -m 0755 /etc/dataroost
 sudo install -o root -g dataroost -m 0640 \
@@ -365,7 +367,7 @@ controller.start()
 python3.12 -B tools/build_release.py
 
 # 仅扫描任意目录
-python3.12 -B tools/scan_release.py --root dist/dataroost-0.6.0
+python3.12 -B tools/scan_release.py --root dist/dataroost-0.6.1
 
 # 在目标机器上执行完整运行期门禁
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report.txt

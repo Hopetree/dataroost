@@ -11,10 +11,12 @@
 
 ## 2. 发布包安装与首次启动（需目标环境预装 Starlette/Uvicorn）
 
+> **术语约定**：记录级 `rev` 的中文名为**版本号**，`seq` 的中文名为**全局序号**；集合的 `schema_version` 在页面显示为「schema 版本」。管理台页面与中文文案统一显示「版本号」「全局序号」，API/JSON 字段与错误码仍为 `rev`、`seq`（如 `base_rev`、`rev_mismatch`、`before_seq`）。
+
 发布包命名 `dataroost-<version>.tar.gz`，只包含白名单文本文件，**不包含** `starlette`/`uvicorn` 依赖包；目标 Python 3.12 环境必须已预装 `starlette==1.10.0` 与 `uvicorn==0.58.0`（及其纯 Python 依赖）。发布归档旁提供 `SHA256SUMS` 校验文件。解压后的目录结构：
 
 ```text
-dataroost-0.6.0/
+dataroost-0.6.1/
 ├── dataroost/            # Python 包（含 web/admin 与 web/sdk 静态文本产物）
 ├── tools/
 │   ├── runtime_gate.py
@@ -42,8 +44,8 @@ sha256sum -c SHA256SUMS
 # 前提检查：目标环境已预装固定版本依赖
 python3.12 -c "import starlette, uvicorn; print(starlette.__version__, uvicorn.__version__)"
 
-tar -xzf dataroost-0.6.0.tar.gz
-cd dataroost-0.6.0
+tar -xzf dataroost-0.6.1.tar.gz
+cd dataroost-0.6.1
 
 # 1) 运行环境门禁（必须通过；报告可留存）
 python3.12 -B tools/runtime_gate.py --root . --report runtime-gate-report-$(date +%Y%m%d).txt
@@ -283,7 +285,7 @@ python3.12 -B -m dataroost serve
 - **同步与后台日志**：同步批量写入中单条 mutation 遇到任意 `sqlite3.Error` 时，HTTP 仍返回 200 与逐条 `internal_error`，但会记录 `sync batch database error`（含 `request_id`、`client_id`、`mutation_id`、集合/记录 ID、`error_type` 与 traceback）；其中 `OperationalError` 标记 `retryable=true`（数据库暂时不可用/锁冲突），其他数据库错误标记 `retryable=false`（数据库操作失败）。维护清理/自动备份、托管应用扫描与临时目录清理、知识文档读取失败、启动迁移与关闭也会记录摘要或警告（自动备份失败带 traceback）。
 - **脱敏约定**：**不记录** Token 明文、密码、Cookie、API Key、请求体/上传内容、对话消息以及工具参数/结果原文；只记录必要的元数据、错误码与截断后的错误详情。
 - **审计日志**：管理台「审计日志」页（`/admin/audit`）读取 `change_log` 展示全局操作时间线（时间、全局序号 `seq`、操作、集合、记录 ID、版本号 `rev`、操作者），支持按集合、操作与操作者精确筛选与游标加载更早记录；审计行按 `retention.change_log_retention_days`（默认 30 天）清理，清理不影响全局序号 `seq` 递增与客户端增量拉取。
-- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.6.0"}`。
+- 健康检查：`GET /api/v1/health`（无需鉴权）→ `{"status":"ok","version":"0.6.1"}`。
 - `python3.12 -B -m dataroost check` 检查：Python 版本、配置加载（含监听端口 `port` / `apps_port` 与 AI 上游 TLS 校验状态/CA 文件）、数据目录存在且可写、备份目录与应用目录存在、数据库存在/可打开/完整性/WAL/schema 版本、管理员初始化、源码导入白名单扫描、管理台与 SDK 静态资源；任一失败退出码 1。
 
 ## 8. 升级

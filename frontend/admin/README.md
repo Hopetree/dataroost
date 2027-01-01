@@ -16,6 +16,8 @@ pnpm run test:e2e   # Playwright E2E（真实后端 + 构建后管理台 + 单 H
 - `pnpm run test:e2e` 需要已构建后端静态资源（`server/dataroost/web/` 已提交构建产物，或先 `pnpm run build`）与可用的 Chromium/Chrome（`PLAYWRIGHT_CHANNEL=chrome` 使用已安装 Chrome；默认使用 Playwright 自带 Chromium，需 `pnpm exec playwright install chromium`）。
 - E2E `e2e/global-setup.ts` 会在随机临时目录初始化管理员（密码 `e2e-password-123`）并启动真实后端：默认主端口 `127.0.0.1:8899`（可用 `E2E_PORT` 覆盖），托管应用独立来源端口默认 `port + 1`（可用 `E2E_APPS_PORT` 覆盖）；同时把 `frontend/examples/single-html/index.html` 与 `app.json` 托管到 `/apps/todo/`。
 
+> 术语：页面统一将协议字段 `rev` 显示为「版本号」、`seq` 显示为「全局序号」；集合的 `schema_version` 显示为「schema 版本」。API/JSON 字段与错误码保持不变。
+
 ## 页面与功能
 
 - 登录（平台标识来自 `GET /api/branding`）、概览（统计 + 托管应用快捷入口）

@@ -6,10 +6,13 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-01
+
 ### Changed
 
-- 管理台将协议字段 `rev` / `seq` 的中文显示名统一为「版本号」/「全局序号」，覆盖记录列表、记录详情、版本历史、审计日志、冲突提示与操作反馈；API、协议文档与字段名保持不变。
+- 明确并统一核心术语：记录级 `rev` 的中文名为「版本号」，全局递增的 `seq` 的中文名为「全局序号」，集合 `schema_version` 保持页面显示「schema 版本」。README、协议、架构、运维、AI 能力文档与 AI 系统提示均写明术语约定；管理台记录列表、记录详情、版本历史、审计日志、冲突提示与操作反馈统一显示中文术语，API/JSON 字段与错误码保持不变。
 - 全面核对并修正文档与实际实现的一致性：补充托管应用来源公开 `/api/branding`、修正超长 KV 键 `h_` 记录 ID 长度说明（45 字节）、冲突矩阵章节引用、审计日志页数据加载方式、发布包文档清单、`check` 检查项、应用生命周期与单 HTML 示例路径/端口；精简重复表述并拆分过长段落以便 AI 检索。
+- `tools/build_release.py` 构建成功后自动清理 `dist/` 中的历史版本，只保留当前版本与紧邻的上一个版本（目录与 `.tar.gz`）；`SHA256SUMS` 仅对应当前版本归档，后续发布统一沿用该保留策略。
 
 ### Fixed
 
@@ -175,7 +178,8 @@
 - 托管应用仅识别 `apps/` 下一层目录（入口 `apps/<name>/index.html`，内部静态资源可多层）；HTML 文件仍需手工放入数据目录，管理台只提供元数据查看/生成/在线编辑，不提供 HTML 上传或文件删除。
 - 未提供 SSE 实时推送（第一版使用主动/定时/变更触发同步）；备份恢复仅支持停服后 CLI 执行。
 
-[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Hopetree/dataroost/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Hopetree/dataroost/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Hopetree/dataroost/releases/tag/v0.4.0
